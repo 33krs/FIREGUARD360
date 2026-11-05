@@ -1,1 +1,15 @@
 docs_plan/
+
+# Local tooling metadata may contain machine-specific paths.
+.atl/
+
+# Local credentials and environment configuration.
+.env
+.env.*
+.aws/
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_ed25519
