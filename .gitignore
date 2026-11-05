@@ -2,6 +2,8 @@ docs_plan/
 
 # Local tooling metadata may contain machine-specific paths.
 .atl/
+.codegraph/
+node_modules/
 
 # Local credentials and environment configuration.
 .env
