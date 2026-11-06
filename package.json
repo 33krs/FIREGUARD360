@@ -8,13 +8,15 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "architecture": "node scripts/architecture.cjs",
-    "test": "node --test"
+    "test": "node --test",
+    "test:integration": "node scripts/run-prisma-integration.cjs"
   },
   "lint-staged": {
     "*.{js,cjs,mjs,ts,tsx,json,yml,yaml,md}": "prettier --write"
   },
   "pnpm": {
     "overrides": {
+      "archiver-utils@5.0.2>glob": "14.0.2",
       "eslint>minimatch": "11.0.3",
       "@eslint/config-array>minimatch": "11.0.3",
       "@typescript-eslint/typescript-estree>minimatch": "11.0.3"
@@ -26,12 +28,14 @@
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
+    "@testcontainers/postgresql": "12.2.1",
     "@types/node": "24.19.2",
     "dependency-cruiser": "18.7.2",
     "eslint": "10.14.0",
     "husky": "9.1.7",
     "lint-staged": "17.6.0",
     "prettier": "3.9.10",
+    "testcontainers": "12.2.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1"
   }

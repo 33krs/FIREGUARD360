@@ -18,6 +18,13 @@ PostgreSQL usa el puerto 5432; Silo, compatible con S3, usa 9000 y 9001;
 Mailpit usa 1025 y 8025. Los puertos se publican solo en `127.0.0.1`.
 Si alguno está ocupado, liberalo antes de iniciar los servicios.
 
+Los comandos de Prisma que se conectan a PostgreSQL requieren `DATABASE_URL`
+en el entorno. No incluya contraseñas ni URLs reales en archivos versionados;
+la configuración actual no carga automáticamente el archivo `.env`.
+Para generar el cliente local, ejecute
+`corepack pnpm --filter @fireguard/api exec prisma generate`. Los archivos
+generados no se incluyen en Git.
+
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.
@@ -27,9 +34,32 @@ es para desarrollo local, no para producción.
 Ejecutá `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `corepack pnpm format:check`, `corepack pnpm typecheck`,
 `corepack pnpm architecture`, `corepack pnpm test` y `corepack pnpm audit`.
-La verificación arquitectónica detecta ciclos; las reglas entre módulos y las
-pruebas de integración se incorporarán cuando existan esos módulos.
+La verificación arquitectónica detecta ciclos; las reglas entre módulos se
+incorporarán cuando existan esos módulos.
+
+Para verificar la migración inicial (I-13), ejecute
+`corepack pnpm test:integration`. Requiere Docker local mediante
+`/var/run/docker.sock` y la imagen `postgres:17.11` descargada previamente.
+La prueba usa Testcontainers para crear una base desechable con credenciales
+aleatorias, publica su puerto solo en loopback y elimina el contenedor al
+terminar; no usa la base de desarrollo. Ryuk está deshabilitado para evitar
+iniciar un contenedor auxiliar con acceso al socket Docker. Si el proceso se
+interrumpe abruptamente, puede ser necesario retirar el contenedor de prueba
+y su volumen anónimo manualmente.
+El comando inicia la prueba en un proceso con entorno y directorio HOME
+temporales, sin heredar credenciales o configuraciones Docker del usuario.
+La restricción a loopback utiliza la configuración interna de la versión fijada
+de Testcontainers y falla de forma segura si cambia su estructura; revise esta
+protección al actualizar esa dependencia.
+
+El esquema inicial incluye la organización en usuarios y activos, pero todavía
+no implementa autenticación, aislamiento automático de consultas ni RLS. No
+debe utilizarse como garantía de aislamiento multiinquilino en producción.
 
 Las sustituciones acotadas de `minimatch` mitigan GHSA-g3hv-75wg-m249. Usan una
 versión mayor fuera de los rangos declarados por sus dependientes: deben
 revisarse y retirarse cuando estos publiquen una versión compatible y corregida.
+La sustitución `archiver-utils@5.0.2>glob` fija `glob` 14.0.2 para mitigar
+GHSA-3g3m-2fjr-6pw4 y GHSA-g3hv-75wg-m249. También está fuera del rango de
+dependencia declarado; una prueba comprueba la expansión de archivos y debe
+retirarse cuando el upstream permita una versión corregida compatible.

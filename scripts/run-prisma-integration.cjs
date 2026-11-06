@@ -1,0 +1,32 @@
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const {
+  localContainerTestEnvironment,
+} = require("./local-container-test-env.cjs");
+
+const root = path.resolve(__dirname, "..");
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-test-home-"));
+try {
+  const result = spawnSync(
+    process.execPath,
+    ["--test", path.join(root, "test/prisma-integration.test.cjs")],
+    {
+      cwd: root,
+      env: localContainerTestEnvironment(home),
+      stdio: "inherit",
+      timeout: 120000,
+    },
+  );
+  if (result.error) {
+    process.stderr.write(
+      `Integration test runner failed: ${result.error.message}\n`,
+    );
+    process.exitCode = 1;
+  } else {
+    process.exitCode = result.status === null ? 1 : result.status;
+  }
+} finally {
+  fs.rmSync(home, { recursive: true, force: true });
+}
