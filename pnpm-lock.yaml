@@ -39,6 +39,7 @@ importers:
       typescript-eslint:
         specifier: 8.72.1
         version: 8.72.1(eslint@10.14.0(jiti@2.7.0))(typescript@6.0.3)
+  packages/shared: {}
 
 packages:
   "@babel/code-frame@7.29.7":

@@ -2,6 +2,7 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": false,
+    "allowImportingTsExtensions": true,
     "strict": true,
     "noEmit": true
   },
