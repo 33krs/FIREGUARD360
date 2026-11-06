@@ -25,4 +25,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm architecture
       - run: pnpm test
+      - name: Pull PostgreSQL test image
+        run: |
+          config="$(mktemp -d)"
+          trap 'rm -rf "$config"' EXIT
+          DOCKER_CONFIG="$config" DOCKER_CONTEXT= docker --host unix:///var/run/docker.sock pull postgres:17.11
+      - run: pnpm test:integration
       - run: pnpm audit

@@ -1,0 +1,43 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+test("initial migration matches the schema diff from an empty model", () => {
+  const api = path.resolve(__dirname, "../apps/api");
+  const migration = fs.readFileSync(
+    path.join(api, "prisma/migrations/0_init/migration.sql"),
+    "utf8",
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(api, "node_modules/prisma/build/index.js"),
+      "migrate",
+      "diff",
+      "--from-empty",
+      "--to-schema",
+      "prisma/schema.prisma",
+      "--script",
+    ],
+    {
+      cwd: api,
+      encoding: "utf8",
+      timeout: 30000,
+      env: {
+        ...process.env,
+        CHECKPOINT_DISABLE: "1",
+        DATABASE_URL: "postgresql://localhost:5432/fireguard_test",
+      },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), migration.trim());
+  for (const model of ["Organization", "User", "Asset"]) {
+    assert.match(migration, new RegExp(`CREATE TABLE "${model}"`));
+  }
+  assert.match(migration, /FOREIGN KEY \("organizationId"\)/);
+  assert.match(migration, /UNIQUE INDEX "Asset_organizationId_code_key"/);
+});
