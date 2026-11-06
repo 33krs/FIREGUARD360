@@ -15,7 +15,7 @@ Branch: `chore/quality-ci` | Delivery: `ask-on-risk` | Runner: pnpm | Forecast: 
 
 - T1 [S1] inline — complete — commit: `86f9d01` — RED: missing workspace files; GREEN: frozen offline installation with pnpm 10.34.9
 - T2 [S2] inline — complete — commit: `a66d71f`; native review approved and acknowledged
-- T3 [S3, S4] inline — in progress: hooks configured; CI and native review pending — commit: pending
+- T3 [S3, S4] inline — in progress: initial CI published; behavioral architecture tests and remote CI proof pending — commit: `2e65c59`
 - T4 [S5] inline — pending — commit: pending
 - T5 [S6] inline — pending — commit: pending
 
@@ -32,3 +32,4 @@ Branch: `chore/quality-ci` | Delivery: `ask-on-risk` | Runner: pnpm | Forecast: 
 - T3: Installed pinned Husky, lint-staged, commitlint and Prettier. Frozen offline install passed; the actual Husky commit-message dispatcher accepted a conventional message and rejected an invalid one. Independent verification identified a missing default Corepack cache; preparing that cache resolved the dispatcher failure. CI and native review remain pending.
 - T3 continuation: Added initial CI, ESLint, TypeScript, dependency-cruiser and a configuration smoke test. Local lint, format, typecheck, architecture, test and frozen offline install passed. `pnpm audit` reports GHSA-g3hv-75wg-m249 (moderate) through eslint 10.14.0 -> minimatch 10.2.6; the patched major is outside ESLint's declared dependency range. CI and tool configuration are not yet reviewed or committed; integration tests do not exist yet. The setup-node action is not SHA-pinned yet.
 - T3 risk remediation: Pinned setup-node to its v7.0.0 commit, extended TypeScript and architecture discovery to application/package paths, enabled TypeScript linting, and constrained minimatch overrides to affected parent packages. TypeScript 6.0.3 was selected to satisfy typescript-eslint's peer range. Audit and local checks passed; the override is a temporary compatibility risk and integration tests remain pending. Review, commit and remote CI proof remain pending.
+- T3 review: Native risk, resilience and reliability review approved and acknowledged. A non-blocking advisory calls for behavioral tests proving that the architecture command accepts acyclic graphs and rejects cycles. Commit `2e65c59` was pushed to `origin/chore/quality-ci`; remote CI proof remains pending.
