@@ -17,7 +17,7 @@ Branch: `feat/prisma-baseline` | Delivery: `stacked-to-main` | Runner: pnpm | Fo
 - T2 [S2] inline — complete — commit: `a66d71f`; native review approved and acknowledged
 - T3 [S3, S4] inline — complete — commits: `2e65c59`, `9908ad9`; PR #2 merged, GitHub Actions checks passed
 - T4 [S5] inline — complete — commit: `7e299e2`; native review approved and acknowledged
-- T5 [S6] inline — in progress — health commit `035e1cd` published; Prisma 7 schema and I-13 independently verified locally, commit pending
+- T5 [S6] inline — implemented — health commit `035e1cd` and Prisma commit `5c67b55` published; PRs and remote CI pending
 
 ## Log
 
@@ -53,3 +53,4 @@ Branch: `feat/prisma-baseline` | Delivery: `stacked-to-main` | Runner: pnpm | Fo
 - T5 isolation correction: Independent review found Testcontainers could read ambient HOME, Docker auth and TLS configuration before selecting a daemon. The integration launcher now supplies a fresh child process with a strict environment whitelist, temporary HOME and Docker configuration, and an explicit local Unix socket; direct enabled invocation without the launcher fails closed. A regression test and a synthetic hostile-HOME/auth/TLS probe passed. The targeted independent recheck confirmed the same blocker was fixed; the parent repeated the isolation test. Ryuk remains disabled, so abrupt termination can leave test resources; this is documented.
 - T5 final local checks: I-13 passed separately on disposable PostgreSQL; ordinary suite passed 14 tests with I-13 skipped there by design. Typecheck, lint, formatting, architecture, dependency audit, frozen offline installation, and a fresh temporary empty-store install plus schema-diff, glob-compatibility and I-13 tests passed. CI on GitHub remains unverified. Risk items 1, 2 and 5 apply to the migration, tenant-related data and CI/dependencies. The combined branch exceeds the authored-line planning budget; chain strategy must be selected before the next commit. Prisma candidate remains uncommitted.
 - T5 delivery strategy: User selected option `1`, `stacked-to-main`. Slice 1 is health commit `035e1cd` on `feat/api-foundation` against `main`; slice 2 is the Prisma migration and integration tests on `feat/prisma-baseline`, based on `035e1cd`. PR creation and merge remain separately authorized decisions. Generated lockfile lines may require a size exception at PR time.
+- T5 Prisma delivery: Four-lens native review of commit `5c67b55` approved without findings and its exact acknowledgement was consumed. The commit was pushed to `origin/feat/prisma-baseline`; the two PRs have not been created and remote CI results remain unverified. The scoped `glob` override, disabled Ryuk and absence of automatic tenant filtering/RLS remain documented limitations.
