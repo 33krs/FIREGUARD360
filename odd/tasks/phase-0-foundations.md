@@ -1,6 +1,6 @@
 # Phase 0 foundations
 
-Branch: `feat/shared-package` | Delivery: `ask-on-risk` | Runner: pnpm | Forecast: over 400 authored lines
+Branch: `feat/api-foundation` | Delivery: `ask-on-risk` | Runner: pnpm | Forecast: over 400 authored lines
 
 ## Specs
 
@@ -17,7 +17,7 @@ Branch: `feat/shared-package` | Delivery: `ask-on-risk` | Runner: pnpm | Forecas
 - T2 [S2] inline — complete — commit: `a66d71f`; native review approved and acknowledged
 - T3 [S3, S4] inline — complete — commits: `2e65c59`, `9908ad9`; PR #2 merged, GitHub Actions checks passed
 - T4 [S5] inline — complete — commit: `7e299e2`; native review approved and acknowledged
-- T5 [S6] inline — pending — commit: pending
+- T5 [S6] inline — in progress — NestJS health endpoint independently verified; Prisma 7 baseline migration pending; commit: pending
 
 ## Log
 
@@ -39,3 +39,7 @@ Branch: `feat/shared-package` | Delivery: `ask-on-risk` | Runner: pnpm | Forecas
 - T4 RED/GREEN: The new tests first failed because `packages/shared/src/index.ts` did not exist (`ERR_MODULE_NOT_FOUND`). After implementation, focused U-01/U-02/U-03 tests passed. A fractional depreciation example exposed floating-point precision differences in an exact-equality assertion; the test now uses a small numeric tolerance and separately asserts the output is not rounded.
 - T4 verification: On Node 24.21.0 / pnpm 10.34.9, the full suite passed (10 tests), typecheck passed, ESLint passed, Prettier passed, dependency-cruiser passed (535 modules / 944 dependencies), frozen offline workspace install passed, and a package self-reference import smoke test passed. The first sandboxed full-suite attempt was blocked when the architecture test spawned a subprocess; the same suite passed when rerun with the required local process permission. No new package dependencies were introduced.
 - T4 delivery: Native risk, readability and reliability review approved without findings and was acknowledged; commit `7e299e2` was pushed to `origin/feat/shared-package`. PR creation remains pending user authorization.
+- T5: PR #3 merged with successful CI. Fetched `origin/main` at `53205c8` with user authorization and created `feat/api-foundation`. User selected Prisma 7 because the plan requires `prisma migrate diff` and Prisma 8 is a release candidate without `$extends`. No T5 dependencies or source code have been installed or implemented yet.
+- T5 health: Added NestJS 12.4.0 with exact dependency versions and a `GET /api/v1/salud` endpoint; default listening address is loopback. RED: the HTTP test failed because the API TypeScript configuration did not exist. GREEN: the test passed against a real ephemeral loopback server. The initial architecture check found third-party NestJS dependency cycles; a regression test reproduced the issue, and dependency-cruiser now stops traversing `node_modules` while retaining the local cycle check.
+- T5 health verification: Focused health and architecture tests passed; full suite passed (11 tests), typecheck, lint, formatting, architecture, frozen offline install and npm audit passed. Independent verification of high-risk shared check and dependency changes is pending. Prisma 7 and I-13 remain unimplemented.
+- T5 health independent verification: No blockers found for the health slice; HTTP GET, POST and unknown-route behavior checked. Baseline and candidate produced identical results for local acyclic and cyclic architecture probes. Independent focused and full suites passed; the parent repeated the health test successfully. Risk items 3 and 5: the shared architecture check and dependency configuration changed. Prisma 7 and I-13 remain pending.

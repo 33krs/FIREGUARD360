@@ -42,6 +42,22 @@ test("architecture command accepts acyclic dependencies and rejects cycles", (t)
   const acyclic = run();
   assert.equal(acyclic.status, 0, acyclic.stderr || acyclic.stdout);
 
+  fs.symlinkSync(
+    path.join(root, "apps/api/node_modules"),
+    path.join(scratch, "apps/node_modules"),
+    "dir",
+  );
+  fs.writeFileSync(
+    path.join(scratch, "apps", "first.js"),
+    'require("@nestjs/core");\n',
+  );
+  const external = run();
+  assert.equal(external.status, 0, external.stderr || external.stdout);
+
+  fs.writeFileSync(
+    path.join(scratch, "apps", "first.js"),
+    'require("./second");\n',
+  );
   fs.writeFileSync(
     path.join(scratch, "apps", "second.js"),
     'require("./first");\n',

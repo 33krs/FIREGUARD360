@@ -3,6 +3,10 @@
     "allowJs": true,
     "checkJs": false,
     "allowImportingTsExtensions": true,
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "types": ["node"],
     "strict": true,
     "noEmit": true
   },
