@@ -16,7 +16,7 @@ Branch: `feat/shared-package` | Delivery: `ask-on-risk` | Runner: pnpm | Forecas
 - T1 [S1] inline — complete — commit: `86f9d01` — RED: missing workspace files; GREEN: frozen offline installation with pnpm 10.34.9
 - T2 [S2] inline — complete — commit: `a66d71f`; native review approved and acknowledged
 - T3 [S3, S4] inline — complete — commits: `2e65c59`, `9908ad9`; PR #2 merged, GitHub Actions checks passed
-- T4 [S5] inline — implementation and checks complete; commit pending — commit: pending
+- T4 [S5] inline — complete — commit: `7e299e2`; native review approved and acknowledged
 - T5 [S6] inline — pending — commit: pending
 
 ## Log
@@ -38,3 +38,4 @@ Branch: `feat/shared-package` | Delivery: `ask-on-risk` | Runner: pnpm | Forecas
 - T4 design: Added a private source-first ESM workspace package with no new dependencies. Node 24.21 runs its TypeScript source directly; explicit `.ts` imports are enabled in the root typecheck. The RUT validator accepts only correctly grouped or ungrouped digits followed by a hyphen and valid check digit, normalizes `k` to `K`, and returns false for non-strings. CLP formatting accepts safe integers only. Depreciation validates whole-peso/month inputs and returns the plan's exact formula without rounding; the floor is the residual value.
 - T4 RED/GREEN: The new tests first failed because `packages/shared/src/index.ts` did not exist (`ERR_MODULE_NOT_FOUND`). After implementation, focused U-01/U-02/U-03 tests passed. A fractional depreciation example exposed floating-point precision differences in an exact-equality assertion; the test now uses a small numeric tolerance and separately asserts the output is not rounded.
 - T4 verification: On Node 24.21.0 / pnpm 10.34.9, the full suite passed (10 tests), typecheck passed, ESLint passed, Prettier passed, dependency-cruiser passed (535 modules / 944 dependencies), frozen offline workspace install passed, and a package self-reference import smoke test passed. The first sandboxed full-suite attempt was blocked when the architecture test spawned a subprocess; the same suite passed when rerun with the required local process permission. No new package dependencies were introduced.
+- T4 delivery: Native risk, readability and reliability review approved without findings and was acknowledged; commit `7e299e2` was pushed to `origin/feat/shared-package`. PR creation remains pending user authorization.
