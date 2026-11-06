@@ -13,8 +13,8 @@ Branch: `chore/fase-0-foundations` | Delivery: `ask-on-risk` | Runner: pending p
 
 ## Tasks
 
-- T1 [S1] inline — implemented; review and commit pending — RED: missing workspace files; GREEN: frozen offline installation with pnpm 10.34.9
-- T2 [S2] inline — pending — commit: pending
+- T1 [S1] inline — complete — commit: `86f9d01` — RED: missing workspace files; GREEN: frozen offline installation with pnpm 10.34.9
+- T2 [S2] inline — implemented; native review and commit pending — commit: pending
 - T3 [S3, S4] inline — pending — commit: pending
 - T4 [S5] inline — pending — commit: pending
 - T5 [S6] inline — pending — commit: pending
@@ -24,4 +24,7 @@ Branch: `chore/fase-0-foundations` | Delivery: `ask-on-risk` | Runner: pending p
 - L1: "listo, continuemos con el plan, quiero unos cimientos reforzados y seguros"
 - Existing baseline: Node 24 selected; initial repository configuration reviewed and published. No application source or pnpm executable is present.
 - Test runner and exact dependency versions require validation before implementation. No writer delegation reason is established.
-- T1: Selected pnpm 10.34.9 and generated a dependency-free lockfile. Frozen offline installation succeeded with Node 24.21.0. Independent structural verification found no blockers. Native review and commit remain pending.
+- T1: Selected pnpm 10.34.9 and generated a dependency-free lockfile. Frozen offline installation succeeded with Node 24.21.0. Independent structural verification found no blockers. Native risk and reliability review approved and acknowledged; commit `86f9d01`.
+- T2: Compose configuration parses with test-only environment values and credentials remain required. Anonymous Docker Hub pull failed for the MinIO image; runtime startup and image verification remain pending. No real credentials were created.
+- T2 follow-up: PostgreSQL and Mailpit images downloaded anonymously. Anonymous pull of the official MinIO image from quay.io returned HTTP 401; upstream MinIO community server is archived. Product decision pending on a maintained S3-compatible replacement.
+- T2 decision: User authorized Silo as the local S3-compatible replacement. All three images downloaded; a test deployment using alternate loopback ports passed PostgreSQL SQL, Silo health and Mailpit API checks. Host port 5432 was already occupied. Test containers were removed; their two test volumes remain. Independent static verification found no blockers; native review pending.
