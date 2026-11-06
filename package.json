@@ -2,7 +2,36 @@
   "name": "fireguard360",
   "private": true,
   "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "prepare": "husky",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "architecture": "node scripts/architecture.cjs",
+    "test": "node --test"
+  },
+  "lint-staged": {
+    "*.{js,cjs,mjs,ts,tsx,json,yml,yaml,md}": "prettier --write"
+  },
+  "pnpm": {
+    "overrides": {
+      "eslint>minimatch": "11.0.3",
+      "@eslint/config-array>minimatch": "11.0.3",
+      "@typescript-eslint/typescript-estree>minimatch": "11.0.3"
+    }
+  },
   "engines": {
     "node": ">=24 <25"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.2.4",
+    "@commitlint/config-conventional": "21.2.4",
+    "dependency-cruiser": "18.7.2",
+    "eslint": "10.14.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.0",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1"
   }
 }
