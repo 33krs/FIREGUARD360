@@ -14,7 +14,7 @@ Branch: `chore/fase-0-foundations` | Delivery: `ask-on-risk` | Runner: pending p
 ## Tasks
 
 - T1 [S1] inline — complete — commit: `86f9d01` — RED: missing workspace files; GREEN: frozen offline installation with pnpm 10.34.9
-- T2 [S2] inline — implemented; native review and commit pending — commit: pending
+- T2 [S2] inline — complete — commit: `a66d71f`; native review approved and acknowledged
 - T3 [S3, S4] inline — pending — commit: pending
 - T4 [S5] inline — pending — commit: pending
 - T5 [S6] inline — pending — commit: pending
