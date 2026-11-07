@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { Controller, Get, Module } from "@nestjs/common";
-import { NestFactory } from "@nestjs/core";
+import { APP_GUARD, NestFactory } from "@nestjs/core";
+import { AccessGuard, PublicRoute } from "./access";
 
 interface HealthResponse {
   status: string;
@@ -9,12 +10,16 @@ interface HealthResponse {
 @Controller("api/v1/salud")
 class HealthController {
   @Get()
+  @PublicRoute()
   health(): HealthResponse {
     return { status: "ok" };
   }
 }
 
-@Module({ controllers: [HealthController] })
+@Module({
+  controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: AccessGuard }],
+})
 class AppModule {}
 
 export async function createApp() {
