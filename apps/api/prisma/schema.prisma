@@ -7,6 +7,19 @@ datasource db {
   provider = "postgresql"
 }
 
+enum UserRole {
+  Administrador
+  EncargadoMaterial
+  Operador
+  Consulta
+}
+
+model Account {
+  id             String @id @default(uuid()) @db.Uuid
+  emailCanonical String @unique
+  users          User[]
+}
+
 model Organization {
   id     String  @id @default(uuid()) @db.Uuid
   name   String
@@ -18,8 +31,13 @@ model User {
   id             String       @id @default(uuid()) @db.Uuid
   organizationId String       @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  accountId      String?      @db.Uuid
+  account        Account?     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  role           UserRole     @default(Consulta)
 
+  @@unique([organizationId, accountId])
   @@index([organizationId])
+  @@index([accountId])
 }
 
 model Asset {

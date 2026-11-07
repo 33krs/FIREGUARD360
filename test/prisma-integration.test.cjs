@@ -118,13 +118,13 @@ test(
     const match = /^127\.0\.0\.1:(\d+)\s*$/.exec(port.stdout);
     assert.ok(match, "Database port is not bound to loopback");
     const databaseUrl = `postgresql://fireguard_test:${password}@127.0.0.1:${match[1]}/fireguard_test`;
-    const prisma = (args) =>
+    const prisma = (args, url = databaseUrl) =>
       spawnSync(
         process.execPath,
         [path.join(api, "node_modules/prisma/build/index.js"), ...args],
         {
           cwd: api,
-          env: { ...env, DATABASE_URL: databaseUrl },
+          env: { ...env, DATABASE_URL: url },
           encoding: "utf8",
           timeout: 30000,
         },
@@ -151,7 +151,7 @@ test(
       "Migrated test database differs from Prisma schema",
     );
 
-    const sql = (statement) =>
+    const sql = (statement, database = "fireguard_test") =>
       docker([
         "exec",
         name,
@@ -161,7 +161,7 @@ test(
         "-U",
         "fireguard_test",
         "-d",
-        "fireguard_test",
+        database,
         "-c",
         statement,
       ]);
@@ -201,5 +201,89 @@ test(
     );
     assert.notEqual(deletion.status, 0, "Organization with assets was deleted");
     assert.match(deletion.stderr, /Asset_organizationId_fkey/);
+
+    // Verify the upgrade separately from the clean-install database above.
+    assert.equal(sql('CREATE DATABASE "fireguard_upgrade"').status, 0);
+    const upgradeUrl = databaseUrl.replace(
+      /\/fireguard_test$/,
+      "/fireguard_upgrade",
+    );
+    const initialSql = fs.readFileSync(
+      path.join(api, "prisma/migrations/0_init/migration.sql"),
+      "utf8",
+    );
+    assert.equal(sql(initialSql, "fireguard_upgrade").status, 0);
+    const legacy = sql(
+      `
+      INSERT INTO "Organization" ("id", "name") VALUES
+        ('00000000-0000-4000-8000-000000000001', 'First'),
+        ('00000000-0000-4000-8000-000000000002', 'Second');
+      INSERT INTO "User" ("id", "organizationId") VALUES
+        ('00000000-0000-4000-8000-000000000014', '00000000-0000-4000-8000-000000000001');
+    `,
+      "fireguard_upgrade",
+    );
+    assert.equal(legacy.status, 0, "Failed to seed legacy membership");
+    const markInitial = prisma(
+      ["migrate", "resolve", "--applied", "0_init"],
+      upgradeUrl,
+    );
+    assert.ifError(markInitial.error);
+    assert.equal(markInitial.status, 0, "Could not register initial migration");
+    const upgrade = prisma(["migrate", "deploy"], upgradeUrl);
+    assert.ifError(upgrade.error);
+    assert.equal(upgrade.status, 0, "Identity migration failed on seeded data");
+    const preserved = sql(
+      `SELECT count(*) FROM "User" WHERE "id" = '00000000-0000-4000-8000-000000000014' AND "accountId" IS NULL AND "role" = 'Consulta'`,
+      "fireguard_upgrade",
+    );
+    assert.equal(preserved.status, 0);
+    assert.match(preserved.stdout, /\b1\b/);
+    const memberships = sql(
+      `
+      INSERT INTO "Account" ("id", "emailCanonical") VALUES ('00000000-0000-4000-8000-000000000020', 'example@example.invalid');
+      UPDATE "User" SET "accountId" = '00000000-0000-4000-8000-000000000020' WHERE "id" = '00000000-0000-4000-8000-000000000014';
+      INSERT INTO "User" ("id", "organizationId", "accountId") VALUES ('00000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000020');
+    `,
+      "fireguard_upgrade",
+    );
+    assert.equal(
+      memberships.status,
+      0,
+      "One account should belong to multiple organizations",
+    );
+    const duplicateMembership = sql(
+      `INSERT INTO "User" ("id", "organizationId", "accountId") VALUES ('00000000-0000-4000-8000-000000000016', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000020')`,
+      "fireguard_upgrade",
+    );
+    assert.notEqual(duplicateMembership.status, 0);
+    assert.match(
+      duplicateMembership.stderr,
+      /User_organizationId_accountId_key/,
+    );
+    const missingAccount = sql(
+      `INSERT INTO "User" ("id", "organizationId", "accountId") VALUES ('00000000-0000-4000-8000-000000000017', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000099')`,
+      "fireguard_upgrade",
+    );
+    assert.notEqual(missingAccount.status, 0);
+    assert.match(missingAccount.stderr, /User_accountId_fkey/);
+    const duplicateEmail = sql(
+      `INSERT INTO "Account" ("id", "emailCanonical") VALUES ('00000000-0000-4000-8000-000000000021', 'example@example.invalid')`,
+      "fireguard_upgrade",
+    );
+    assert.notEqual(duplicateEmail.status, 0);
+    assert.match(duplicateEmail.stderr, /Account_emailCanonical_key/);
+    const accountDeletion = sql(
+      `DELETE FROM "Account" WHERE "id" = '00000000-0000-4000-8000-000000000020'`,
+      "fireguard_upgrade",
+    );
+    assert.notEqual(accountDeletion.status, 0);
+    assert.match(accountDeletion.stderr, /User_accountId_fkey/);
+    const scopedRoles = sql(
+      `UPDATE "User" SET "role" = 'Operador' WHERE "id" = '00000000-0000-4000-8000-000000000015'; SELECT count(*) FROM "User" WHERE "accountId" = '00000000-0000-4000-8000-000000000020' AND (("organizationId" = '00000000-0000-4000-8000-000000000001' AND "role" = 'Consulta') OR ("organizationId" = '00000000-0000-4000-8000-000000000002' AND "role" = 'Operador'))`,
+      "fireguard_upgrade",
+    );
+    assert.equal(scopedRoles.status, 0);
+    assert.match(scopedRoles.stdout, /\b2\b/);
   },
 );
