@@ -1,0 +1,31 @@
+# Phase 1 identity foundations
+
+Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard` | Delivery: `feature-branch-chain` | Runner: pnpm | Forecast: over 400 authored lines
+
+## Specs
+
+- S1: "Guardia global de permisos que exige decorador explícito por endpoint (`I-02`, `U-07`)."
+- S2: "4 roles predefinidos: `Administrador`, `EncargadoMaterial`, `Operador`, `Consulta`." Confirmed baseline: Consulta reads; Operador records movements and inspections; EncargadoMaterial manages inventory and maintenance; Administrador also manages users and organization.
+- S3: "Gestión de sesiones autenticadas mediante cookies seguras (`httpOnly`, `Secure`, `SameSite=Lax`)."
+- S4: "Hashing de credenciales con **Argon2id** (mínimo 10 caracteres) y mitigación de fuerza bruta con `@nestjs/throttler` (bloqueo 429 tras 5 fallos consecutivos)." "Mensajes de respuesta neutros para prevenir enumeración de usuarios."
+- S5: "Filtro automático de aislamiento multi-inquilino mediante extensión de Prisma (`I-01`)."
+- S6: "Registro inmutable de eventos de auditoría (`antes` y `después` en formato JSON)."
+- S7: "alta controlada o por invitación", "sin registro público"; user: "confirmo el modelo". Exact provisioning mechanism remains to be designed.
+
+## Tasks
+
+- T1 [S1, S2] inline — in progress — public route marker and fail-closed guard; authenticated permission enforcement remains pending; high-risk item 2
+- T2 [S3, S4, S7] inline — pending — authenticated sessions and controlled provisioning; high-risk item 2
+- T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
+- T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
+
+## Log
+
+- L1: "vamos con el siguiente paso"
+- User: "confirmo el modelo. Ademas, vuelve a intentar la sincronización de CodeGraph"
+- User: "Confirmo" (the proposed role responsibilities).
+- User: "2" (feature-branch-chain: a draft no-merge tracker PR and child PRs targeting the preceding branch).
+- CodeGraph sync succeeded with Node 26.8.2; index reports up to date with an older-engine warning.
+- Fetched `origin/main` with user authorization at `edaa47b` and branched for Phase 1. Initial API exposes only health; authentication, roles and tenant filtering do not yet exist. No writer trigger is established; work is inline with independent high-risk verification.
+- T1 initial slice: Added the confirmed role responsibility constants, explicit public-route metadata, and a global guard that denies every non-public route until authenticated sessions exist. This is not yet role enforcement or tenant isolation. The access test failed first because `access.js` did not exist, then passed; the health test and ordinary suite passed (15 passed, I-13 skipped), as did typecheck, lint, formatting and architecture. Independent security verification is pending. The first direct `pnpm` invocation failed because `pnpm` was not on PATH; cached Corepack was used offline.
+- T1 security recheck: Independent verification found that class-level public metadata authorized an undecorated method. A real-Reflector regression reproduced the issue; restricting the marker to each handler fixed it. Targeted independent recheck passed (403 unmarked, 200 explicitly public). The full ordinary suite passed after the fix (15 passed, I-13 intentionally skipped); typecheck, lint, formatting and architecture passed. Native review and a delivery-chain decision are pending. No commit has been made.
