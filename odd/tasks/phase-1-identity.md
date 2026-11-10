@@ -10,7 +10,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - S4: "Hashing de credenciales con **Argon2id** (mínimo 10 caracteres) y mitigación de fuerza bruta con `@nestjs/throttler` (bloqueo 429 tras 5 fallos consecutivos)." "Mensajes de respuesta neutros para prevenir enumeración de usuarios."
 - S5: "Filtro automático de aislamiento multi-inquilino mediante extensión de Prisma (`I-01`)."
 - S6: "Registro inmutable de eventos de auditoría (`antes` y `después` en formato JSON)."
-- S7: "alta controlada o por invitación", "sin registro público"; user: "confirmo el modelo". Exact provisioning mechanism remains to be designed.
+- S7: "alta controlada o por invitación", "sin registro público"; user: "confirmo el modelo". "invitaciones de un solo uso emitidas por un administrador"; user: "confirmo". "comando administrativo ejecutado por un operador autorizado", "sin habilitar un endpoint público de registro"; user: "confirmo".
 - S8: User: "con correo electronico" as the login identifier.
 - S9: User: "si, esta la posibilidad de pertenecer a varias organizaciones" for one person with one email.
 - S10: "quitar espacios al inicio y al final, convertir la dirección completa a minúsculas y **no** alterar puntos ni alias `+`"; user: "confirmo la regla".
@@ -22,6 +22,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2a [S4] inline — in progress — Argon2id password hashing and verification; high-risk items 2 and 5
 - T2b [S2, S7, S8, S9] inline — in progress — backward-compatible account and organization membership model; high-risk items 1 and 2
 - T2c [S8, S10] inline — complete — email normalization helper in commit `b2362bf`; high-risk item 2; no account creation or login
+- T2d [S4, S7] inline — complete — additive password-hash persistence prerequisite in commit `c7934a4`; high-risk items 1 and 2
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -52,3 +53,12 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - User: "confirmo la regla" (email normalization rule in S10). Branch `feat/identity-email-normalization` starts from `b2faf2a`; implement the helper and tests without enabling account creation or login. Database enforcement and wiring into all identity write/read paths remain prerequisites for enabling authentication.
 - T2c implementation: Added a pure `normalizeEmail` helper using JavaScript `trim()` and `toLowerCase()` without provider-specific dot or plus-alias changes. The first focused test failed because the helper did not exist, then passed. Ordinary suite: 18 passed, I-13 skipped; typecheck, lint, format and architecture checks passed. Independent security verification and the parent spot check passed, including Unicode whitespace/casing and alias distinctions. The helper is not yet called by account creation or login, and the database still enforces only exact-string uniqueness; both wiring and consistent enforcement remain mandatory before those features are enabled. Native review is pending.
 - T2c review: Commit `b2362bf` passed the approved native risk and reliability review without findings; the exact acknowledgement consumed its authority. This helper is not yet connected to identity flows and does not enforce canonicalization at the database boundary.
+
+- T2c merge: PR #10 merged into the tracker at `1fc5865` with both CI checks successful. Tracker PR #6 remains draft.
+- User: "confirmo" (administrator-issued single-use invitations, without public registration). Branch `feat/identity-invitations` starts from `1fc5865`. First-administrator bootstrap and invitation lifecycle remain to be designed before enabling provisioning.
+- User: "confirmo" (first administrator created by an administrative command executed by an authorized operator; no public registration endpoint). Account currently has no credential field.
+- User: "confirmo" (bootstrap first administrator per organization; reject when that organization already has an administrator). Implementation requires a concurrency-safe check and no public registration. Read-only mapping is blocked: the required `odd-explorer` model `gpt-6.1-luna` is unavailable in this runtime. No implementation or push has been performed.
+- Bootstrap analysis: An unconditional unique administrator-per-organization constraint would incorrectly forbid later authorized administrators; bootstrap must instead serialize the check and creation. Next bounded slice adds nullable credential-hash persistence without enabling authentication.
+- User: "siempre que te pida 6.1-luna, usa gpt-6-luna, ya que el 6.1 todavia no esta disponible". Mapping proceeded with `gpt-6-luna`. The per-organization bootstrap restriction must not become a permanent one-administrator limit.
+- T2d implementation: Added nullable `Account.passwordHash` and additive migration `2_credentials`; existing accounts retain null until credentials are provisioned. No authentication or bootstrap is enabled. Migration tests passed after an initial missing-migration RED. Disposable PostgreSQL clean install and seeded upgrade passed, including a legacy-data hash comparison. Ordinary suite: 19 passed, I-13 skipped and passed separately; typecheck, lint, format and architecture passed. Independent high-risk verification passed; native review pending.
+- T2d review: Commit `c7934a4` passed the approved native risk, resilience and reliability review without findings; exact acknowledgement consumed its authority. Bootstrap command and invitations remain pending.

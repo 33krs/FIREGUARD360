@@ -230,9 +230,48 @@ test(
     );
     assert.ifError(markInitial.error);
     assert.equal(markInitial.status, 0, "Could not register initial migration");
+    const identitySql = fs.readFileSync(
+      path.join(api, "prisma/migrations/1_identity/migration.sql"),
+      "utf8",
+    );
+    assert.equal(sql(identitySql, "fireguard_upgrade").status, 0);
+    assert.equal(
+      sql(
+        `INSERT INTO "Account" ("id", "emailCanonical") VALUES ('00000000-0000-4000-8000-000000000030', 'legacy@example.invalid')`,
+        "fireguard_upgrade",
+      ).status,
+      0,
+    );
+    const markIdentity = prisma(
+      ["migrate", "resolve", "--applied", "1_identity"],
+      upgradeUrl,
+    );
+    assert.ifError(markIdentity.error);
+    assert.equal(markIdentity.status, 0);
+    const dataSnapshot = () => {
+      const result = sql(
+        `SELECT md5(json_build_array(
+        (SELECT json_agg(t ORDER BY t.id) FROM "Organization" t),
+        (SELECT json_agg(t ORDER BY t.id) FROM "Asset" t),
+        (SELECT json_agg(t ORDER BY t.id) FROM "User" t),
+        (SELECT json_agg(t ORDER BY t.id) FROM (SELECT "id", "emailCanonical" FROM "Account") t)
+      )::text)`,
+        "fireguard_upgrade",
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    const beforeCredentialMigration = dataSnapshot();
     const upgrade = prisma(["migrate", "deploy"], upgradeUrl);
     assert.ifError(upgrade.error);
     assert.equal(upgrade.status, 0, "Identity migration failed on seeded data");
+    assert.equal(dataSnapshot(), beforeCredentialMigration);
+    const legacyAccount = sql(
+      `SELECT count(*) FROM "Account" WHERE "id" = '00000000-0000-4000-8000-000000000030' AND "emailCanonical" = 'legacy@example.invalid' AND "passwordHash" IS NULL`,
+      "fireguard_upgrade",
+    );
+    assert.equal(legacyAccount.status, 0);
+    assert.match(legacyAccount.stdout, /\b1\b/);
     const preserved = sql(
       `SELECT count(*) FROM "User" WHERE "id" = '00000000-0000-4000-8000-000000000014' AND "accountId" IS NULL AND "role" = 'Consulta'`,
       "fireguard_upgrade",
