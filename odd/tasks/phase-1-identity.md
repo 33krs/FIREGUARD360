@@ -13,6 +13,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - S7: "alta controlada o por invitación", "sin registro público"; user: "confirmo el modelo". Exact provisioning mechanism remains to be designed.
 - S8: User: "con correo electronico" as the login identifier.
 - S9: User: "si, esta la posibilidad de pertenecer a varias organizaciones" for one person with one email.
+- S10: "quitar espacios al inicio y al final, convertir la dirección completa a minúsculas y **no** alterar puntos ni alias `+`"; user: "confirmo la regla".
 
 ## Tasks
 
@@ -20,6 +21,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2 [S3, S4, S7] inline — pending — authenticated sessions and controlled provisioning; high-risk item 2
 - T2a [S4] inline — in progress — Argon2id password hashing and verification; high-risk items 2 and 5
 - T2b [S2, S7, S8, S9] inline — in progress — backward-compatible account and organization membership model; high-risk items 1 and 2
+- T2c [S8, S10] inline — in progress — email normalization helper; high-risk item 2; no account creation or login
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -45,3 +47,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2b independent verification: Clean install, seeded legacy upgrade, baseline comparison and data-hash checks after rejected SQL passed. The baseline schema fixture matched the original schema byte-for-byte; the parent repeated the migration test successfully. Existing account email uniqueness is exact-string only, not canonicalization enforcement. Native review remains pending.
 - T2b delivery: Commit `3928049` passed the approved native risk, resilience and reliability review without findings; acknowledgement consumed its authority. Branch `feat/identity-memberships` was pushed. A child PR against `feat/identity-foundations` requires separate user authorization.
 - T2b PR: User authorized PR #9 from `feat/identity-memberships` to `feat/identity-foundations`; created as child of draft tracker #6. PR #8 was merged at `736af15` with both CI checks successful. PR #9's CI is pending its first run. Tracker #6 remains draft and must not be merged until Phase 1 is complete.
+
+- T2b merge: PR #9 merged into the tracker at `b2faf2a` with both CI checks successful. Tracker PR #6 remains draft.
+- User: "confirmo la regla" (email normalization rule in S10). Branch `feat/identity-email-normalization` starts from `b2faf2a`; implement the helper and tests without enabling account creation or login. Database enforcement and wiring into all identity write/read paths remain prerequisites for enabling authentication.
+- T2c implementation: Added a pure `normalizeEmail` helper using JavaScript `trim()` and `toLowerCase()` without provider-specific dot or plus-alias changes. The first focused test failed because the helper did not exist, then passed. Ordinary suite: 18 passed, I-13 skipped; typecheck, lint, format and architecture checks passed. Independent security verification and the parent spot check passed, including Unicode whitespace/casing and alias distinctions. The helper is not yet called by account creation or login, and the database still enforces only exact-string uniqueness; both wiring and consistent enforcement remain mandatory before those features are enabled. Native review is pending.
