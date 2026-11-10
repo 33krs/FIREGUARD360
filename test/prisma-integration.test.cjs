@@ -136,6 +136,55 @@ test(
       0,
       "Migration deployment failed on the isolated database",
     );
+    const runtimeDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "fireguard-runtime-"),
+    );
+    t.after(() => fs.rmSync(runtimeDir, { recursive: true, force: true }));
+    const generation = prisma(["generate"], "");
+    assert.ifError(generation.error);
+    assert.equal(generation.status, 0, "Prisma client generation failed");
+    const build = spawnSync(
+      process.execPath,
+      [
+        require.resolve("typescript/bin/tsc"),
+        "-p",
+        path.join(api, "tsconfig.json"),
+        "--outDir",
+        runtimeDir,
+      ],
+      {
+        cwd: api,
+        env: { ...env, DATABASE_URL: "" },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(build.error);
+    assert.equal(build.status, 0, "API runtime build failed");
+    fs.symlinkSync(
+      path.join(api, "node_modules"),
+      path.join(runtimeDir, "node_modules"),
+      "dir",
+    );
+    const runtime = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `const { createDatabaseClient } = require('./database.js'); const client = createDatabaseClient(process.env.DATABASE_URL); client.$queryRaw\`SELECT 1\`.then((rows) => { if (rows.length !== 1) process.exitCode = 1; }).catch(() => { process.exitCode = 1; }).finally(() => client.$disconnect());`,
+      ],
+      {
+        cwd: runtimeDir,
+        env: { ...env, DATABASE_URL: databaseUrl },
+        encoding: "utf8",
+        timeout: 30000,
+      },
+    );
+    assert.ifError(runtime.error);
+    assert.equal(
+      runtime.status,
+      0,
+      "Runtime client could not query the isolated database",
+    );
     const diff = prisma([
       "migrate",
       "diff",

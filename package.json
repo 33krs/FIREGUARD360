@@ -6,7 +6,7 @@
     "prepare": "husky",
     "lint": "eslint .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "corepack pnpm --filter @fireguard/api exec prisma generate && tsc --noEmit",
     "architecture": "node scripts/architecture.cjs",
     "test": "node --test",
     "test:integration": "node scripts/run-prisma-integration.cjs"
