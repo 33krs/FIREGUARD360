@@ -21,7 +21,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2 [S3, S4, S7] inline — pending — authenticated sessions and controlled provisioning; high-risk item 2
 - T2a [S4] inline — in progress — Argon2id password hashing and verification; high-risk items 2 and 5
 - T2b [S2, S7, S8, S9] inline — in progress — backward-compatible account and organization membership model; high-risk items 1 and 2
-- T2c [S8, S10] inline — in progress — email normalization helper; high-risk item 2; no account creation or login
+- T2c [S8, S10] inline — complete — email normalization helper in commit `b2362bf`; high-risk item 2; no account creation or login
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -51,3 +51,4 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2b merge: PR #9 merged into the tracker at `b2faf2a` with both CI checks successful. Tracker PR #6 remains draft.
 - User: "confirmo la regla" (email normalization rule in S10). Branch `feat/identity-email-normalization` starts from `b2faf2a`; implement the helper and tests without enabling account creation or login. Database enforcement and wiring into all identity write/read paths remain prerequisites for enabling authentication.
 - T2c implementation: Added a pure `normalizeEmail` helper using JavaScript `trim()` and `toLowerCase()` without provider-specific dot or plus-alias changes. The first focused test failed because the helper did not exist, then passed. Ordinary suite: 18 passed, I-13 skipped; typecheck, lint, format and architecture checks passed. Independent security verification and the parent spot check passed, including Unicode whitespace/casing and alias distinctions. The helper is not yet called by account creation or login, and the database still enforces only exact-string uniqueness; both wiring and consistent enforcement remain mandatory before those features are enabled. Native review is pending.
+- T2c review: Commit `b2362bf` passed the approved native risk and reliability review without findings; the exact acknowledgement consumed its authority. This helper is not yet connected to identity flows and does not enforce canonicalization at the database boundary.
