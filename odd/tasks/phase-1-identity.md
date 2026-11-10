@@ -24,7 +24,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2c [S8, S10] inline — complete — email normalization helper in commit `b2362bf`; high-risk item 2; no account creation or login
 - T2d [S4, S7] inline — complete — additive password-hash persistence prerequisite in commit `c7934a4`; high-risk items 1 and 2
 - T2e [S7] inline — complete — buildable generated Prisma client prerequisite in commit `5ccba29`; high-risk item 5
-- T2f [S7] inline — in progress — Prisma PostgreSQL runtime client factory and isolated connectivity verification; high-risk items 2 and 5
+- T2f [S7] inline — complete (fd07926) — Prisma PostgreSQL runtime client factory and isolated connectivity verification; high-risk items 2 and 5
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -74,3 +74,4 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2e review: Commit `5ccba29` passed approved native risk and reliability review without findings; exact acknowledgement consumed its authority. Runtime DB connection and bootstrap remain pending.
 - T2e merge: PR #13 merged into tracker at `2a69b1a` with both CI checks successful. Branch `feat/identity-db-client` starts from that merge. Implement a client factory without changing health or enabling bootstrap.
 - T2f implementation: Added `createDatabaseClient` with explicit URL and caller-owned disconnect, without wiring it to health or enabling authentication. The focused test failed first because the module did not exist, then passed. Isolated PostgreSQL integration passed a runtime query and disconnect; its first run exposed the sanitized runner's missing `corepack` PATH, fixed by invoking local Prisma/TypeScript via Node. Ordinary suite: 21 passed, I-13 skipped and passed separately; typecheck, lint, format and architecture passed. Independent high-risk verification and parent spot check passed. Native review pending.
+- T2f native review: User granted review consent. Risk, resilience and reliability reviewers reported no findings; exact acknowledgement burned the candidate authority. T2f is complete at `fd07926`; push remains pending.
