@@ -23,7 +23,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2b [S2, S7, S8, S9] inline — in progress — backward-compatible account and organization membership model; high-risk items 1 and 2
 - T2c [S8, S10] inline — complete — email normalization helper in commit `b2362bf`; high-risk item 2; no account creation or login
 - T2d [S4, S7] inline — complete — additive password-hash persistence prerequisite in commit `c7934a4`; high-risk items 1 and 2
-- T2e [S7] inline — in progress — buildable generated Prisma client prerequisite; high-risk item 5
+- T2e [S7] inline — complete — buildable generated Prisma client prerequisite in commit `5ccba29`; high-risk item 5
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -70,3 +70,4 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - User: "resuelvelo" (resolve generated Prisma client outside API compiler root). Build must generate and compile the client without requiring database credentials or exposing generated artifacts in Git. Runtime DB connection and bootstrap remain separate work.
 - T2e implementation: Moved generated Prisma source under the API compiler root, excluded it from Git and ESLint, and made the API build generate the client before compiling. The focused build test first failed because the compiled client was absent, then passed without DATABASE_URL; ordinary suite: 20 passed, I-13 skipped; typecheck, lint, formatting and architecture passed. Independent verifier successfully built and instantiated the emitted client without connecting, but returned partial because its sandbox prevented subprocess-based focused and health tests; the parent repeated the focused test successfully. Native review and commit/push are pending. A pre-existing lint-after-build issue also reproduces at baseline.
 - T2e independent recheck: User authorized execution outside the subprocess sandbox restriction. Independent focused Prisma build/import and baseline/candidate health checks passed in isolated copies without credentials or network; the parent repeated the focused test. No workspace changes were made by the verifier. Native review pending.
+- T2e review: Commit `5ccba29` passed approved native risk and reliability review without findings; exact acknowledgement consumed its authority. Runtime DB connection and bootstrap remain pending.
