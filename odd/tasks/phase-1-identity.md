@@ -22,7 +22,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2a [S4] inline — in progress — Argon2id password hashing and verification; high-risk items 2 and 5
 - T2b [S2, S7, S8, S9] inline — in progress — backward-compatible account and organization membership model; high-risk items 1 and 2
 - T2c [S8, S10] inline — complete — email normalization helper in commit `b2362bf`; high-risk item 2; no account creation or login
-- T2d [S4, S7] inline — in progress — additive password-hash persistence prerequisite; high-risk items 1 and 2
+- T2d [S4, S7] inline — complete — additive password-hash persistence prerequisite in commit `c7934a4`; high-risk items 1 and 2
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -61,3 +61,4 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - Bootstrap analysis: An unconditional unique administrator-per-organization constraint would incorrectly forbid later authorized administrators; bootstrap must instead serialize the check and creation. Next bounded slice adds nullable credential-hash persistence without enabling authentication.
 - User: "siempre que te pida 6.1-luna, usa gpt-6-luna, ya que el 6.1 todavia no esta disponible". Mapping proceeded with `gpt-6-luna`. The per-organization bootstrap restriction must not become a permanent one-administrator limit.
 - T2d implementation: Added nullable `Account.passwordHash` and additive migration `2_credentials`; existing accounts retain null until credentials are provisioned. No authentication or bootstrap is enabled. Migration tests passed after an initial missing-migration RED. Disposable PostgreSQL clean install and seeded upgrade passed, including a legacy-data hash comparison. Ordinary suite: 19 passed, I-13 skipped and passed separately; typecheck, lint, format and architecture passed. Independent high-risk verification passed; native review pending.
+- T2d review: Commit `c7934a4` passed the approved native risk, resilience and reliability review without findings; exact acknowledgement consumed its authority. Bootstrap command and invitations remain pending.
