@@ -17,6 +17,7 @@ enum UserRole {
 model Account {
   id             String @id @default(uuid()) @db.Uuid
   emailCanonical String @unique
+  passwordHash   String?
   users          User[]
 }
 
