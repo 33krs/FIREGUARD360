@@ -196,6 +196,22 @@ test(
     );
     assert.ifError(bootstrap.error);
     assert.equal(bootstrap.status, 0, "Administrator bootstrap probe failed");
+    const command = spawnSync(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          "../scripts/fixtures/bootstrap-cli-integration.cjs",
+        ),
+      ],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(command.error);
+    assert.equal(command.status, 0, "Administrator command integration failed");
     const diff = prisma([
       "migrate",
       "diff",

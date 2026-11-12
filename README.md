@@ -56,6 +56,19 @@ El esquema inicial incluye la organización en usuarios y activos, pero todavía
 no implementa autenticación, aislamiento automático de consultas ni RLS. No
 debe utilizarse como garantía de aislamiento multiinquilino en producción.
 
+Para crear el primer administrador de una organización existente, un operador
+con acceso administrativo al servidor puede ejecutar `corepack pnpm --filter
+@fireguard/api build` y luego `corepack pnpm --filter @fireguard/api
+bootstrap:administrator` en una terminal interactiva segura, con `DATABASE_URL`
+configurada en el entorno. El comando solicita el identificador de organización,
+correo y contraseña sin mostrar esta última. No admite argumentos ni entrada
+redirigida. Si la cuenta ya existe, debe introducirse su contraseña actual; esta
+no se modifica. El comando rechaza cuentas sin contraseña y organizaciones que
+ya tienen un administrador. Proteja el acceso al servidor y a la variable de
+conexión; este comando no sustituye la autenticación de la aplicación.
+Las pruebas de terminal del comando requieren Python 3 y una plataforma con
+soporte de pseudoterminales POSIX.
+
 Las sustituciones acotadas de `minimatch` mitigan GHSA-g3hv-75wg-m249. Usan una
 versión mayor fuera de los rangos declarados por sus dependientes: deben
 revisarse y retirarse cuando estos publiquen una versión compatible y corregida.
