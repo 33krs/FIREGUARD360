@@ -18,6 +18,8 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - S12: "las invitaciones deben enviarse automáticamente por correo electrónico"; user: "confirmo".
 - S13: "venza a las **24 horas**"; "después, un administrador tendría que emitir una nueva invitación"; user: "confirmo".
 
+- S14: User: "vamos con tu recomendacion" — internal mail-sending interface and configurable SMTP adapter; credentials remain outside Git.
+
 ## Tasks
 
 - T1 [S1, S2] inline — in progress — public route marker and fail-closed guard; authenticated permission enforcement remains pending; high-risk item 2
@@ -31,6 +33,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2g [S7, S8, S9, S10, S11] inline — complete (71b2740) — atomic first-administrator provisioning service and isolated database verification; high-risk items 2 and 4
 - T2h [S7, S8, S9, S10, S11] inline — complete (efe1239) — trusted-operator bootstrap command, TTY credential protection and integration tests; high-risk items 2 and 5
 - T2i [S7, S12, S13] inline — complete (6444386) — cryptographic invitation token prerequisite with 24-hour expiration; high-risk item 2; no delivery or redemption
+- T2j [S12, S14] inline — complete (f6d1d5b) — SMTP dependency and provider-independent delivery adapter; high-risk items 2 and 5; no invitation flow enabled
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -93,3 +96,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2i start: PR #16 merged at `e424f40` with both CI checks successful. User: "confirmo" (automatic invitation email delivery); user: "confirmo" (24-hour expiry and new invitation after expiry). Implement a bounded token prerequisite; provider and invitation acceptance decisions remain pending.
 - T2i implementation: Added 32-byte random base64url token generation, canonical encoding validation, SHA-256 digest and a 24-hour expiration timestamp. No persistence, delivery, redemption or expiry enforcement exists yet. Focused test failed before implementation and passed afterward; typecheck, ordinary suite (24 passed, one integration skipped), lint, formatting and architecture passed. Independent security verification passed, including all 64 final-character variants; its sandbox could not run the full suite because existing subprocess tests also fail at baseline. Native review pending.
 - T2i review: Commit `6444386` passed the approved native risk and reliability review without findings; exact acknowledgement consumed its authority. Invitation persistence, delivery and redemption remain pending.
+
+- T2j start: User: "vamos con tu recomendacion" (configurable SMTP adapter behind an internal mail interface); user authorized anonymous access to registry.npmjs.org to install Nodemailer and TypeScript types without lifecycle scripts. Branch `feat/identity-smtp-delivery` starts at merged tracker commit `7ded341`.
+- T2j implementation: User: "autorizo" (anonymous npm registry access without scripts). Added Nodemailer 10.5.0 and @types/nodemailer 8.0.2, and a TLS-required SMTP adapter with generic errors. Focused RED/GREEN; typecheck, suite (25 passed, one skipped), lint, formatting and architecture passed. Independent verification found recipient lists could leak content; a regression and preflight fix were independently rechecked. Only bare ASCII recipient mailboxes are accepted. Commit `f6d1d5b`; native review consent pending. No invitation flow or real SMTP delivery test yet.
+- T2j review: Commit `f6d1d5b` passed the user-authorized native risk, resilience and reliability review without findings; exact acknowledgement consumed review authority. No live SMTP delivery or dependency vulnerability scan was performed; invitation delivery remains unwired.
