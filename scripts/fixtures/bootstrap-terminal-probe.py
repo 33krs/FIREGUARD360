@@ -77,6 +77,44 @@ def run(mode, action="password", args=None):
         os.close(slave)
 
 
+def check_initial_eof(prompt):
+    master, slave = pty.openpty()
+    original = termios.tcgetattr(slave)
+    env = {**os.environ, "DATABASE_URL": "postgresql://localhost/test"}
+    process = subprocess.Popen(["node", CLI], stdin=slave, stdout=slave, stderr=slave, env=env)
+    output = b""
+
+    def wait_for(expected):
+        nonlocal output
+        deadline = time.monotonic() + 5
+        while expected not in output:
+            assert time.monotonic() < deadline, "prompt timeout"
+            if select.select([master], [], [], 0.1)[0]:
+                output += os.read(master, 8192)
+
+    try:
+        wait_for(b"Organization ID: ")
+        if prompt == "email":
+            os.write(master, b"org-1\n")
+            wait_for(b"Email: ")
+        os.write(master, b"\x04")
+        process.wait(timeout=8)
+        while select.select([master], [], [], 0.1)[0]:
+            output += os.read(master, 8192)
+        assert process.returncode == 1, (prompt, process.returncode)
+        assert b"Bootstrap failed." in output
+        assert b"Administrator provisioned." not in output
+        assert termios.tcgetattr(slave) == original
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(master)
+        os.close(slave)
+
+
+for prompt in ["organization", "email"]:
+    check_initial_eof(prompt)
 for mode in ["ok", "fail", "createfail", "disconnectfail"]:
     run(mode)
 for action in ["ctrlc", "sigterm"]:
