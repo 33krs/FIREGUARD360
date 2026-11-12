@@ -11,8 +11,9 @@ password = os.environ.pop("PROBE_PASSWORD")
 organization = os.environ.pop("PROBE_ORGANIZATION")
 email = os.environ.pop("PROBE_EMAIL")
 expected = int(os.environ.pop("PROBE_EXPECTED"))
+node = os.environ.pop("PROBE_NODE")
 process = subprocess.Popen(
-    ["node", os.environ["PROBE_CLI"]], stdin=slave, stdout=slave, stderr=slave, env=os.environ
+    [node, os.environ["PROBE_CLI"]], stdin=slave, stdout=slave, stderr=slave, env=os.environ
 )
 output = b""
 

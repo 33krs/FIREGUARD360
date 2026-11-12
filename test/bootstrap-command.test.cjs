@@ -66,4 +66,36 @@ test("bootstrap command rejects non-interactive credentials without leaking them
   );
   assert.ifError(terminal.error);
   assert.equal(terminal.status, 0, terminal.stdout + terminal.stderr);
+  const python = spawnSync(
+    "python3",
+    ["-c", "import sys; print(sys.executable)"],
+    { encoding: "utf8" },
+  );
+  assert.ifError(python.error);
+  assert.equal(python.status, 0);
+  const isolated = spawnSync(
+    python.stdout.trim(),
+    [path.join(root, "scripts/fixtures/bootstrap-cli-pty.py")],
+    {
+      env: {
+        ...env,
+        PATH: scratch,
+        DATABASE_URL: "postgresql://test:secret@localhost/test",
+        PROBE_CLI: path.join(cliDir, "bootstrap-administrator.js"),
+        PROBE_NODE: process.execPath,
+        PROBE_ORGANIZATION: "test-org",
+        PROBE_EMAIL: "test@example.test",
+        PROBE_PASSWORD: "private-password",
+        PROBE_EXPECTED: "0",
+      },
+      encoding: "utf8",
+      timeout: 30000,
+    },
+  );
+  assert.ifError(isolated.error);
+  assert.equal(
+    isolated.status,
+    0,
+    "PTY test must use the current Node executable without relying on PATH",
+  );
 });

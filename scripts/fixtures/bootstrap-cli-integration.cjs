@@ -22,6 +22,7 @@ const { createDatabaseClient } = require(
           PROBE_EMAIL: email,
           PROBE_PASSWORD: password,
           PROBE_EXPECTED: String(expected),
+          PROBE_NODE: process.execPath,
         },
         encoding: "utf8",
         timeout: 30000,
