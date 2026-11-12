@@ -95,7 +95,7 @@ test("credential migration adds nullable password hashes without changing legacy
       "--from-schema",
       "../../test/fixtures/prisma-identity.prisma",
       "--to-schema",
-      "prisma/schema.prisma",
+      "../../test/fixtures/prisma-credentials.prisma",
       "--script",
     ],
     {
@@ -114,4 +114,43 @@ test("credential migration adds nullable password hashes without changing legacy
   assert.equal(result.stdout.trim(), migration.trim());
   assert.match(migration, /ADD COLUMN\s+"passwordHash" TEXT/);
   assert.doesNotMatch(migration, /DROP TABLE|DROP COLUMN|NOT NULL/i);
+});
+
+test("invitation migration is additive and stores only a token digest", () => {
+  const api = path.resolve(__dirname, "../apps/api");
+  const migration = fs.readFileSync(
+    path.join(api, "prisma/migrations/3_invitations/migration.sql"),
+    "utf8",
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(api, "node_modules/prisma/build/index.js"),
+      "migrate",
+      "diff",
+      "--from-schema",
+      "../../test/fixtures/prisma-credentials.prisma",
+      "--to-schema",
+      "prisma/schema.prisma",
+      "--script",
+    ],
+    {
+      cwd: api,
+      encoding: "utf8",
+      timeout: 30000,
+      env: {
+        ...process.env,
+        CHECKPOINT_DISABLE: "1",
+        DATABASE_URL: "postgresql://localhost:5432/fireguard_test",
+      },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), migration.trim());
+  assert.match(migration, /CREATE TABLE "Invitation"/);
+  assert.match(migration, /"tokenHash" TEXT NOT NULL/);
+  assert.match(migration, /UNIQUE INDEX "Invitation_tokenHash_key"/);
+  assert.match(migration, /FOREIGN KEY \("organizationId"\)/);
+  assert.doesNotMatch(migration, /DROP TABLE|DROP COLUMN/i);
 });

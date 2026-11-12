@@ -22,10 +22,24 @@ model Account {
 }
 
 model Organization {
-  id     String  @id @default(uuid()) @db.Uuid
-  name   String
-  users  User[]
-  assets Asset[]
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  users       User[]
+  assets      Asset[]
+  invitations Invitation[]
+}
+
+model Invitation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  emailCanonical String
+  role           UserRole
+  tokenHash      String       @unique
+  expiresAt      DateTime
+  consumedAt     DateTime?
+
+  @@index([organizationId, emailCanonical])
 }
 
 model User {
