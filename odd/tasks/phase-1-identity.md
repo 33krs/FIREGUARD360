@@ -30,7 +30,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2f [S7] inline — complete (fd07926) — Prisma PostgreSQL runtime client factory and isolated connectivity verification; high-risk items 2 and 5
 - T2g [S7, S8, S9, S10, S11] inline — complete (71b2740) — atomic first-administrator provisioning service and isolated database verification; high-risk items 2 and 4
 - T2h [S7, S8, S9, S10, S11] inline — complete (efe1239) — trusted-operator bootstrap command, TTY credential protection and integration tests; high-risk items 2 and 5
-- T2i [S7, S12, S13] inline — in progress — cryptographic invitation token prerequisite with 24-hour expiration; high-risk item 2; no delivery or redemption
+- T2i [S7, S12, S13] inline — complete (6444386) — cryptographic invitation token prerequisite with 24-hour expiration; high-risk item 2; no delivery or redemption
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -92,3 +92,4 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2h cancellation-test review: Commit `b7e941d` passed the separately authorized reliability review without findings; exact acknowledgement consumed its authority. The CI fix remains a separate work unit.
 - T2i start: PR #16 merged at `e424f40` with both CI checks successful. User: "confirmo" (automatic invitation email delivery); user: "confirmo" (24-hour expiry and new invitation after expiry). Implement a bounded token prerequisite; provider and invitation acceptance decisions remain pending.
 - T2i implementation: Added 32-byte random base64url token generation, canonical encoding validation, SHA-256 digest and a 24-hour expiration timestamp. No persistence, delivery, redemption or expiry enforcement exists yet. Focused test failed before implementation and passed afterward; typecheck, ordinary suite (24 passed, one integration skipped), lint, formatting and architecture passed. Independent security verification passed, including all 64 final-character variants; its sandbox could not run the full suite because existing subprocess tests also fail at baseline. Native review pending.
+- T2i review: Commit `6444386` passed the approved native risk and reliability review without findings; exact acknowledgement consumed its authority. Invitation persistence, delivery and redemption remain pending.
