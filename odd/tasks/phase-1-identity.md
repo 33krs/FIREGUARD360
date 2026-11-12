@@ -14,6 +14,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - S8: User: "con correo electronico" as the login identifier.
 - S9: User: "si, esta la posibilidad de pertenecer a varias organizaciones" for one person with one email.
 - S10: "quitar espacios al inicio y al final, convertir la dirección completa a minúsculas y **no** alterar puntos ni alias `+`"; user: "confirmo la regla".
+- S11: "un operador con acceso administrativo al servidor"; user: "confirmo". Existing global accounts: "reutilizarla solo si se verifica su contraseña actual", "sin reemplazarla"; "si no tiene contraseña, rechazar el bootstrap"; user: "confirmo".
 
 ## Tasks
 
@@ -25,6 +26,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2d [S4, S7] inline — complete — additive password-hash persistence prerequisite in commit `c7934a4`; high-risk items 1 and 2
 - T2e [S7] inline — complete — buildable generated Prisma client prerequisite in commit `5ccba29`; high-risk item 5
 - T2f [S7] inline — complete (fd07926) — Prisma PostgreSQL runtime client factory and isolated connectivity verification; high-risk items 2 and 5
+- T2g [S7, S8, S9, S10, S11] inline — in progress — atomic first-administrator provisioning service and isolated database verification; high-risk items 2 and 4
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -76,3 +78,5 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2f implementation: Added `createDatabaseClient` with explicit URL and caller-owned disconnect, without wiring it to health or enabling authentication. The focused test failed first because the module did not exist, then passed. Isolated PostgreSQL integration passed a runtime query and disconnect; its first run exposed the sanitized runner's missing `corepack` PATH, fixed by invoking local Prisma/TypeScript via Node. Ordinary suite: 21 passed, I-13 skipped and passed separately; typecheck, lint, format and architecture passed. Independent high-risk verification and parent spot check passed. Native review pending.
 - T2f native review: User granted review consent. Risk, resilience and reliability reviewers reported no findings; exact acknowledgement burned the candidate authority. T2f is complete at `fd07926`; push remains pending.
 - T2f CI correction: PR #14 exposed missing generated Prisma files during typecheck on a clean runner. The root typecheck now generates the client first without requiring database credentials. A clean-checkout baseline reproduced TS2307; the candidate passed. Focused test passed after RED; ordinary suite passed (22 passed, one integration skipped), as did lint, formatting and architecture. Independent clean-checkout verification passed; native review remains pending.
+- T2g start: PR #14 merged at `c9f6d0c` with both CI checks successful. User: "confirmo" (trusted server administrator executes bootstrap); user: "confirmo" (existing account reuse requires verification of its existing password; reject accounts without a password and never replace it). Implement the transaction separately from the command adapter; no public endpoint.
+- T2g implementation: The internal service locks the organization and serializes the first-administrator check, locks existing accounts before verifying credentials, preserves existing hashes and rolls back failed membership creation. No operator command or endpoint is exposed yet. Integration RED preceded implementation; PostgreSQL 17 integration, typecheck, ordinary suite (22 passed, one skipped), lint, formatting and architecture passed. Independent security/concurrency verification passed using isolated PostgreSQL 18.6, including 12 parallel attempts and full-state rollback checks. Concurrent creation of the same new email across organizations may reject one request with a uniqueness error; no partial state remains. Native review pending.

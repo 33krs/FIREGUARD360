@@ -185,6 +185,17 @@ test(
       0,
       "Runtime client could not query the isolated database",
     );
+    const bootstrap = spawnSync(
+      process.execPath,
+      [path.join(__dirname, "../scripts/fixtures/bootstrap-probe.cjs")],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 30000,
+      },
+    );
+    assert.ifError(bootstrap.error);
+    assert.equal(bootstrap.status, 0, "Administrator bootstrap probe failed");
     const diff = prisma([
       "migrate",
       "diff",
