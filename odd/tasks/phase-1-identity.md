@@ -15,6 +15,8 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - S9: User: "si, esta la posibilidad de pertenecer a varias organizaciones" for one person with one email.
 - S10: "quitar espacios al inicio y al final, convertir la dirección completa a minúsculas y **no** alterar puntos ni alias `+`"; user: "confirmo la regla".
 - S11: "un operador con acceso administrativo al servidor"; user: "confirmo". Existing global accounts: "reutilizarla solo si se verifica su contraseña actual", "sin reemplazarla"; "si no tiene contraseña, rechazar el bootstrap"; user: "confirmo".
+- S12: "las invitaciones deben enviarse automáticamente por correo electrónico"; user: "confirmo".
+- S13: "venza a las **24 horas**"; "después, un administrador tendría que emitir una nueva invitación"; user: "confirmo".
 
 ## Tasks
 
@@ -28,6 +30,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2f [S7] inline — complete (fd07926) — Prisma PostgreSQL runtime client factory and isolated connectivity verification; high-risk items 2 and 5
 - T2g [S7, S8, S9, S10, S11] inline — complete (71b2740) — atomic first-administrator provisioning service and isolated database verification; high-risk items 2 and 4
 - T2h [S7, S8, S9, S10, S11] inline — complete (efe1239) — trusted-operator bootstrap command, TTY credential protection and integration tests; high-risk items 2 and 5
+- T2i [S7, S12, S13] inline — complete (6444386) — cryptographic invitation token prerequisite with 24-hour expiration; high-risk item 2; no delivery or redemption
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -87,3 +90,6 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2h review: Commit `efe1239` received approved native review and exact acknowledgement consumed its authority. The reliability reviewer advised a possible zero exit on Ctrl+D at the initial prompts. Real PTY probes on Node 24.21.0 returned exit 1 and a generic failure at both prompts, without provisioning; regression checks were added separately. The candidate has 462 changed lines and requires a PR size exception if no cohesive split is possible.
 - T2h CI follow-up: User reported `quality` failure. GitHub run 43220031103 failed in the isolated command integration, but its generic error did not establish the cause. The fixture previously searched for `node` in the restricted PATH; a focused regression reproduced failure with no Node in PATH. The fixture now passes the parent Node executable explicitly, preserving the isolated environment. Focused test passed after RED; typecheck, ordinary suite (23 passed, one skipped), lint, formatting, architecture and isolated PostgreSQL integration passed. Independent real-PTY baseline/candidate verification passed without widening PATH or exposing credentials. Native assessment pending; CI must confirm whether this was the GitHub failure.
 - T2h cancellation-test review: Commit `b7e941d` passed the separately authorized reliability review without findings; exact acknowledgement consumed its authority. The CI fix remains a separate work unit.
+- T2i start: PR #16 merged at `e424f40` with both CI checks successful. User: "confirmo" (automatic invitation email delivery); user: "confirmo" (24-hour expiry and new invitation after expiry). Implement a bounded token prerequisite; provider and invitation acceptance decisions remain pending.
+- T2i implementation: Added 32-byte random base64url token generation, canonical encoding validation, SHA-256 digest and a 24-hour expiration timestamp. No persistence, delivery, redemption or expiry enforcement exists yet. Focused test failed before implementation and passed afterward; typecheck, ordinary suite (24 passed, one integration skipped), lint, formatting and architecture passed. Independent security verification passed, including all 64 final-character variants; its sandbox could not run the full suite because existing subprocess tests also fail at baseline. Native review pending.
+- T2i review: Commit `6444386` passed the approved native risk and reliability review without findings; exact acknowledgement consumed its authority. Invitation persistence, delivery and redemption remain pending.
