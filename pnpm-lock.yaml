@@ -70,6 +70,9 @@ importers:
       "@prisma/client":
         specifier: 7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3))(typescript@6.0.3)
+      nodemailer:
+        specifier: 10.5.0
+        version: 10.5.0
       reflect-metadata:
         specifier: 0.2.2
         version: 0.2.2
@@ -80,6 +83,9 @@ importers:
       "@types/node":
         specifier: 24.19.2
         version: 24.19.2
+      "@types/nodemailer":
+        specifier: 8.0.2
+        version: 8.0.2
       prisma:
         specifier: 7.10.1
         version: 7.10.1(@types/node@24.19.2)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
@@ -1034,6 +1040,12 @@ packages:
     resolution:
       {
         integrity: sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ==,
+      }
+
+  "@types/nodemailer@8.0.2":
+    resolution:
+      {
+        integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==,
       }
 
   "@types/pg@8.23.1":
@@ -2950,6 +2962,13 @@ packages:
       }
     engines: { node: ">=18" }
 
+  nodemailer@10.5.0:
+    resolution:
+      {
+        integrity: sha512-L/w/HH5MqpzMDuZD7fQdt/+KqymuvrpaApaIjAH2XA3ILePwlcvXCVVvP75xVrXCEt2ggK2marrrHHFB5Qu0kA==,
+      }
+    engines: { node: ">=20.0.0" }
+
   normalize-path@3.0.0:
     resolution:
       {
@@ -4684,6 +4703,10 @@ snapshots:
     dependencies:
       undici-types: 7.24.6
 
+  "@types/nodemailer@8.0.2":
+    dependencies:
+      "@types/node": 24.19.2
+
   "@types/pg@8.23.1":
     dependencies:
       "@types/node": 24.19.2
@@ -5841,6 +5864,8 @@ snapshots:
   negotiator@1.1.0:
     dependencies:
       content-type: 2.1.0
+
+  nodemailer@10.5.0: {}
 
   normalize-path@3.0.0: {}
 
