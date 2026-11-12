@@ -20,6 +20,9 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 
 - S14: User: "vamos con tu recomendacion" — internal mail-sending interface and configurable SMTP adapter; credentials remain outside Git.
 
+- S15: User: "me parece bien" — `APP_PUBLIC_URL` configures the public base URL for invitation links.
+- S16: User: "confirmo" — existing accounts must authenticate before accepting an organization invitation.
+
 ## Tasks
 
 - T1 [S1, S2] inline — in progress — public route marker and fail-closed guard; authenticated permission enforcement remains pending; high-risk item 2
@@ -34,6 +37,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2h [S7, S8, S9, S10, S11] inline — complete (efe1239) — trusted-operator bootstrap command, TTY credential protection and integration tests; high-risk items 2 and 5
 - T2i [S7, S12, S13] inline — complete (6444386) — cryptographic invitation token prerequisite with 24-hour expiration; high-risk item 2; no delivery or redemption
 - T2j [S12, S14] inline — complete (f6d1d5b) — SMTP dependency and provider-independent delivery adapter; high-risk items 2 and 5; no invitation flow enabled
+- T2k [S7, S9, S13, S16] inline — complete (3bb2d4e) — additive invitation persistence prerequisite; high-risk items 1 and 2; no issuance or redemption
 - T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
 - T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
 
@@ -100,3 +104,7 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2j start: User: "vamos con tu recomendacion" (configurable SMTP adapter behind an internal mail interface); user authorized anonymous access to registry.npmjs.org to install Nodemailer and TypeScript types without lifecycle scripts. Branch `feat/identity-smtp-delivery` starts at merged tracker commit `7ded341`.
 - T2j implementation: User: "autorizo" (anonymous npm registry access without scripts). Added Nodemailer 10.5.0 and @types/nodemailer 8.0.2, and a TLS-required SMTP adapter with generic errors. Focused RED/GREEN; typecheck, suite (25 passed, one skipped), lint, formatting and architecture passed. Independent verification found recipient lists could leak content; a regression and preflight fix were independently rechecked. Only bare ASCII recipient mailboxes are accepted. Commit `f6d1d5b`; native review consent pending. No invitation flow or real SMTP delivery test yet.
 - T2j review: Commit `f6d1d5b` passed the user-authorized native risk, resilience and reliability review without findings; exact acknowledgement consumed review authority. No live SMTP delivery or dependency vulnerability scan was performed; invitation delivery remains unwired.
+
+- T2k start: User: "me parece bien" (`APP_PUBLIC_URL`); user: "confirmo" (existing-account authentication before accepting an invitation). Branch `feat/identity-invitation-persistence` starts at tracker merge `1ac9fb0`. Scope: additive invitation persistence only; no issuance, email sending or redemption.
+- T2k implementation: Added Invitation model and additive migration in commit `3bb2d4e`; no issuance, sending, expiry enforcement, authentication or redemption. Focused RED/GREEN, typecheck, suite (26 passed, one skipped), lint, format and architecture passed; isolated PostgreSQL integration and independent PostgreSQL 18.6 upgrade/constraint verification passed. Database does not enforce canonical email or hash format; future write paths must validate both. Native review consent pending.
+- T2k review: Commit `3bb2d4e` passed user-authorized native risk, resilience and reliability review without findings; exact acknowledgement consumed its authority. This is persistence only; invitation issuance, delivery, expiry and single-use enforcement remain pending.
