@@ -278,6 +278,21 @@ test(
     assert.notEqual(deletion.status, 0, "Organization with assets was deleted");
     assert.match(deletion.stderr, /Asset_organizationId_fkey/);
 
+    const invitation = sql(
+      `INSERT INTO "Invitation" ("id", "organizationId", "emailCanonical", "role", "tokenHash", "expiresAt") VALUES ('00000000-0000-4000-8000-000000000040', '00000000-0000-4000-8000-000000000001', 'invitee@example.invalid', 'Consulta', 'test-digest', '2030-01-01')`,
+    );
+    assert.equal(invitation.status, 0, "Could not persist invitation");
+    const duplicateToken = sql(
+      `INSERT INTO "Invitation" ("id", "organizationId", "emailCanonical", "role", "tokenHash", "expiresAt") VALUES ('00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000002', 'other@example.invalid', 'Consulta', 'test-digest', '2030-01-01')`,
+    );
+    assert.notEqual(duplicateToken.status, 0);
+    assert.match(duplicateToken.stderr, /Invitation_tokenHash_key/);
+    const orphanInvitation = sql(
+      `INSERT INTO "Invitation" ("id", "organizationId", "emailCanonical", "role", "tokenHash", "expiresAt") VALUES ('00000000-0000-4000-8000-000000000042', '00000000-0000-4000-8000-000000000099', 'other@example.invalid', 'Consulta', 'other-digest', '2030-01-01')`,
+    );
+    assert.notEqual(orphanInvitation.status, 0);
+    assert.match(orphanInvitation.stderr, /Invitation_organizationId_fkey/);
+
     // Verify the upgrade separately from the clean-install database above.
     assert.equal(sql('CREATE DATABASE "fireguard_upgrade"').status, 0);
     const upgradeUrl = databaseUrl.replace(
