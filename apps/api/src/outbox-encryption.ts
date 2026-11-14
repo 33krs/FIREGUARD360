@@ -47,3 +47,10 @@ export function createOutboxCipher(encodedKey: string | undefined) {
     },
   };
 }
+
+/** Create a cipher from an explicitly supplied environment without exposing the key. */
+export function createConfiguredOutboxCipher(env: {
+  INVITATION_OUTBOX_ENCRYPTION_KEY?: string;
+}) {
+  return createOutboxCipher(env.INVITATION_OUTBOX_ENCRYPTION_KEY);
+}

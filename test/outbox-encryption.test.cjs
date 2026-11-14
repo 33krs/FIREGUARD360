@@ -36,3 +36,21 @@ test("outbox encryption protects and authenticates token and invitation binding"
   );
   assert.throws(() => createOutboxCipher("bad"));
 });
+
+test("outbox cipher reads its dedicated secret from the supplied environment", () => {
+  const { createConfiguredOutboxCipher } = load();
+  const secret = Buffer.alloc(32, 9).toString("base64");
+  const cipher = createConfiguredOutboxCipher({
+    INVITATION_OUTBOX_ENCRYPTION_KEY: secret,
+  });
+  const payload = cipher.encrypt("token", "invitation");
+  assert.equal(cipher.decrypt(payload, "invitation"), "token");
+  assert.throws(() => createConfiguredOutboxCipher({}));
+  assert.throws(
+    () =>
+      createConfiguredOutboxCipher({
+        INVITATION_OUTBOX_ENCRYPTION_KEY: "invalid-secret",
+      }),
+    (error) => !String(error).includes("invalid-secret"),
+  );
+});
