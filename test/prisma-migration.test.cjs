@@ -131,7 +131,7 @@ test("invitation migration is additive and stores only a token digest", () => {
       "--from-schema",
       "../../test/fixtures/prisma-credentials.prisma",
       "--to-schema",
-      "prisma/schema.prisma",
+      "../../test/fixtures/prisma-invitations.prisma",
       "--script",
     ],
     {
@@ -152,5 +152,42 @@ test("invitation migration is additive and stores only a token digest", () => {
   assert.match(migration, /"tokenHash" TEXT NOT NULL/);
   assert.match(migration, /UNIQUE INDEX "Invitation_tokenHash_key"/);
   assert.match(migration, /FOREIGN KEY \("organizationId"\)/);
+  assert.doesNotMatch(migration, /DROP TABLE|DROP COLUMN/i);
+});
+
+test("outbox migration is additive and stores encrypted delivery payloads", () => {
+  const api = path.resolve(__dirname, "../apps/api");
+  const migration = fs.readFileSync(
+    path.join(api, "prisma/migrations/4_invitation_outbox/migration.sql"),
+    "utf8",
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(api, "node_modules/prisma/build/index.js"),
+      "migrate",
+      "diff",
+      "--from-schema",
+      "../../test/fixtures/prisma-invitations.prisma",
+      "--to-schema",
+      "prisma/schema.prisma",
+      "--script",
+    ],
+    {
+      cwd: api,
+      encoding: "utf8",
+      timeout: 30000,
+      env: {
+        ...process.env,
+        CHECKPOINT_DISABLE: "1",
+        DATABASE_URL: "postgresql://localhost:5432/fireguard_test",
+      },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), migration.trim());
+  assert.match(migration, /CREATE TABLE "InvitationOutbox"/);
+  assert.match(migration, /"encryptedToken" TEXT NOT NULL/);
   assert.doesNotMatch(migration, /DROP TABLE|DROP COLUMN/i);
 });
