@@ -1,3 +1,4 @@
+const console = require("node:console");
 const assert = require("node:assert/strict");
 const path = process.env.RUNTIME_DIR + "/";
 const { createDatabaseClient } = require(path + "database.js");
