@@ -1,0 +1,65 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+test("issuance persists digest and encrypted delivery atomically, rejecting active duplicates", async () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../apps/api/src/invitation-outbox.ts"),
+    "utf8",
+  );
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const exports = {};
+  const fakeRequire = (name) =>
+    ({
+      "node:crypto": { randomUUID: () => "invite-id" },
+      "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
+      "./invitation-token": {
+        issueInvitationToken: () => ({
+          token: "secret",
+          tokenHash: "digest",
+          expiresAt: new Date("2030-01-02"),
+        }),
+      },
+    })[name];
+  vm.runInNewContext(code, { exports, require: fakeRequire, Date });
+  const records = [];
+  let active = false;
+  const tx = {
+    $queryRaw: async () => [{ id: "org" }],
+    invitation: {
+      findFirst: async () => (active ? { id: "existing" } : null),
+      create: async (v) => {
+        records.push(v.data);
+      },
+    },
+  };
+  const db = { $transaction: async (fn) => fn(tx) };
+  const cipher = { encrypt: (token, id) => `encrypted:${id}:${token.length}` };
+  await exports.queueInvitation(db, cipher, {
+    organizationId: "org",
+    email: " A@EXAMPLE.TEST ",
+    role: "Consulta",
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].emailCanonical, "a@example.test");
+  assert.equal(records[0].tokenHash, "digest");
+  assert.equal(
+    records[0].outbox.create.encryptedToken,
+    "encrypted:invite-id:6",
+  );
+  assert.equal(JSON.stringify(records).includes('"secret"'), false);
+  active = true;
+  await assert.rejects(
+    exports.queueInvitation(db, cipher, {
+      organizationId: "org",
+      email: "a@example.test",
+      role: "Consulta",
+    }),
+  );
+  assert.equal(records.length, 1);
+});
