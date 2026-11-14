@@ -50,6 +50,7 @@ model InvitationOutbox {
   attempts       Int        @default(0)
   nextAttemptAt  DateTime   @default(now())
   sentAt         DateTime?
+  claimedAt      DateTime?
 }
 
 model User {

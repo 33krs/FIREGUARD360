@@ -185,6 +185,26 @@ test(
       0,
       "Runtime client could not query the isolated database",
     );
+    const deliveryProbe = spawnSync(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          "../scripts/fixtures/invitation-delivery-probe.cjs",
+        ),
+      ],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(deliveryProbe.error);
+    assert.equal(
+      deliveryProbe.status,
+      0,
+      `Invitation delivery probe failed: ${deliveryProbe.stderr}`,
+    );
     const outboxProbe = spawnSync(
       process.execPath,
       [path.join(__dirname, "../scripts/fixtures/invitation-outbox-probe.cjs")],

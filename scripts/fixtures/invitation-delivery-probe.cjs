@@ -1,0 +1,138 @@
+const assert = require("node:assert/strict");
+const path = process.env.RUNTIME_DIR + "/";
+const { createDatabaseClient } = require(path + "database.js");
+const { queueInvitation } = require(path + "invitation-outbox.js");
+const { deliverInvitation } = require(path + "invitation-delivery.js");
+const db = createDatabaseClient(process.env.DATABASE_URL);
+(async () => {
+  const org = await db.organization.create({ data: { name: "test" } });
+  const cipher = { encrypt: () => "encrypted", decrypt: () => "secret" };
+  await queueInvitation(db, cipher, {
+    organizationId: org.id,
+    email: "a@example.test",
+    role: "Consulta",
+  });
+  let started;
+  const startedPromise = new Promise((r) => (started = r));
+  let release;
+  const blocked = new Promise((r) => (release = r));
+  let sends = 0;
+  const mailer = {
+    send: async () => {
+      sends++;
+      started();
+      await blocked;
+    },
+  };
+  const message = () => ({
+    to: "a@example.test",
+    subject: "test",
+    text: "test",
+  });
+  const first = deliverInvitation(db, cipher, mailer, message);
+  const second = deliverInvitation(db, cipher, mailer, message);
+  await startedPromise;
+  assert.equal(await Promise.race([first, second]), false);
+  const row = await db.invitationOutbox.findFirstOrThrow({
+    where: { invitation: { organizationId: org.id } },
+  });
+  assert.ok(row.claimedAt);
+  assert.equal(row.sentAt, null);
+  assert.equal(await deliverInvitation(db, cipher, mailer, message), false);
+  assert.equal(sends, 1);
+  release();
+  assert.deepEqual((await Promise.all([first, second])).sort(), [false, true]);
+  const final = await db.invitationOutbox.findFirstOrThrow({
+    where: { invitation: { organizationId: org.id } },
+  });
+  assert.ok(final.sentAt);
+  assert.equal(final.claimedAt, null);
+  assert.equal(final.attempts, 1);
+  await queueInvitation(db, cipher, {
+    organizationId: org.id,
+    email: "b@example.test",
+    role: "Consulta",
+  });
+  const before = new Date();
+  assert.equal(
+    await deliverInvitation(
+      db,
+      cipher,
+      {
+        send: async () => {
+          throw Error("failure");
+        },
+      },
+      message,
+      before,
+    ),
+    true,
+  );
+  const failed = await db.invitationOutbox.findFirstOrThrow({
+    where: {
+      invitation: { emailCanonical: "b@example.test", organizationId: org.id },
+    },
+  });
+  assert.equal(failed.claimedAt, null);
+  assert.equal(failed.attempts, 1);
+  assert.ok(failed.nextAttemptAt > before);
+  assert.equal(failed.sentAt, null);
+  await queueInvitation(db, cipher, {
+    organizationId: org.id,
+    email: "c@example.test",
+    role: "Consulta",
+  });
+  const pending = await db.invitationOutbox.findFirstOrThrow({
+    where: {
+      invitation: { emailCanonical: "c@example.test", organizationId: org.id },
+    },
+  });
+  await db.invitationOutbox.update({
+    where: { invitationId: pending.invitationId },
+    data: { claimedAt: new Date() },
+  });
+  assert.equal(await deliverInvitation(db, cipher, mailer, message), false);
+  const retained = await db.invitationOutbox.findUniqueOrThrow({
+    where: { invitationId: pending.invitationId },
+  });
+  assert.ok(retained.claimedAt);
+  assert.equal(retained.sentAt, null);
+  for (const email of [
+    "expired@example.test",
+    "consumed@example.test",
+    "future@example.test",
+  ]) {
+    await queueInvitation(db, cipher, {
+      organizationId: org.id,
+      email,
+      role: "Consulta",
+    });
+    const invitation = await db.invitation.findFirstOrThrow({
+      where: { organizationId: org.id, emailCanonical: email },
+    });
+    if (email.startsWith("expired"))
+      await db.invitation.update({
+        where: { id: invitation.id },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+    if (email.startsWith("consumed"))
+      await db.invitation.update({
+        where: { id: invitation.id },
+        data: { consumedAt: new Date() },
+      });
+    if (email.startsWith("future"))
+      await db.invitationOutbox.update({
+        where: { invitationId: invitation.id },
+        data: { nextAttemptAt: new Date(Date.now() + 60000) },
+      });
+  }
+  assert.equal(await deliverInvitation(db, cipher, mailer, message), false);
+  console.log(
+    "PASS concurrency, persistent claim, failure backoff and interrupted claim",
+  );
+})()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(() => db.$disconnect());

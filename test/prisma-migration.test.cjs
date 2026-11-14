@@ -186,7 +186,17 @@ test("outbox migration is additive and stores encrypted delivery payloads", () =
   );
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), migration.trim());
+  const claimMigration = fs.readFileSync(
+    path.join(api, "prisma/migrations/5_invitation_outbox_claim/migration.sql"),
+    "utf8",
+  );
+  const expected = migration.replace(
+    '"sentAt" TIMESTAMP(3),',
+    '"sentAt" TIMESTAMP(3),\n    "claimedAt" TIMESTAMP(3),',
+  );
+  assert.equal(result.stdout.trim(), expected.trim());
+  assert.match(claimMigration, /ADD COLUMN "claimedAt" TIMESTAMP\(3\)/);
+  assert.doesNotMatch(claimMigration, /DROP TABLE|DROP COLUMN|NOT NULL/i);
   assert.match(migration, /CREATE TABLE "InvitationOutbox"/);
   assert.match(migration, /"encryptedToken" TEXT NOT NULL/);
   assert.doesNotMatch(migration, /DROP TABLE|DROP COLUMN/i);
