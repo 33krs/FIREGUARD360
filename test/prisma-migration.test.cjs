@@ -170,7 +170,7 @@ test("outbox migration is additive and stores encrypted delivery payloads", () =
       "--from-schema",
       "../../test/fixtures/prisma-invitations.prisma",
       "--to-schema",
-      "prisma/schema.prisma",
+      "../../test/fixtures/prisma-before-sessions.prisma",
       "--script",
     ],
     {
