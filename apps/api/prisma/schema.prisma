@@ -19,6 +19,18 @@ model Account {
   emailCanonical String  @unique
   passwordHash   String?
   users          User[]
+  sessions       Session[]
+}
+
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @db.Uuid
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  tokenHash    String   @unique
+  createdAt    DateTime @default(now())
+  lastActiveAt DateTime @default(now())
+
+  @@index([accountId])
 }
 
 model Organization {
