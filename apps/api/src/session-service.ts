@@ -4,7 +4,7 @@ import { digestSessionToken, issueSessionToken } from "./session-token";
 
 /** Caller must first authenticate the account; never expose this directly. */
 export async function createSession(
-  db: PrismaClient,
+  db: Pick<PrismaClient, "session">,
   accountId: string,
 ): Promise<string> {
   const { token, tokenHash } = issueSessionToken();

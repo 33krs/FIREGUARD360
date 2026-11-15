@@ -205,6 +205,21 @@ test(
       0,
       `Invitation delivery probe failed: ${deliveryProbe.stderr}`,
     );
+    const loginProbe = spawnSync(
+      process.execPath,
+      [path.join(__dirname, "../scripts/fixtures/login-service-probe.cjs")],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(loginProbe.error);
+    assert.equal(
+      loginProbe.status,
+      0,
+      `Login service probe failed: ${loginProbe.stderr}`,
+    );
     const sessionProbe = spawnSync(
       process.execPath,
       [path.join(__dirname, "../scripts/fixtures/session-service-probe.cjs")],

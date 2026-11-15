@@ -1,0 +1,56 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+function load(verify, create) {
+  const source = fs.readFileSync("apps/api/src/login-service.ts", "utf8");
+  const output = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const exports = {};
+  const deps = {
+    "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
+    "./password": { verifyPassword: verify },
+    "./session-service": { createSession: create },
+  };
+  vm.runInNewContext(output, { exports, require: (name) => deps[name] });
+  return exports.login;
+}
+
+test("login returns a session only for a valid password and uses neutral failures", async () => {
+  let account = { id: "account", passwordHash: "stored" };
+  const calls = [];
+  let issued = 0;
+  const tx = {
+    $queryRaw: async (_query, email) => {
+      calls.push(email);
+      return account ? [account] : [];
+    },
+  };
+  const db = { $transaction: async (fn) => fn(tx) };
+  const login = load(
+    async (hash, password) => {
+      calls.push(hash);
+      return hash === "stored" && password === "correct";
+    },
+    async (client, id) => {
+      issued++;
+      assert.equal(client, tx);
+      return `token:${id}`;
+    },
+  );
+  assert.equal(
+    await login(db, "  A@EXAMPLE.TEST ", "correct"),
+    "token:account",
+  );
+  assert.equal(calls[0], "a@example.test");
+  assert.equal(await login(db, "a@example.test", "wrong"), null);
+  account = null;
+  assert.equal(await login(db, "a@example.test", "wrong"), null);
+  assert.ok(calls.at(-1));
+  account = { id: "account", passwordHash: null };
+  assert.equal(await login(db, "a@example.test", "wrong"), null);
+  assert.equal(issued, 1);
+});
