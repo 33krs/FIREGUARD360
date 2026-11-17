@@ -14,6 +14,11 @@ function load(verify, create) {
     "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
     "./password": { verifyPassword: verify },
     "./session-service": { createSession: create },
+    "./login-lockout": {
+      isLocked: () => false,
+      nextFailure: () => ({ failures: 1, blockedUntil: null }),
+    },
+    "node:crypto": require("node:crypto"),
   };
   vm.runInNewContext(output, { exports, require: (name) => deps[name] });
   return exports.login;
@@ -24,7 +29,12 @@ test("login returns a session only for a valid password and uses neutral failure
   const calls = [];
   let issued = 0;
   const tx = {
-    $queryRaw: async (_query, email) => {
+    $executeRaw: async () => 1,
+    $queryRaw: async (query, email) => {
+      const sql = query.join("?");
+      if (sql.includes('"LoginAttempt"'))
+        return [{ failures: 0, blockedUntil: null }];
+      if (sql.includes("clock_timestamp")) return [{ now: new Date() }];
       calls.push(email);
       return account ? [account] : [];
     },

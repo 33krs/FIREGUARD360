@@ -19,7 +19,7 @@ test("session persistence migration matches schema and stores only token digests
       "--from-schema",
       "../../test/fixtures/prisma-before-sessions.prisma",
       "--to-schema",
-      "prisma/schema.prisma",
+      "../../test/fixtures/prisma-before-login-attempts.prisma",
       "--script",
     ],
     {

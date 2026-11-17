@@ -56,6 +56,36 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   await holder;
   assert.equal(await pending, null);
   assert.equal(await db.session.count({ where: { accountId: account.id } }), 1);
+  const parallelEmail = `${randomUUID()}@example.test`;
+  const parallelAccount = await db.account.create({
+    data: { emailCanonical: parallelEmail, passwordHash: oldHash },
+  });
+  const failures = await Promise.all(
+    Array.from({ length: 6 }, () => login(db, parallelEmail, "wrong-password")),
+  );
+  assert.equal(failures.filter((value) => value === null).length, 5);
+  assert.equal(failures.filter((value) => value === "rate_limited").length, 1);
+  assert.equal(
+    await login(db, parallelEmail, "old-password-value"),
+    "rate_limited",
+  );
+  assert.equal(
+    await db.session.count({ where: { accountId: parallelAccount.id } }),
+    0,
+  );
+  await db.$executeRaw`UPDATE "LoginAttempt" SET "blockedUntil" = now() - interval '1 second' WHERE "identityHash" = ${require("node:crypto").createHash("sha256").update(parallelEmail).digest("hex")}`;
+  assert.match(
+    await login(db, parallelEmail, "old-password-value"),
+    /^[A-Za-z0-9_-]{40,}$/,
+  );
+  const afterSuccess = await Promise.all(
+    Array.from({ length: 4 }, () => login(db, parallelEmail, "wrong-password")),
+  );
+  assert.ok(afterSuccess.every((value) => value === null));
+  assert.match(
+    await login(db, parallelEmail, "old-password-value"),
+    /^[A-Za-z0-9_-]{40,}$/,
+  );
   await db.$executeRawUnsafe(
     `CREATE FUNCTION reject_login_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced session failure'; END; $$`,
   );
