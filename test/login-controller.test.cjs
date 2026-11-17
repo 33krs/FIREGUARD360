@@ -1,0 +1,81 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const ts = require("typescript");
+const nest = require("../apps/api/node_modules/@nestjs/common");
+
+test("login controller sets a secure session cookie and keeps credentials out of response", async () => {
+  const source = fs.readFileSync("apps/api/src/login-controller.ts", "utf8");
+  const js = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      experimentalDecorators: true,
+    },
+  }).outputText;
+  const exports = {};
+  let result = "token";
+  let invoked = 0;
+  vm.runInNewContext(js, {
+    exports,
+    require: (name) =>
+      name === "@nestjs/common"
+        ? nest
+        : {
+            loginHttp: async () => {
+              invoked++;
+              if (result instanceof Error) throw result;
+              return result;
+            },
+          },
+  });
+  const controller = new exports.LoginController({});
+  let cookie;
+  const response = {
+    cookie: (...args) => {
+      cookie = args;
+    },
+  };
+  const body = await controller.login(
+    { email: "a@example.test", password: "secret" },
+    response,
+    "application/json",
+  );
+  assert.equal(cookie[1], "token");
+  assert.equal(cookie[2].httpOnly, true);
+  assert.equal(cookie[2].secure, true);
+  assert.equal(cookie[2].sameSite, "lax");
+  assert.equal(JSON.stringify(body).includes("token"), false);
+  result = null;
+  cookie = undefined;
+  await assert.rejects(
+    controller.login(
+      { email: "a@example.test", password: "wrong" },
+      response,
+      "application/json",
+    ),
+    (error) => error.getStatus() === 401,
+  );
+  assert.equal(cookie, undefined);
+  result = new nest.HttpException("Too many requests", 429);
+  await assert.rejects(
+    controller.login(
+      { email: "a@example.test", password: "wrong" },
+      response,
+      "application/json",
+    ),
+    (error) => error.getStatus() === 429,
+  );
+  assert.equal(cookie, undefined);
+  const beforeInvalid = invoked;
+  await assert.rejects(
+    controller.login(
+      { email: 7, password: "wrong" },
+      response,
+      "application/json",
+    ),
+    (error) => error.getStatus() === 400,
+  );
+  assert.equal(invoked, beforeInvalid);
+  assert.equal(cookie, undefined);
+});
