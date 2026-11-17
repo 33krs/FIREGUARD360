@@ -81,10 +81,6 @@ const identityHash = createHash("sha256").update(email).digest("hex");
     await app.close();
   }
 })()
-  .catch((error) => {
-    require("node:console").error(error);
-    process.exitCode = 1;
-  })
   .finally(async () => {
     try {
       try {
@@ -95,4 +91,8 @@ const identityHash = createHash("sha256").update(email).digest("hex");
     } finally {
       await db.$disconnect();
     }
+  })
+  .catch((error) => {
+    require("node:console").error(error);
+    process.exitCode = 1;
   });

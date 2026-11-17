@@ -306,6 +306,53 @@ test(
         "-c",
         statement,
       ]);
+    const fixtureCounts = () => {
+      const result = sql(
+        `SELECT (SELECT count(*) FROM "Account"), (SELECT count(*) FROM "Session"), (SELECT count(*) FROM "LoginAttempt")`,
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    const runHttpProbe = () =>
+      spawnSync(
+        process.execPath,
+        [
+          path.join(
+            __dirname,
+            "../scripts/fixtures/login-http-postgres-probe.cjs",
+          ),
+        ],
+        {
+          env: {
+            ...env,
+            FIREGUARD_TEST_ISOLATED: "1",
+            FIREGUARD_TEST_DATABASE_URL: databaseUrl,
+            RUNTIME_DIR: runtimeDir,
+          },
+          encoding: "utf8",
+          timeout: 60000,
+        },
+      );
+    const beforeHttpProbe = fixtureCounts();
+    const successfulHttpProbe = runHttpProbe();
+    assert.ifError(successfulHttpProbe.error);
+    assert.equal(successfulHttpProbe.status, 0, successfulHttpProbe.stderr);
+    assert.equal(fixtureCounts(), beforeHttpProbe);
+    const trigger = sql(
+      `CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
+    );
+    assert.equal(trigger.status, 0, trigger.stderr);
+    try {
+      const failedHttpProbe = runHttpProbe();
+      assert.ifError(failedHttpProbe.error);
+      assert.notEqual(failedHttpProbe.status, 0);
+      assert.equal(fixtureCounts(), beforeHttpProbe);
+    } finally {
+      const dropTrigger = sql(
+        `DROP TRIGGER reject_probe_session ON "Session"; DROP FUNCTION reject_probe_session()`,
+      );
+      assert.equal(dropTrigger.status, 0, dropTrigger.stderr);
+    }
     const setup = sql(`
       INSERT INTO "Organization" ("id", "name") VALUES
         ('00000000-0000-4000-8000-000000000001', 'First'),
