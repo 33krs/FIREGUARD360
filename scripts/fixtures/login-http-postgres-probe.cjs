@@ -1,6 +1,12 @@
+if (
+  process.env.FIREGUARD_TEST_ISOLATED !== "1" ||
+  !process.env.FIREGUARD_TEST_DATABASE_URL
+) {
+  throw new Error("An explicitly isolated test database is required");
+}
 require("../../apps/api/node_modules/reflect-metadata");
 const assert = require("node:assert/strict");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, createHash } = require("node:crypto");
 const path = require("node:path");
 const { Module } = require("../../apps/api/node_modules/@nestjs/common");
 const { NestFactory } = require("../../apps/api/node_modules/@nestjs/core");
@@ -9,9 +15,10 @@ const { LoginController } = require(path.join(root, "login-controller.js"));
 const { hashPassword } = require(path.join(root, "password.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
 const { authenticateSession } = require(path.join(root, "session-service.js"));
-const db = createDatabaseClient(process.env.DATABASE_URL);
+const db = createDatabaseClient(process.env.FIREGUARD_TEST_DATABASE_URL);
+const email = `${randomUUID()}@example.test`;
+const identityHash = createHash("sha256").update(email).digest("hex");
 (async () => {
-  const email = `${randomUUID()}@example.test`;
   const account = await db.account.create({
     data: {
       emailCanonical: email,
@@ -51,10 +58,6 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
       await db.session.count({ where: { accountId: account.id } }),
       0,
     );
-    const identityHash = require("node:crypto")
-      .createHash("sha256")
-      .update(email)
-      .digest("hex");
     await db.$executeRaw`UPDATE "LoginAttempt" SET "blockedUntil" = now() - interval '1 second' WHERE "identityHash" = ${identityHash}`;
     const success = await login("correct-password");
     assert.equal(success.status, 200);
@@ -82,4 +85,14 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     require("node:console").error(error);
     process.exitCode = 1;
   })
-  .finally(() => db.$disconnect());
+  .finally(async () => {
+    try {
+      try {
+        await db.loginAttempt.deleteMany({ where: { identityHash } });
+      } finally {
+        await db.account.deleteMany({ where: { emailCanonical: email } });
+      }
+    } finally {
+      await db.$disconnect();
+    }
+  });
