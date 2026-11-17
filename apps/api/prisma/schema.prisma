@@ -15,8 +15,8 @@ enum UserRole {
 }
 
 model Account {
-  id             String  @id @default(uuid()) @db.Uuid
-  emailCanonical String  @unique
+  id             String    @id @default(uuid()) @db.Uuid
+  emailCanonical String    @unique
   passwordHash   String?
   users          User[]
   sessions       Session[]
@@ -86,4 +86,10 @@ model Asset {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@unique([organizationId, code])
+}
+
+model LoginAttempt {
+  identityHash String    @id
+  failures     Int       @default(0)
+  blockedUntil DateTime?
 }
