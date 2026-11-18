@@ -44,6 +44,13 @@ test("GET /api/v1/salud responds successfully", async (t) => {
     headers: { origin },
   });
   assert.equal(sameOrigin.status, 200);
+  const dormantLogin = await globalThis.fetch(`${origin}/api/v1/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "test@example.test", password: "test" }),
+  });
+  assert.equal(dormantLogin.status, 404);
+  assert.equal(dormantLogin.headers.get("set-cookie"), null);
   const crossOrigin = await globalThis.fetch(`${origin}/api/v1/login`, {
     method: "OPTIONS",
     headers: {
