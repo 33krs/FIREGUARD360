@@ -25,6 +25,7 @@ const identityHash = createHash("sha256").update(email).digest("hex");
       passwordHash: await hashPassword("correct-password"),
     },
   });
+  process.env.APP_PUBLIC_URL = "https://app.example.test/";
   class TestModule {}
   Module({
     controllers: [LoginController],
@@ -37,7 +38,10 @@ const identityHash = createHash("sha256").update(email).digest("hex");
     const login = (password) =>
       globalThis.fetch(url, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.example.test",
+        },
         body: JSON.stringify({ email, password }),
       });
     const results = await Promise.all(

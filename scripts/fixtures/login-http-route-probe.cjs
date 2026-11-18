@@ -42,6 +42,7 @@ const { hashPassword } = require(path.join(root, "password.js"));
     },
   };
   const db = { $transaction: (fn) => fn(tx) };
+  process.env.APP_PUBLIC_URL = "https://app.example.test/";
   class TestModule {}
   Module({
     controllers: [LoginController],
@@ -54,15 +55,37 @@ const { hashPassword } = require(path.join(root, "password.js"));
     const login = (password) =>
       globalThis.fetch(url, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.example.test",
+        },
         body: JSON.stringify({ email: "test@example.test", password }),
       });
     const form = await globalThis.fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        origin: "https://app.example.test",
+      },
       body: "email=test%40example.test&password=correct-password",
     });
     assert.equal(form.status, 415);
+    for (const origin of [undefined, "https://untrusted.example", "null"]) {
+      const headers = { "content-type": "application/json" };
+      if (origin) headers.origin = origin;
+      const rejected = await globalThis.fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          email: "test@example.test",
+          password: "correct-password",
+        }),
+      });
+      assert.equal(rejected.status, 403);
+      assert.equal(rejected.headers.get("set-cookie"), null);
+      assert.equal(sessions, 0);
+      assert.equal(failures, 0);
+    }
     const success = await login("correct-password");
     assert.equal(success.status, 200);
     const cookie = success.headers.get("set-cookie");
