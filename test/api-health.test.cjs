@@ -39,4 +39,80 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "ok" });
+  const origin = `http://127.0.0.1:${address.port}`;
+  const sameOrigin = await globalThis.fetch(`${origin}/api/v1/salud`, {
+    headers: { origin },
+  });
+  assert.equal(sameOrigin.status, 200);
+  const crossOrigin = await globalThis.fetch(`${origin}/api/v1/login`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://untrusted.example",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type",
+    },
+  });
+  assert.equal(crossOrigin.headers.get("access-control-allow-origin"), null);
+  assert.equal(
+    crossOrigin.headers.get("access-control-allow-credentials"),
+    null,
+  );
+});
+
+test("login module stays closed under the global access guard", async (t) => {
+  const root = path.resolve(__dirname, "..");
+  const scratch = fs.mkdtempSync(
+    path.join(os.tmpdir(), "fireguard-login-module-"),
+  );
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const compile = spawnSync(
+    process.execPath,
+    [
+      require.resolve("typescript/bin/tsc"),
+      "-p",
+      path.join(root, "apps/api/tsconfig.json"),
+      "--outDir",
+      scratch,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.ifError(compile.error);
+  assert.equal(compile.status, 0, compile.stdout + compile.stderr);
+  fs.symlinkSync(
+    path.join(root, "apps/api/node_modules"),
+    path.join(scratch, "node_modules"),
+    "dir",
+  );
+  const { Module } = require("../apps/api/node_modules/@nestjs/common");
+  const {
+    NestFactory,
+    APP_GUARD,
+  } = require("../apps/api/node_modules/@nestjs/core");
+  const { AccessGuard } = require(path.join(scratch, "access.js"));
+  const { LoginModule } = require(path.join(scratch, "login-module.js"));
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
+  t.after(() => {
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  });
+  class TestModule {}
+  Module({
+    imports: [LoginModule],
+    providers: [{ provide: APP_GUARD, useClass: AccessGuard }],
+  })(TestModule);
+  const app = await NestFactory.create(TestModule, { logger: false });
+  t.after(() => app.close());
+  await app.listen(0, "127.0.0.1");
+  const address = app.getHttpServer().address();
+  const response = await globalThis.fetch(
+    `http://127.0.0.1:${address.port}/api/v1/login`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "a@example.test", password: "test" }),
+    },
+  );
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get("set-cookie"), null);
 });

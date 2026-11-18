@@ -1,0 +1,34 @@
+import {
+  Inject,
+  Injectable,
+  Module,
+  type OnApplicationShutdown,
+} from "@nestjs/common";
+import type { PrismaClient } from "./generated/prisma/client";
+import { createDatabaseClient } from "./database";
+import { LoginController } from "./login-controller";
+
+@Injectable()
+export class LoginDatabaseLifecycle implements OnApplicationShutdown {
+  constructor(
+    @Inject("LOGIN_DATABASE")
+    private readonly db: Pick<PrismaClient, "$disconnect">,
+  ) {}
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.db.$disconnect();
+  }
+}
+
+/** Deliberately not imported into AppModule until exposure is authorized. */
+@Module({
+  controllers: [LoginController],
+  providers: [
+    {
+      provide: "LOGIN_DATABASE",
+      useFactory: () => createDatabaseClient(process.env.DATABASE_URL ?? ""),
+    },
+    LoginDatabaseLifecycle,
+  ],
+})
+export class LoginModule {}
