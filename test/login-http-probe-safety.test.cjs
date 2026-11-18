@@ -52,7 +52,7 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
       let requests = 0;
       let counts = 0;
       const db = {
-        account: { create: async () => ({ id: "account" }), deleteMany: async () => {} },
+        account: { create: async () => { if (process.env.FAIL_SETUP === "1") throw new Error("setup failure"); return { id: "account" }; }, deleteMany: async () => {} },
         loginAttempt: { deleteMany: async () => { throw new Error("cleanup failure"); }, findUniqueOrThrow: async () => ({ failures: 0, blockedUntil: null }) },
         session: { count: async () => counts++ === 0 ? 0 : 1 },
         $executeRaw: async () => 1,
@@ -96,6 +96,29 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
     assert.ifError(result.error);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /cleanup failure/);
+    const bothFailed = spawnSync(
+      process.execPath,
+      [
+        "--unhandled-rejections=warn",
+        "--require",
+        preload,
+        "scripts/fixtures/login-http-postgres-probe.cjs",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          FIREGUARD_TEST_ISOLATED: "1",
+          FIREGUARD_TEST_DATABASE_URL: "postgresql://example.invalid/test",
+          RUNTIME_DIR: dir,
+          FAIL_SETUP: "1",
+        },
+      },
+    );
+    assert.ifError(bothFailed.error);
+    assert.notEqual(bothFailed.status, 0);
+    assert.match(bothFailed.stderr, /setup failure/);
+    assert.match(bothFailed.stderr, /cleanup failure/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
