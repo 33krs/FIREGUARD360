@@ -1,3 +1,9 @@
 packages:
   - apps/*
   - packages/*
+
+# Temporary: no patched picomatch release exists for this advisory as of 2026-11-17.
+# Remove when a fixed version is available; all other advisories remain enforced.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-fc5q-39xc-vjpf
