@@ -7,6 +7,7 @@ import {
 import type { PrismaClient } from "./generated/prisma/client";
 import { createDatabaseClient } from "./database";
 import { LoginController } from "./login-controller";
+import { readPublicUrl } from "./public-url";
 
 @Injectable()
 export class LoginDatabaseLifecycle implements OnApplicationShutdown {
@@ -26,7 +27,10 @@ export class LoginDatabaseLifecycle implements OnApplicationShutdown {
   providers: [
     {
       provide: "LOGIN_DATABASE",
-      useFactory: () => createDatabaseClient(process.env.DATABASE_URL ?? ""),
+      useFactory: () => {
+        readPublicUrl(process.env);
+        return createDatabaseClient(process.env.DATABASE_URL ?? "");
+      },
     },
     LoginDatabaseLifecycle,
   ],
