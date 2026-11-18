@@ -339,17 +339,21 @@ test(
     assert.equal(successfulHttpProbe.status, 0, successfulHttpProbe.stderr);
     assert.equal(fixtureCounts(), beforeHttpProbe);
     const trigger = sql(
-      `CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
+      `CREATE SEQUENCE probe_trigger_hits; CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('probe_trigger_hits'); RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
     );
     assert.equal(trigger.status, 0, trigger.stderr);
     try {
       const failedHttpProbe = runHttpProbe();
       assert.ifError(failedHttpProbe.error);
-      assert.notEqual(failedHttpProbe.status, 0);
+      assert.equal(failedHttpProbe.signal, null);
+      assert.equal(failedHttpProbe.status, 1);
+      const hit = sql(`SELECT is_called FROM probe_trigger_hits`);
+      assert.equal(hit.status, 0, hit.stderr);
+      assert.match(hit.stdout, /^\s*t\s*$/m);
       assert.equal(fixtureCounts(), beforeHttpProbe);
     } finally {
       const dropTrigger = sql(
-        `DROP TRIGGER reject_probe_session ON "Session"; DROP FUNCTION reject_probe_session()`,
+        `DROP TRIGGER reject_probe_session ON "Session"; DROP FUNCTION reject_probe_session(); DROP SEQUENCE probe_trigger_hits`,
       );
       assert.equal(dropTrigger.status, 0, dropTrigger.stderr);
     }
