@@ -95,6 +95,8 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();
   t.after(() => app.close());
+  const { AccessGuard } = require(path.join(scratch, "access.js"));
+  assert.equal(app.get(AccessGuard).db, app.get("LOGIN_DATABASE"));
   await app.listen(0, "127.0.0.1");
   const address = app.getHttpServer().address();
   const response = await globalThis.fetch(

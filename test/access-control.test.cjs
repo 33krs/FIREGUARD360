@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-test("access foundation denies unmarked and protected routes until sessions exist", (t) => {
+test("access foundation denies unmarked and protected routes until sessions exist", async (t) => {
   const root = path.resolve(__dirname, "..");
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-access-"));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -27,9 +27,14 @@ test("access foundation denies unmarked and protected routes until sessions exis
     path.join(scratch, "node_modules"),
     "dir",
   );
-  const { AccessGuard, PUBLIC_ROUTE, PublicRoute, ROLE_PERMISSIONS } = require(
-    path.join(scratch, "access.js"),
-  );
+  const {
+    AccessGuard,
+    PUBLIC_ROUTE,
+    PublicRoute,
+    AuthenticatedRoute,
+    SESSION_ACCOUNT,
+    ROLE_PERMISSIONS,
+  } = require(path.join(scratch, "access.js"));
   const context = {
     getHandler: () => function handler() {},
     getClass: () => class Controller {},
@@ -87,4 +92,61 @@ test("access foundation denies unmarked and protected routes until sessions exis
     "users:manage",
     "organization:manage",
   ]);
+  const { issueSessionToken } = require(path.join(scratch, "session-token.js"));
+  const { token } = issueSessionToken();
+  const handler = () => {};
+  AuthenticatedRoute()({}, "handler", { value: handler });
+  const now = new Date();
+  let rows = [
+    {
+      id: "session-1",
+      accountId: "account-1",
+      createdAt: now,
+      lastActiveAt: now,
+    },
+  ];
+  let fails = false;
+  const db = {
+    $transaction: async (f) => {
+      if (fails) throw new Error("database unavailable");
+      return f({
+        $queryRaw: async () => rows,
+        session: { update: async () => ({}) },
+      });
+    },
+  };
+  const sessionGuard = new AccessGuard(new Reflector(), db);
+  const request = { headers: { cookie: `session=${token}` } };
+  const sessionContext = {
+    getHandler: () => handler,
+    switchToHttp: () => ({ getRequest: () => request }),
+  };
+  assert.equal(await sessionGuard.canActivate(sessionContext), true);
+  assert.equal(request[SESSION_ACCOUNT], "account-1");
+  request.headers.cookie = `session=${token}; session=${token}`;
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  assert.equal(request[SESSION_ACCOUNT], undefined);
+  request.headers.cookie = "session=invalid";
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  request.headers.cookie = `session=${token}`;
+  rows = [];
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  rows = [
+    {
+      id: "session-1",
+      accountId: "account-1",
+      createdAt: new Date(0),
+      lastActiveAt: new Date(0),
+    },
+  ];
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  fails = true;
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  assert.equal(
+    await sessionGuard.canActivate({
+      ...sessionContext,
+      getHandler: () => unmarked,
+    }),
+    false,
+  );
 });
