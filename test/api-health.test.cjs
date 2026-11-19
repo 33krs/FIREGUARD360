@@ -98,16 +98,30 @@ test("login module stays closed under the global access guard", async (t) => {
   const { AccessGuard } = require(path.join(scratch, "access.js"));
   const { LoginModule } = require(path.join(scratch, "login-module.js"));
   const previous = process.env.DATABASE_URL;
+  const previousPublicUrl = process.env.APP_PUBLIC_URL;
+  delete process.env.APP_PUBLIC_URL;
   process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
   t.after(() => {
     if (previous === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previous;
+    if (previousPublicUrl === undefined) delete process.env.APP_PUBLIC_URL;
+    else process.env.APP_PUBLIC_URL = previousPublicUrl;
   });
   class TestModule {}
   Module({
     imports: [LoginModule],
     providers: [{ provide: APP_GUARD, useClass: AccessGuard }],
   })(TestModule);
+  await assert.rejects(
+    NestFactory.create(TestModule, { logger: false, abortOnError: false }),
+    /Invalid APP_PUBLIC_URL/,
+  );
+  process.env.APP_PUBLIC_URL = "http://app.example.test/";
+  await assert.rejects(
+    NestFactory.create(TestModule, { logger: false, abortOnError: false }),
+    /Invalid APP_PUBLIC_URL/,
+  );
+  process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await NestFactory.create(TestModule, { logger: false });
   t.after(() => app.close());
   await app.listen(0, "127.0.0.1");

@@ -18,16 +18,22 @@ test("login controller sets a secure session cookie and keeps credentials out of
   let invoked = 0;
   vm.runInNewContext(js, {
     exports,
+    process: { env: {} },
     require: (name) =>
       name === "@nestjs/common"
         ? nest
-        : {
-            loginHttp: async () => {
-              invoked++;
-              if (result instanceof Error) throw result;
-              return result;
+        : name === "./login-origin"
+          ? {
+              isTrustedLoginOrigin: (origin) =>
+                origin === "https://app.example.test",
+            }
+          : {
+              loginHttp: async () => {
+                invoked++;
+                if (result instanceof Error) throw result;
+                return result;
+              },
             },
-          },
   });
   const controller = new exports.LoginController({});
   let cookie;
@@ -40,6 +46,7 @@ test("login controller sets a secure session cookie and keeps credentials out of
     { email: "a@example.test", password: "secret" },
     response,
     "application/json",
+    "https://app.example.test",
   );
   assert.equal(cookie[1], "token");
   assert.equal(cookie[2].httpOnly, true);
@@ -53,6 +60,7 @@ test("login controller sets a secure session cookie and keeps credentials out of
       { email: "a@example.test", password: "wrong" },
       response,
       "application/json",
+      "https://app.example.test",
     ),
     (error) => error.getStatus() === 401,
   );
@@ -63,9 +71,22 @@ test("login controller sets a secure session cookie and keeps credentials out of
       { email: "a@example.test", password: "wrong" },
       response,
       "application/json",
+      "https://app.example.test",
     ),
     (error) => error.getStatus() === 429,
   );
+  assert.equal(cookie, undefined);
+  const beforeOrigin = invoked;
+  await assert.rejects(
+    controller.login(
+      { email: "a@example.test", password: "wrong" },
+      response,
+      "application/json",
+      "https://evil.example",
+    ),
+    (error) => error.getStatus() === 403,
+  );
+  assert.equal(invoked, beforeOrigin);
   assert.equal(cookie, undefined);
   const beforeInvalid = invoked;
   await assert.rejects(
@@ -73,6 +94,7 @@ test("login controller sets a secure session cookie and keeps credentials out of
       { email: 7, password: "wrong" },
       response,
       "application/json",
+      "https://app.example.test",
     ),
     (error) => error.getStatus() === 400,
   );

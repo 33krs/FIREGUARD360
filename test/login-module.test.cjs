@@ -24,6 +24,8 @@ test("login database lifecycle disconnects the injected client", async () => {
       if (name === "@nestjs/common") return nest;
       if (name === "./login-controller") return { LoginController: class {} };
       if (name === "./database") return { createDatabaseClient: () => ({}) };
+      if (name === "./public-url")
+        return { readPublicUrl: () => "https://example.test/" };
       throw new Error(`Unexpected module: ${name}`);
     },
   });

@@ -4,6 +4,7 @@ import {
   Controller,
   HttpCode,
   Headers,
+  ForbiddenException,
   Inject,
   Post,
   Res,
@@ -12,6 +13,7 @@ import {
 } from "@nestjs/common";
 import type { PrismaClient } from "./generated/prisma/client";
 import { loginHttp } from "./login-http";
+import { isTrustedLoginOrigin } from "./login-origin";
 
 interface CookieResponse {
   cookie(
@@ -38,7 +40,11 @@ export class LoginController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: CookieResponse,
     @Headers("content-type") contentType: string | undefined,
+    @Headers("origin") origin: string | undefined,
   ) {
+    if (!isTrustedLoginOrigin(origin, process.env)) {
+      throw new ForbiddenException("Invalid request origin");
+    }
     if (
       contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/json"
     ) {
