@@ -25,10 +25,10 @@ Para generar el cliente local, ejecute
 `corepack pnpm --filter @fireguard/api exec prisma generate`. Los archivos
 generados no se incluyen en Git.
 
-El arranque de la API requiere `DATABASE_URL` y una `APP_PUBLIC_URL` HTTPS
-válida en el entorno. El módulo de login está integrado, pero la guardia global
-mantiene bloqueada su ruta; todavía no habilita el inicio de sesión público.
-La disponibilidad del endpoint de salud no comprueba la conexión a PostgreSQL.
+El módulo de login se carga cuando están configuradas `DATABASE_URL` y una
+`APP_PUBLIC_URL` HTTPS válida. Si falta alguna, salud sigue disponible y el
+login permanece deshabilitado. La guardia global mantiene bloqueada la ruta de
+login; salud no comprueba la conexión a PostgreSQL.
 
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración

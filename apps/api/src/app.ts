@@ -18,12 +18,17 @@ class HealthController {
 }
 
 @Module({
-  imports: [LoginModule],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: AccessGuard }],
 })
 class AppModule {}
 
 export async function createApp() {
-  return NestFactory.create(AppModule);
+  return NestFactory.create({
+    module: AppModule,
+    imports:
+      process.env.DATABASE_URL && process.env.APP_PUBLIC_URL
+        ? [LoginModule]
+        : [],
+  });
 }

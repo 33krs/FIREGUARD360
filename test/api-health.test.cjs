@@ -32,14 +32,30 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   const { createApp } = require(path.join(scratch, "app.js"));
   const previousDb = process.env.DATABASE_URL;
   const previousUrl = process.env.APP_PUBLIC_URL;
-  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
-  process.env.APP_PUBLIC_URL = "https://app.example.test/";
   t.after(() => {
     if (previousDb === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousDb;
     if (previousUrl === undefined) delete process.env.APP_PUBLIC_URL;
     else process.env.APP_PUBLIC_URL = previousUrl;
   });
+  delete process.env.DATABASE_URL;
+  delete process.env.APP_PUBLIC_URL;
+  const unconfigured = await createApp();
+  t.after(() => unconfigured.close());
+  await unconfigured.listen(0, "127.0.0.1");
+  const unconfiguredAddress = unconfigured.getHttpServer().address();
+  const health = await globalThis.fetch(
+    `http://127.0.0.1:${unconfiguredAddress.port}/api/v1/salud`,
+  );
+  assert.equal(health.status, 200);
+  const disabled = await globalThis.fetch(
+    `http://127.0.0.1:${unconfiguredAddress.port}/api/v1/login`,
+    { method: "POST" },
+  );
+  assert.equal(disabled.status, 404);
+  assert.equal(disabled.headers.get("set-cookie"), null);
+  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
+  process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();
   t.after(() => app.close());
   await app.listen(0, "127.0.0.1");
