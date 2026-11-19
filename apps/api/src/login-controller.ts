@@ -29,7 +29,7 @@ interface CookieResponse {
   ): unknown;
 }
 
-/** Not registered in AppModule: exposure requires complete HTTP integration. */
+/** Protected by the global guard; public exposure requires separate authorization. */
 @Controller("api/v1/login")
 export class LoginController {
   constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}

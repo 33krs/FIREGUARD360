@@ -30,6 +30,59 @@ test("GET /api/v1/salud responds successfully", async (t) => {
     "dir",
   );
   const { createApp } = require(path.join(scratch, "app.js"));
+  const previousDb = process.env.DATABASE_URL;
+  const previousUrl = process.env.APP_PUBLIC_URL;
+  t.after(() => {
+    if (previousDb === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDb;
+    if (previousUrl === undefined) delete process.env.APP_PUBLIC_URL;
+    else process.env.APP_PUBLIC_URL = previousUrl;
+  });
+  delete process.env.DATABASE_URL;
+  delete process.env.APP_PUBLIC_URL;
+  const unconfigured = await createApp();
+  t.after(() => unconfigured.close());
+  await unconfigured.listen(0, "127.0.0.1");
+  const unconfiguredAddress = unconfigured.getHttpServer().address();
+  const health = await globalThis.fetch(
+    `http://127.0.0.1:${unconfiguredAddress.port}/api/v1/salud`,
+  );
+  assert.equal(health.status, 200);
+  const disabled = await globalThis.fetch(
+    `http://127.0.0.1:${unconfiguredAddress.port}/api/v1/login`,
+    { method: "POST" },
+  );
+  assert.equal(disabled.status, 404);
+  assert.equal(disabled.headers.get("set-cookie"), null);
+  const invalid = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    const { createApp } = require(${JSON.stringify(path.join(scratch, "app.js"))});
+    (async () => {
+      const app = await createApp();
+      await app.listen(0, "127.0.0.1");
+      const base = 'http://127.0.0.1:' + app.getHttpServer().address().port;
+      const health = await fetch(base + '/api/v1/salud');
+      const login = await fetch(base + '/api/v1/login', { method: 'POST' });
+      if (health.status !== 200 || login.status !== 404 || login.headers.has('set-cookie')) process.exitCode = 1;
+      await app.close();
+    })().catch(() => { process.exitCode = 1; });
+  `,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
+        APP_PUBLIC_URL: "http://app.example.test/",
+      },
+    },
+  );
+  assert.equal(invalid.status, 0, invalid.stdout + invalid.stderr);
+  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
+  process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();
   t.after(() => app.close());
   await app.listen(0, "127.0.0.1");
@@ -46,10 +99,13 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   assert.equal(sameOrigin.status, 200);
   const dormantLogin = await globalThis.fetch(`${origin}/api/v1/login`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      origin: "https://app.example.test",
+    },
     body: JSON.stringify({ email: "test@example.test", password: "test" }),
   });
-  assert.equal(dormantLogin.status, 404);
+  assert.equal(dormantLogin.status, 403);
   assert.equal(dormantLogin.headers.get("set-cookie"), null);
   const crossOrigin = await globalThis.fetch(`${origin}/api/v1/login`, {
     method: "OPTIONS",
