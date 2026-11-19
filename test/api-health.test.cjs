@@ -54,11 +54,15 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   );
   assert.equal(disabled.status, 404);
   assert.equal(disabled.headers.get("set-cookie"), null);
-  const invalid = spawnSync(
-    process.execPath,
-    [
-      "-e",
-      `
+  for (const invalidUrl of [
+    "http://app.example.test/",
+    "http://app.example.test/?secret=do-not-log",
+  ]) {
+    const invalid = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `
     const { createApp } = require(${JSON.stringify(path.join(scratch, "app.js"))});
     (async () => {
       const app = await createApp();
@@ -70,17 +74,23 @@ test("GET /api/v1/salud responds successfully", async (t) => {
       await app.close();
     })().catch(() => { process.exitCode = 1; });
   `,
-    ],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
-        APP_PUBLIC_URL: "http://app.example.test/",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
+          APP_PUBLIC_URL: invalidUrl,
+        },
       },
-    },
-  );
-  assert.equal(invalid.status, 0, invalid.stdout + invalid.stderr);
+    );
+    assert.equal(invalid.status, 0, invalid.stdout + invalid.stderr);
+    assert.match(
+      invalid.stdout + invalid.stderr,
+      /Login disabled: invalid APP_PUBLIC_URL/,
+    );
+    assert.doesNotMatch(invalid.stdout + invalid.stderr, /do-not-log/);
+  }
   process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();

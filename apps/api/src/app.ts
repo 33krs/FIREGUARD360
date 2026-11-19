@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { Controller, Get, Module } from "@nestjs/common";
+import { Controller, Get, Logger, Module } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { AccessGuard, PublicRoute } from "./access";
 import { LoginModule } from "./login-module";
@@ -32,6 +32,9 @@ export async function createApp() {
       loginConfigured = true;
     } catch {
       // Keep health available when the public URL is missing or invalid.
+      if (process.env.APP_PUBLIC_URL) {
+        Logger.warn("Login disabled: invalid APP_PUBLIC_URL", "AppModule");
+      }
     }
   }
   return NestFactory.create({
