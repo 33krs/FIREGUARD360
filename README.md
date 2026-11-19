@@ -25,10 +25,11 @@ Para generar el cliente local, ejecute
 `corepack pnpm --filter @fireguard/api exec prisma generate`. Los archivos
 generados no se incluyen en Git.
 
-El módulo de login se carga cuando están configuradas `DATABASE_URL` y una
-`APP_PUBLIC_URL` HTTPS válida. Si falta alguna, salud sigue disponible y el
-login permanece deshabilitado. La guardia global mantiene bloqueada la ruta de
-login; salud no comprueba la conexión a PostgreSQL.
+El módulo de login se carga cuando están configuradas `DATABASE_URL` y
+`APP_PUBLIC_URL`. Si falta alguna, salud sigue disponible y el login permanece
+deshabilitado. Si ambas están presentes pero `APP_PUBLIC_URL` no es una URL HTTPS
+válida, la aplicación no inicia. La guardia global mantiene bloqueada la ruta
+de login; salud no comprueba la conexión a PostgreSQL.
 
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
