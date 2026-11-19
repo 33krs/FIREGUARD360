@@ -76,11 +76,16 @@ test("GET /api/v1/salud responds successfully", async (t) => {
       env: {
         ...process.env,
         DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
-        APP_PUBLIC_URL: "http://app.example.test/",
+        APP_PUBLIC_URL: "http://app.example.test/?secret=do-not-log",
       },
     },
   );
   assert.equal(invalid.status, 0, invalid.stdout + invalid.stderr);
+  assert.match(
+    invalid.stdout + invalid.stderr,
+    /Login disabled: invalid APP_PUBLIC_URL/,
+  );
+  assert.doesNotMatch(invalid.stdout + invalid.stderr, /do-not-log/);
   process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();
