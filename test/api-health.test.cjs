@@ -54,6 +54,33 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   );
   assert.equal(disabled.status, 404);
   assert.equal(disabled.headers.get("set-cookie"), null);
+  const invalid = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    const { createApp } = require(${JSON.stringify(path.join(scratch, "app.js"))});
+    (async () => {
+      const app = await createApp();
+      await app.listen(0, "127.0.0.1");
+      const base = 'http://127.0.0.1:' + app.getHttpServer().address().port;
+      const health = await fetch(base + '/api/v1/salud');
+      const login = await fetch(base + '/api/v1/login', { method: 'POST' });
+      if (health.status !== 200 || login.status !== 404 || login.headers.has('set-cookie')) process.exitCode = 1;
+      await app.close();
+    })().catch(() => { process.exitCode = 1; });
+  `,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
+        APP_PUBLIC_URL: "http://app.example.test/",
+      },
+    },
+  );
+  assert.equal(invalid.status, 0, invalid.stdout + invalid.stderr);
   process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();
