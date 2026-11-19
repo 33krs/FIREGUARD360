@@ -20,7 +20,7 @@ class HealthController {
 
 @Module({
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: AccessGuard }],
+  providers: [AccessGuard, { provide: APP_GUARD, useExisting: AccessGuard }],
 })
 class AppModule {}
 

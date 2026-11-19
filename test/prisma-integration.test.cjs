@@ -235,6 +235,26 @@ test(
       0,
       `Session service probe failed: ${sessionProbe.stderr}`,
     );
+    const guardProbe = spawnSync(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          "../scripts/fixtures/session-guard-postgres-probe.cjs",
+        ),
+      ],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(guardProbe.error);
+    assert.equal(
+      guardProbe.status,
+      0,
+      `Session guard HTTP probe failed: ${guardProbe.stderr}`,
+    );
     const outboxProbe = spawnSync(
       process.execPath,
       [path.join(__dirname, "../scripts/fixtures/invitation-outbox-probe.cjs")],

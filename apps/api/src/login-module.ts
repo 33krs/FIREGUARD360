@@ -24,6 +24,7 @@ export class LoginDatabaseLifecycle implements OnApplicationShutdown {
 /** Login remains protected by the global access guard until exposure is authorized. */
 @Module({
   controllers: [LoginController],
+  exports: ["LOGIN_DATABASE"],
   providers: [
     {
       provide: "LOGIN_DATABASE",
