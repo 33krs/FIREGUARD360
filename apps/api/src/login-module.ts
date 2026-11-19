@@ -21,7 +21,7 @@ export class LoginDatabaseLifecycle implements OnApplicationShutdown {
   }
 }
 
-/** Deliberately not imported into AppModule until exposure is authorized. */
+/** Login remains protected by the global access guard until exposure is authorized. */
 @Module({
   controllers: [LoginController],
   providers: [
