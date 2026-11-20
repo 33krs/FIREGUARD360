@@ -1,0 +1,165 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+test("access foundation denies unmarked and protected routes until sessions exist", async (t) => {
+  const root = path.resolve(__dirname, "..");
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-access-"));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const compile = spawnSync(
+    process.execPath,
+    [
+      require.resolve("typescript/bin/tsc"),
+      "-p",
+      path.join(root, "apps/api/tsconfig.json"),
+      "--outDir",
+      scratch,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.ifError(compile.error);
+  assert.equal(compile.status, 0, compile.stdout + compile.stderr);
+  fs.symlinkSync(
+    path.join(root, "apps/api/node_modules"),
+    path.join(scratch, "node_modules"),
+    "dir",
+  );
+  const {
+    AccessGuard,
+    PUBLIC_ROUTE,
+    PublicRoute,
+    AuthenticatedRoute,
+    SESSION_ACCOUNT,
+    ROLE_PERMISSIONS,
+  } = require(path.join(scratch, "access.js"));
+  const context = {
+    getHandler: () => function handler() {},
+    getClass: () => class Controller {},
+  };
+  for (const value of [undefined, false, "true", [], {}]) {
+    const guard = new AccessGuard({ getAllAndOverride: () => value });
+    assert.equal(guard.canActivate(context), false);
+  }
+  const guard = new AccessGuard({
+    getAllAndOverride: (key) => key === PUBLIC_ROUTE,
+  });
+  assert.equal(guard.canActivate(context), true);
+  const { Reflector } = require(
+    path.join(root, "apps/api/node_modules/@nestjs/core"),
+  );
+  class PublicController {}
+  PublicRoute()(PublicController);
+  const unmarked = () => {};
+  const realGuard = new AccessGuard(new Reflector());
+  assert.equal(
+    realGuard.canActivate({
+      getHandler: () => unmarked,
+      getClass: () => PublicController,
+    }),
+    false,
+  );
+  const marked = () => {};
+  PublicRoute()({}, "marked", { value: marked });
+  assert.equal(
+    realGuard.canActivate({
+      getHandler: () => marked,
+      getClass: () => PublicController,
+    }),
+    true,
+  );
+  assert.deepEqual(ROLE_PERMISSIONS.Consulta, ["read"]);
+  assert.deepEqual(ROLE_PERMISSIONS.Operador, [
+    "read",
+    "movement:record",
+    "inspection:record",
+  ]);
+  assert.deepEqual(ROLE_PERMISSIONS.EncargadoMaterial, [
+    "read",
+    "movement:record",
+    "inspection:record",
+    "inventory:manage",
+    "maintenance:manage",
+  ]);
+  assert.deepEqual(ROLE_PERMISSIONS.Administrador, [
+    "read",
+    "movement:record",
+    "inspection:record",
+    "inventory:manage",
+    "maintenance:manage",
+    "users:manage",
+    "organization:manage",
+  ]);
+  const { issueSessionToken } = require(path.join(scratch, "session-token.js"));
+  const { Logger } = require("../apps/api/node_modules/@nestjs/common");
+  const originalError = Logger.error;
+  const logs = [];
+  Logger.error = (...args) => logs.push(args);
+  t.after(() => {
+    Logger.error = originalError;
+  });
+  const { token } = issueSessionToken();
+  const handler = () => {};
+  AuthenticatedRoute()({}, "handler", { value: handler });
+  const now = new Date();
+  let rows = [
+    {
+      id: "session-1",
+      accountId: "account-1",
+      createdAt: now,
+      lastActiveAt: now,
+    },
+  ];
+  let fails = false;
+  const db = {
+    $transaction: async (f) => {
+      if (fails) throw new Error(`sensitive-db-url ${token}`);
+      return f({
+        $queryRaw: async () => rows,
+        session: { update: async () => ({}) },
+      });
+    },
+  };
+  const sessionGuard = new AccessGuard(new Reflector(), db);
+  const request = { headers: { cookie: `session=${token}` } };
+  const sessionContext = {
+    getHandler: () => handler,
+    switchToHttp: () => ({ getRequest: () => request }),
+  };
+  assert.equal(await sessionGuard.canActivate(sessionContext), true);
+  assert.equal(request[SESSION_ACCOUNT], "account-1");
+  request.headers.cookie = `session=${token}; session=${token}`;
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  assert.equal(request[SESSION_ACCOUNT], undefined);
+  request.headers.cookie = "session=invalid";
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  request.headers.cookie = `session=${token}`;
+  rows = [];
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  rows = [
+    {
+      id: "session-1",
+      accountId: "account-1",
+      createdAt: new Date(0),
+      lastActiveAt: new Date(0),
+    },
+  ];
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  assert.deepEqual(logs, []);
+  fails = true;
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  assert.deepEqual(logs, [
+    ["Session authentication dependency failed", "AccessGuard"],
+  ]);
+  assert.equal(JSON.stringify(logs).includes(token), false);
+  assert.equal(JSON.stringify(logs).includes("sensitive-db-url"), false);
+  assert.equal(
+    await sessionGuard.canActivate({
+      ...sessionContext,
+      getHandler: () => unmarked,
+    }),
+    false,
+  );
+});

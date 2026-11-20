@@ -1,0 +1,77 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  Administrador
+  EncargadoMaterial
+  Operador
+  Consulta
+}
+
+model Account {
+  id             String  @id @default(uuid()) @db.Uuid
+  emailCanonical String  @unique
+  passwordHash   String?
+  users          User[]
+}
+
+model Organization {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  users       User[]
+  assets      Asset[]
+  invitations Invitation[]
+}
+
+model Invitation {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @db.Uuid
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  emailCanonical String
+  role           UserRole
+  tokenHash      String            @unique
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  outbox         InvitationOutbox?
+
+  @@index([organizationId, emailCanonical])
+}
+
+model InvitationOutbox {
+  invitationId   String     @id @db.Uuid
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+  encryptedToken String
+  attempts       Int        @default(0)
+  nextAttemptAt  DateTime   @default(now())
+  sentAt         DateTime?
+  claimedAt      DateTime?
+}
+
+model User {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  accountId      String?      @db.Uuid
+  account        Account?     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  role           UserRole     @default(Consulta)
+
+  @@unique([organizationId, accountId])
+  @@index([organizationId])
+  @@index([accountId])
+}
+
+model Asset {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  code           String
+  name           String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, code])
+}

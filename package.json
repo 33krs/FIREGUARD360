@@ -6,7 +6,7 @@
     "prepare": "husky",
     "lint": "eslint .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "corepack pnpm --filter @fireguard/api exec prisma generate && tsc --noEmit",
     "architecture": "node scripts/architecture.cjs",
     "test": "node --test",
     "test:integration": "node scripts/run-prisma-integration.cjs"
@@ -16,6 +16,7 @@
   },
   "pnpm": {
     "overrides": {
+      "@prisma/config>effect": "3.22.1",
       "archiver-utils@5.0.2>glob": "14.0.2",
       "eslint>minimatch": "11.0.3",
       "@eslint/config-array>minimatch": "11.0.3",
@@ -34,6 +35,7 @@
     "eslint": "10.14.0",
     "husky": "9.1.7",
     "lint-staged": "17.6.0",
+    "playwright": "1.65.0",
     "prettier": "3.9.10",
     "testcontainers": "12.2.1",
     "typescript": "6.0.3",

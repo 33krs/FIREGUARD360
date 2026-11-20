@@ -14,7 +14,16 @@ try {
     ["--test", path.join(root, "test/prisma-integration.test.cjs")],
     {
       cwd: root,
-      env: localContainerTestEnvironment(home),
+      env: {
+        ...localContainerTestEnvironment(home),
+        PLAYWRIGHT_BROWSERS_PATH: path.join(
+          root,
+          "node_modules/.cache/ms-playwright",
+        ),
+        FIREGUARD_BROWSER_INTEGRATION: process.argv.includes("--browser")
+          ? "1"
+          : "0",
+      },
       stdio: "inherit",
       timeout: 120000,
     },

@@ -1,6 +1,7 @@
 const tseslint = require("typescript-eslint");
 
 module.exports = [
+  { ignores: ["apps/api/src/generated/**"] },
   ...tseslint.configs.recommended,
   {
     files: ["**/*.cjs"],

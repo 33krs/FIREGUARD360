@@ -1,6 +1,7 @@
 docs_plan/
 apps/api/dist/
 apps/api/generated/
+apps/api/src/generated/
 
 # Local tooling metadata may contain machine-specific paths.
 .atl/
