@@ -270,6 +270,26 @@ test(
       0,
       `Invitation outbox probe failed: ${outboxProbe.stderr}`,
     );
+    const acceptanceProbe = spawnSync(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          "../scripts/fixtures/invitation-acceptance-probe.cjs",
+        ),
+      ],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(acceptanceProbe.error);
+    assert.equal(
+      acceptanceProbe.status,
+      0,
+      `Invitation acceptance probe failed: ${acceptanceProbe.stderr}`,
+    );
     const bootstrap = spawnSync(
       process.execPath,
       [path.join(__dirname, "../scripts/fixtures/bootstrap-probe.cjs")],
