@@ -38,6 +38,9 @@ importers:
       lint-staged:
         specifier: 17.6.0
         version: 17.6.0
+      playwright:
+        specifier: 1.65.0
+        version: 1.65.0
       prettier:
         specifier: 3.9.10
         version: 3.9.10
@@ -3191,6 +3194,22 @@ packages:
         integrity: sha512-07Fys7iVx0X6TcviMOgogM1Lk33ZyqOezMnU79S+kffWqwolG/5W9V8EgQSeYCIfFTYVgssRbnH630Oa2+soBA==,
       }
 
+  playwright-core@1.65.0:
+    resolution:
+      {
+        integrity: sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA==,
+      }
+    engines: { node: ">=20" }
+    hasBin: true
+
+  playwright@1.65.0:
+    resolution:
+      {
+        integrity: sha512-F3AMWcR44qMBt4kq+6Kb6mX7bjGXshktKFOPULd7reED6ZJWevjbNRqysP7q+AATE9kdPEZBibex1BYsvpVoeA==,
+      }
+    engines: { node: ">=20" }
+    hasBin: true
+
   postgres-array@2.0.0:
     resolution:
       {
@@ -5998,6 +6017,12 @@ snapshots:
       confbox: 0.3.2
       exsolve: 1.2.0
       pathe: 2.0.3
+
+  playwright-core@1.65.0: {}
+
+  playwright@1.65.0:
+    dependencies:
+      playwright-core: 1.65.0
 
   postgres-array@2.0.0: {}
 

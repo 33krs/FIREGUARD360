@@ -358,6 +358,30 @@ test(
     assert.ifError(successfulHttpProbe.error);
     assert.equal(successfulHttpProbe.status, 0, successfulHttpProbe.stderr);
     assert.equal(fixtureCounts(), beforeHttpProbe);
+    if (process.env.FIREGUARD_BROWSER_INTEGRATION === "1") {
+      const browserProbe = spawnSync(
+        process.execPath,
+        [
+          path.join(
+            __dirname,
+            "../scripts/fixtures/login-browser-postgres-probe.cjs",
+          ),
+        ],
+        {
+          env: {
+            ...env,
+            FIREGUARD_TEST_ISOLATED: "1",
+            FIREGUARD_TEST_DATABASE_URL: databaseUrl,
+            RUNTIME_DIR: runtimeDir,
+          },
+          encoding: "utf8",
+          timeout: 60000,
+        },
+      );
+      assert.ifError(browserProbe.error);
+      assert.equal(browserProbe.status, 0, browserProbe.stderr);
+      assert.equal(fixtureCounts(), beforeHttpProbe);
+    }
     const trigger = sql(
       `CREATE SEQUENCE probe_trigger_hits; CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('probe_trigger_hits'); RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
     );

@@ -30,5 +30,7 @@ jobs:
           config="$(mktemp -d)"
           trap 'rm -rf "$config"' EXIT
           DOCKER_CONFIG="$config" DOCKER_CONTEXT= docker --host unix:///var/run/docker.sock pull postgres:17.11
-      - run: pnpm test:integration
+      - name: Install pinned Chromium
+        run: PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/ms-playwright" pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:integration --browser
       - run: pnpm audit
