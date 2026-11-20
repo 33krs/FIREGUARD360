@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Logger,
   Optional,
   SetMetadata,
   type CanActivate,
@@ -80,6 +81,9 @@ export class AccessGuard implements CanActivate {
         request[SESSION_ACCOUNT] = account;
         return true;
       })
-      .catch(() => false);
+      .catch(() => {
+        Logger.error("Session authentication dependency failed", "AccessGuard");
+        return false;
+      });
   }
 }
