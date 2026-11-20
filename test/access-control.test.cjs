@@ -93,6 +93,13 @@ test("access foundation denies unmarked and protected routes until sessions exis
     "organization:manage",
   ]);
   const { issueSessionToken } = require(path.join(scratch, "session-token.js"));
+  const { Logger } = require("../apps/api/node_modules/@nestjs/common");
+  const originalError = Logger.error;
+  const logs = [];
+  Logger.error = (...args) => logs.push(args);
+  t.after(() => {
+    Logger.error = originalError;
+  });
   const { token } = issueSessionToken();
   const handler = () => {};
   AuthenticatedRoute()({}, "handler", { value: handler });
@@ -108,7 +115,7 @@ test("access foundation denies unmarked and protected routes until sessions exis
   let fails = false;
   const db = {
     $transaction: async (f) => {
-      if (fails) throw new Error("database unavailable");
+      if (fails) throw new Error(`sensitive-db-url ${token}`);
       return f({
         $queryRaw: async () => rows,
         session: { update: async () => ({}) },
@@ -140,8 +147,14 @@ test("access foundation denies unmarked and protected routes until sessions exis
     },
   ];
   assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  assert.deepEqual(logs, []);
   fails = true;
   assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  assert.deepEqual(logs, [
+    ["Session authentication dependency failed", "AccessGuard"],
+  ]);
+  assert.equal(JSON.stringify(logs).includes(token), false);
+  assert.equal(JSON.stringify(logs).includes("sensitive-db-url"), false);
   assert.equal(
     await sessionGuard.canActivate({
       ...sessionContext,
