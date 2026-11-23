@@ -22,6 +22,12 @@ const { AccessGuard, AuthenticatedRoute, SESSION_ACCOUNT } = require(
 );
 const { PublicRoute } = require(path.join(root, "access.js"));
 const { LoginController } = require(path.join(root, "login-controller.js"));
+const { InvitationAcceptanceController } = require(
+  path.join(root, "invitation-acceptance-controller.js"),
+);
+const { issueInvitationToken } = require(
+  path.join(root, "invitation-token.js"),
+);
 const { hashPassword } = require(path.join(root, "password.js"));
 const { createSession } = require(path.join(root, "session-service.js"));
 const { digestSessionToken } = require(path.join(root, "session-token.js"));
@@ -48,7 +54,11 @@ Req()(ProtectedController.prototype, "get", 0);
   const db = createDatabaseClient(process.env.DATABASE_URL);
   class ProbeModule {}
   Module({
-    controllers: [ProtectedController, LoginController],
+    controllers: [
+      ProtectedController,
+      LoginController,
+      InvitationAcceptanceController,
+    ],
     providers: [
       { provide: "LOGIN_DATABASE", useValue: db },
       AccessGuard,
@@ -86,6 +96,54 @@ Req()(ProtectedController.prototype, "get", 0);
     assert.ok(
       (await db.session.findUniqueOrThrow({ where })).lastActiveAt > before,
     );
+    process.env.APP_PUBLIC_URL = "https://app.example.test/";
+    const org = await db.organization.create({
+      data: { name: "acceptance http probe" },
+    });
+    const invitationToken = issueInvitationToken();
+    const invitation = await db.invitation.create({
+      data: {
+        organizationId: org.id,
+        emailCanonical: account.emailCanonical,
+        role: "Consulta",
+        tokenHash: invitationToken.tokenHash,
+        expiresAt: invitationToken.expiresAt,
+      },
+    });
+    const accept = (cookie, origin = "https://app.example.test") =>
+      globalThis.fetch(`${base}/api/v1/invitations/accept`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin,
+          ...(cookie ? { cookie } : {}),
+        },
+        body: JSON.stringify({
+          token: invitationToken.token,
+          accountId: randomUUID(),
+        }),
+      });
+    assert.equal((await accept()).status, 403);
+    assert.equal(
+      (await accept(`session=${token}`, "https://evil.test")).status,
+      403,
+    );
+    assert.equal(
+      (await db.invitation.findUniqueOrThrow({ where: { id: invitation.id } }))
+        .consumedAt,
+      null,
+    );
+    assert.equal((await accept(`session=${token}`)).status, 200);
+    assert.equal((await accept(`session=${token}`)).status, 400);
+    const membership = await db.user.findUniqueOrThrow({
+      where: {
+        organizationId_accountId: {
+          organizationId: org.id,
+          accountId: account.id,
+        },
+      },
+    });
+    assert.equal(membership.role, "Consulta");
     const login = await globalThis.fetch(`${base}/api/v1/login`, {
       method: "POST",
       headers: { cookie: `session=${token}` },
