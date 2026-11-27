@@ -15,6 +15,9 @@ const {
   APP_GUARD,
   NestFactory,
 } = require("../../apps/api/node_modules/@nestjs/core");
+const {
+  ThrottlerModule,
+} = require("../../apps/api/node_modules/@nestjs/throttler");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
 const { AccessGuard, AuthenticatedRoute, SESSION_ACCOUNT } = require(
@@ -54,6 +57,7 @@ Req()(ProtectedController.prototype, "get", 0);
   const db = createDatabaseClient(process.env.DATABASE_URL);
   class ProbeModule {}
   Module({
+    imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }])],
     controllers: [
       ProtectedController,
       LoginController,
@@ -153,6 +157,62 @@ Req()(ProtectedController.prototype, "get", 0);
     assert.equal(replay.status, 400);
     assert.equal((await replay.json()).message, "Invitation failed");
     assert.deepEqual(await readAcceptance(), accepted);
+
+    const newcomer = issueInvitationToken();
+    const newcomerEmail = `${randomUUID()}@example.test`;
+    await db.invitation.create({
+      data: {
+        organizationId: org.id,
+        emailCanonical: newcomerEmail,
+        role: "Consulta",
+        tokenHash: newcomer.tokenHash,
+        expiresAt: newcomer.expiresAt,
+      },
+    });
+    const join = ({
+      password = "12345678",
+      origin = "https://app.example.test",
+      type = "application/json",
+    } = {}) =>
+      globalThis.fetch(`${base}/api/v1/invitations/accept-new`, {
+        method: "POST",
+        headers: { "content-type": type, origin },
+        body: JSON.stringify({ token: newcomer.token, password }),
+      });
+    // Without a public marker the guard keeps the route closed.
+    assert.equal((await join()).status, 403);
+    // Only this isolated test process marks the route public.
+    PublicRoute()(
+      InvitationAcceptanceController.prototype,
+      "acceptNew",
+      Object.getOwnPropertyDescriptor(
+        InvitationAcceptanceController.prototype,
+        "acceptNew",
+      ),
+    );
+    const short = await join({ password: "1234567" });
+    assert.equal(short.status, 400);
+    assert.equal(
+      (await short.json()).message,
+      "Password must be between 8 and 128 characters",
+    );
+    assert.equal((await join({ origin: "https://evil.test" })).status, 403);
+    assert.equal((await join({ type: "text/plain" })).status, 415);
+    const joined = await join();
+    assert.equal(joined.status, 200);
+    assert.equal(joined.headers.get("set-cookie"), null);
+    assert.equal(
+      await db.account.count({ where: { emailCanonical: newcomerEmail } }),
+      1,
+    );
+    const rejoin = await join();
+    assert.equal(rejoin.status, 400);
+    assert.equal((await rejoin.json()).message, "Invitation failed");
+    assert.equal(
+      await db.account.count({ where: { emailCanonical: newcomerEmail } }),
+      1,
+    );
+    assert.equal((await join()).status, 429);
     if (previousPublicUrl === undefined) delete process.env.APP_PUBLIC_URL;
     else process.env.APP_PUBLIC_URL = previousPublicUrl;
     const login = await globalThis.fetch(`${base}/api/v1/login`, {

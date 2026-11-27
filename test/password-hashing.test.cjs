@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-test("Argon2id passwords use unique salts and a minimum of ten characters", async (t) => {
+test("Argon2id passwords use unique salts and a minimum of ten characters by default", async (t) => {
   const root = path.resolve(__dirname, "..");
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-password-"));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -32,6 +32,9 @@ test("Argon2id passwords use unique salts and a minimum of ten characters", asyn
   );
   await assert.rejects(hashPassword("123456789"));
   await assert.rejects(hashPassword("😀😀😀😀😀😀😀😀😀"));
+  await assert.rejects(hashPassword("1234567", 8));
+  const invited = await hashPassword("12345678", 8);
+  assert.equal(await verifyPassword(invited, "12345678"), true);
   const first = await hashPassword("ten-letters!");
   const second = await hashPassword("ten-letters!");
   assert.match(first, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
