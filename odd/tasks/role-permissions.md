@@ -17,8 +17,8 @@ Completes the pending permission enforcement of T1 in `odd/tasks/phase-1-identit
 
 ## Tasks
 
-- T1 [S1-S5, S7, S8] inline — complete — permission guard, unit and PostgreSQL matrix tests; high-risk items 2 and 3
-- T2 [S6] inline — pending — route sweep test
+- T1 [S1-S5, S7, S8] inline — complete (f1ffd28) — permission guard, unit and PostgreSQL matrix tests; high-risk items 2 and 3
+- T2 [S6] inline — complete — route sweep test
 
 ## Log
 
@@ -27,3 +27,5 @@ Completes the pending permission enforcement of T1 in `odd/tasks/phase-1-identit
 - T1 evidence: unit test failed first (`RequirePermission` missing), then passed. The PostgreSQL probe covers the 4x7 matrix and fails when `Consulta` gains `users:manage`. For routes without a permission the guard behaves as on `main` (72 cases). Full suite 56 passed, 1 skipped; typecheck, architecture, lint on changed files and isolated PostgreSQL integration passed.
 - Independent verification: no blockers; its own differential run found no difference with `main`. Fixed from its findings: uppercase identifiers are lowercased before the lookup (test failed first), the probe covers a failing lookup, and the sweep (T2) no longer depends on exports or import names and rejects the cases listed in the assumptions.
 - Known limits: a malformed percent escape in the identifier returns 400 from the router, without revealing anything; handlers receive the identifier as sent; the guard does not check the request origin, so mutating routes must.
+- T1 native review (`f1ffd28`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged. R3-001 (the uppercase case did not assert its outcome) fixed with T2; R3-002 (the log described the sweep before it was committed) resolved by T2; R4-001 left for later: the membership failure log has no error discriminator.
+- T2 evidence: failed first (unexported controller), then passed. A temporary controller imported under an alias and not exported made the sweep fail with an unlisted public route.
