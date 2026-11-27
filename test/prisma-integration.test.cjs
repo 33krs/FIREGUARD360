@@ -382,6 +382,21 @@ test(
       0,
       `Database time zone probe failed: ${timezoneProbe.stderr}`,
     );
+    const exposureProbe = spawnSync(
+      process.execPath,
+      [path.join(__dirname, "../scripts/fixtures/login-exposure-probe.cjs")],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(exposureProbe.error);
+    assert.equal(
+      exposureProbe.status,
+      0,
+      `Login exposure probe failed: ${exposureProbe.stderr}`,
+    );
     const diff = prisma([
       "migrate",
       "diff",

@@ -30,6 +30,10 @@ El módulo de login se carga cuando están configuradas `DATABASE_URL` y una
 disponible y el login permanece deshabilitado. La guardia global mantiene
 bloqueada la ruta de login; salud no comprueba la conexión a PostgreSQL.
 
+`POST /api/v1/logout` termina la sesión de la solicitud y borra su cookie.
+Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
+de la cuenta continúan.
+
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.

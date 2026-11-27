@@ -14,6 +14,7 @@ import {
 import type { PrismaClient } from "./generated/prisma/client";
 import { loginHttp } from "./login-http";
 import { isTrustedLoginOrigin } from "./login-origin";
+import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS } from "./session-cookie";
 
 interface CookieResponse {
   cookie(
@@ -64,11 +65,8 @@ export class LoginController {
     }
     const token = await loginHttp(this.db, body.email, body.password);
     if (!token) throw new UnauthorizedException("Invalid credentials");
-    response.cookie("session", token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      path: "/",
+    response.cookie(SESSION_COOKIE, token, {
+      ...SESSION_COOKIE_OPTIONS,
       maxAge: 90 * 24 * 60 * 60 * 1000,
     });
     return { authenticated: true };

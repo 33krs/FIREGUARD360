@@ -7,6 +7,7 @@ import {
 import type { PrismaClient } from "./generated/prisma/client";
 import { createDatabaseClient } from "./database";
 import { LoginController } from "./login-controller";
+import { LogoutController } from "./logout-controller";
 import { readPublicUrl } from "./public-url";
 
 @Injectable()
@@ -23,7 +24,7 @@ export class LoginDatabaseLifecycle implements OnApplicationShutdown {
 
 /** Login remains protected by the global access guard until exposure is authorized. */
 @Module({
-  controllers: [LoginController],
+  controllers: [LoginController, LogoutController],
   exports: ["LOGIN_DATABASE"],
   providers: [
     {
