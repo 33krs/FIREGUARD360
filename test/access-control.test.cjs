@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-test("access foundation denies unmarked and protected routes until sessions exist", async (t) => {
+function compileApp(t) {
   const root = path.resolve(__dirname, "..");
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-access-"));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -27,6 +27,11 @@ test("access foundation denies unmarked and protected routes until sessions exis
     path.join(scratch, "node_modules"),
     "dir",
   );
+  return { root, scratch };
+}
+
+test("access foundation denies unmarked and protected routes until sessions exist", async (t) => {
+  const { root, scratch } = compileApp(t);
   const {
     AccessGuard,
     PUBLIC_ROUTE,
@@ -162,4 +167,135 @@ test("access foundation denies unmarked and protected routes until sessions exis
     }),
     false,
   );
+});
+
+test("a declared permission requires a member whose role grants it", async (t) => {
+  const { root, scratch } = compileApp(t);
+  const {
+    AccessGuard,
+    AuthenticatedRoute,
+    PublicRoute,
+    RequirePermission,
+    SESSION_ACCOUNT,
+  } = require(path.join(scratch, "access.js"));
+  const { issueSessionToken } = require(path.join(scratch, "session-token.js"));
+  const modules = path.join(root, "apps/api/node_modules/@nestjs");
+  const { Reflector } = require(path.join(modules, "core"));
+  const { Logger } = require(path.join(modules, "common"));
+  const originalError = Logger.error;
+  const logs = [];
+  Logger.error = (...args) => logs.push(args);
+  t.after(() => {
+    Logger.error = originalError;
+  });
+  const organizationId = "6f1c2c1e-3f0a-4c55-9a3e-0c9a4a1d2b7e";
+  const { token } = issueSessionToken();
+  const now = new Date();
+  let membership = { role: "Administrador" };
+  let fails = false;
+  const queries = [];
+  const db = {
+    $transaction: async (f) =>
+      f({
+        $queryRaw: async () => [
+          {
+            id: "session-1",
+            accountId: "account-1",
+            createdAt: now,
+            lastActiveAt: now,
+          },
+        ],
+        session: { update: async () => ({}) },
+      }),
+    user: {
+      findUnique: async (query) => {
+        queries.push(query);
+        if (fails) throw new Error("sensitive-db-url");
+        return membership;
+      },
+    },
+  };
+  const guard = new AccessGuard(new Reflector(), db);
+  const route = (...decorators) => {
+    const handler = () => {};
+    for (const decorate of decorators) decorate({}, "h", { value: handler });
+    return handler;
+  };
+  const manage = route(RequirePermission("users:manage"));
+  let request;
+  const check = async ({
+    handler = manage,
+    params = { organizationId },
+    cookie = `session=${token}`,
+    controller = class {},
+  } = {}) => {
+    request = { headers: { cookie }, params };
+    return guard.canActivate({
+      getHandler: () => handler,
+      getClass: () => controller,
+      switchToHttp: () => ({ getRequest: () => request }),
+    });
+  };
+  const notFound = (error) => error.getStatus() === 404;
+
+  assert.equal(await check(), true);
+  assert.equal(request[SESSION_ACCOUNT], "account-1");
+  assert.deepEqual(queries.at(-1).where, {
+    organizationId_accountId: { organizationId, accountId: "account-1" },
+  });
+  // Prisma matches batched lookups by value, so the identifier is canonical.
+  assert.equal(
+    await check({
+      params: { organizationId: organizationId.toUpperCase() },
+    }),
+    true,
+  );
+  assert.equal(
+    queries.at(-1).where.organizationId_accountId.organizationId,
+    organizationId,
+  );
+  for (const role of ["Consulta", "Intruder", "toString"]) {
+    membership = { role };
+    assert.equal(await check(), false, role);
+  }
+  membership = { role: "Administrador" };
+  assert.equal(
+    await check({ handler: route(RequirePermission("unknown:thing")) }),
+    false,
+  );
+  // A declared permission is never weakened by another marker.
+  membership = { role: "Consulta" };
+  for (const marker of [PublicRoute(), AuthenticatedRoute()]) {
+    const handler = route(RequirePermission("users:manage"), marker);
+    assert.equal(await check({ handler }), false);
+  }
+  membership = null;
+  await assert.rejects(check(), notFound);
+
+  queries.length = 0;
+  for (const invalid of [
+    "not-a-uuid",
+    `${organizationId}0`,
+    "",
+    [organizationId],
+  ]) {
+    await assert.rejects(
+      check({ params: { organizationId: invalid } }),
+      notFound,
+    );
+  }
+  for (const params of [{}, undefined]) {
+    assert.equal(await check({ params: params ?? null }), false);
+  }
+  assert.equal(await check({ cookie: "session=invalid" }), false);
+  class Declared {}
+  RequirePermission("read")(Declared);
+  assert.equal(await check({ handler: () => {}, controller: Declared }), false);
+  assert.deepEqual(queries, []);
+
+  membership = { role: "Administrador" };
+  assert.deepEqual(logs, []);
+  fails = true;
+  assert.equal(await check(), false);
+  assert.deepEqual(logs, [["Membership lookup failed", "AccessGuard"]]);
 });
