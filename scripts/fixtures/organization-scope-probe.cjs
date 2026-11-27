@@ -88,8 +88,36 @@ const MISSING = { code: "P2025" };
       ).map((row) => row.code),
       ["Mine-1"],
     );
-    for (const row of await asset.findMany({ cursor: foreign }))
-      assert.equal(row.organizationId, mine.id);
+    // A cursor is looked up on its own: it must not resolve a foreign row.
+    for (const cursor of [
+      foreign,
+      { organizationId_code: { organizationId: other.id, code: "Other-1" } },
+      { id: other.asset.id, name: "Other" },
+    ]) {
+      const query = { cursor, orderBy: [{ name: "desc" }, { id: "asc" }] };
+      assert.equal(await asset.count(query), 0);
+      assert.deepEqual(await asset.findMany(query), []);
+      assert.equal(await asset.findFirst(query), null);
+      assert.equal(
+        (await asset.aggregate({ ...query, _count: true }))._count,
+        0,
+      );
+    }
+    for (const cursor of [
+      { id: mine.asset.id },
+      { organizationId_code: { organizationId: mine.id, code: "Mine-1" } },
+    ]) {
+      assert.equal(await asset.count({ cursor }), 1);
+      assert.deepEqual(
+        await asset.findMany({
+          cursor,
+          distinct: ["name"],
+          orderBy: { name: "asc" },
+          select: { code: true },
+        }),
+        [{ code: "Mine-1" }],
+      );
+    }
     assert.equal((await asset.aggregate({ _count: true }))._count, 1);
     assert.deepEqual(
       (await asset.groupBy({ by: ["organizationId"], _count: true })).map(

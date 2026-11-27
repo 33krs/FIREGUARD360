@@ -143,6 +143,10 @@ function scopeArguments(
     return {
       ...input,
       where: input.where ? { AND: [input.where, own] } : own,
+      // Prisma looks the cursor row up without `where`, so limit it as well.
+      ...(input.cursor === undefined
+        ? {}
+        : { cursor: { ...record(input.cursor, "cursor"), ...own } }),
     };
   if (isIn(UNIQUE)) {
     // Prisma needs the unique key at the top level of the filter.

@@ -180,6 +180,17 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   assert.deepEqual(upserted.create, { code: "X", ...mine });
   assert.deepEqual(upserted.update, { name: "n" });
 
+  // Prisma resolves a cursor apart from the filter, so it is limited too.
+  for (const operation of ["findMany", "findFirst", "count", "aggregate"]) {
+    assert.deepEqual(
+      (await asset[operation]({ cursor: { id: "a", organizationId: OTHER } }))
+        .cursor,
+      { id: "a", ...mine },
+      operation,
+    );
+    assert.equal("cursor" in (await asset[operation]()), false, operation);
+  }
+
   // Allowed shapes pass through.
   await asset.findMany({
     select: { id: true, code: true },
