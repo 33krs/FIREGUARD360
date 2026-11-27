@@ -16,6 +16,9 @@ const https = require("node:https");
 const { chromium } = require("playwright");
 const { Module } = require("../../apps/api/node_modules/@nestjs/common");
 const { NestFactory } = require("../../apps/api/node_modules/@nestjs/core");
+const {
+  ThrottlerModule,
+} = require("../../apps/api/node_modules/@nestjs/throttler");
 const root = process.env.RUNTIME_DIR;
 const { LoginController } = require(path.join(root, "login-controller.js"));
 const { hashPassword } = require(path.join(root, "password.js"));
@@ -61,6 +64,7 @@ let app, server;
   });
   class TestModule {}
   Module({
+    imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }])],
     controllers: [LoginController],
     providers: [{ provide: "LOGIN_DATABASE", useValue: db }],
   })(TestModule);

@@ -215,12 +215,6 @@ Req()(ProtectedController.prototype, "get", 0);
     assert.equal((await join()).status, 429);
     if (previousPublicUrl === undefined) delete process.env.APP_PUBLIC_URL;
     else process.env.APP_PUBLIC_URL = previousPublicUrl;
-    const login = await globalThis.fetch(`${base}/api/v1/login`, {
-      method: "POST",
-      headers: { cookie: `session=${token}` },
-    });
-    assert.equal(login.status, 403);
-    assert.equal(login.headers.get("set-cookie"), null);
     await db.session.update({
       where,
       data: { createdAt: new Date(0), lastActiveAt: new Date(0) },
@@ -229,12 +223,6 @@ Req()(ProtectedController.prototype, "get", 0);
     await db.session.delete({ where });
     assert.equal((await request(`session=${token}`)).status, 403);
 
-    // Only this isolated test process marks login public; production remains closed.
-    PublicRoute()(
-      LoginController.prototype,
-      "login",
-      Object.getOwnPropertyDescriptor(LoginController.prototype, "login"),
-    );
     process.env.APP_PUBLIC_URL = "https://app.example.test/";
     const signedIn = await globalThis.fetch(`${base}/api/v1/login`, {
       method: "POST",

@@ -27,6 +27,11 @@ test("login controller sets a secure session cookie and keeps credentials out of
     "apps/api/src/login-controller.ts",
     {
       "@nestjs/common": nest,
+      "@nestjs/throttler": {
+        ThrottlerGuard: class {},
+        Throttle: () => () => {},
+      },
+      "./access": { PublicRoute: () => () => {} },
       "./login-origin": {
         isTrustedLoginOrigin: (origin) => origin === "https://app.example.test",
       },

@@ -4,6 +4,7 @@ import {
   Module,
   type OnApplicationShutdown,
 } from "@nestjs/common";
+import { ThrottlerModule } from "@nestjs/throttler";
 import type { PrismaClient } from "./generated/prisma/client";
 import { createDatabaseClient } from "./database";
 import { LoginController } from "./login-controller";
@@ -22,8 +23,9 @@ export class LoginDatabaseLifecycle implements OnApplicationShutdown {
   }
 }
 
-/** Login remains protected by the global access guard until exposure is authorized. */
+/** Login is public; its route limits the requests of each client address. */
 @Module({
+  imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }])],
   controllers: [LoginController, LogoutController],
   exports: ["LOGIN_DATABASE"],
   providers: [
