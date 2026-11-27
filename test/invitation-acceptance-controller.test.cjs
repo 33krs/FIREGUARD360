@@ -20,6 +20,7 @@ function loadController() {
   const session = Symbol("session");
   const calls = [];
   class Rejected extends Error {}
+  class BadPassword extends Error {}
   let failure;
   vm.runInNewContext(js, {
     exports,
@@ -29,24 +30,36 @@ function loadController() {
         ? nest
         : name === "./access"
           ? { SESSION_ACCOUNT: session, AuthenticatedRoute: () => () => {} }
-          : name === "./login-origin"
-            ? {
-                isTrustedLoginOrigin: (origin) =>
-                  origin === "https://app.example.test",
-              }
-            : {
-                InvitationRejected: Rejected,
-                acceptInvitation: async (_db, token, id) => {
-                  if (failure) throw failure;
-                  calls.push([token, id]);
+          : name === "@nestjs/throttler"
+            ? { ThrottlerGuard: class {}, Throttle: () => () => {} }
+            : name === "./login-origin"
+              ? {
+                  isTrustedLoginOrigin: (origin) =>
+                    origin === "https://app.example.test",
+                }
+              : {
+                  InvitationRejected: Rejected,
+                  PasswordRejected: BadPassword,
+                  acceptInvitationAsNewAccount: async (
+                    _db,
+                    token,
+                    password,
+                  ) => {
+                    if (failure) throw failure;
+                    calls.push([token, password]);
+                  },
+                  acceptInvitation: async (_db, token, id) => {
+                    if (failure) throw failure;
+                    calls.push([token, id]);
+                  },
                 },
-              },
   });
   return {
     controller: new exports.InvitationAcceptanceController({}),
     session,
     calls,
     Rejected,
+    BadPassword,
     failWith: (error) => {
       failure = error;
     },
@@ -135,4 +148,43 @@ test("acceptance rejects a body without a string token", async () => {
     );
   }
   assert.equal(calls.length, 0);
+});
+
+test("new-account acceptance takes only a token and a password", async () => {
+  const { controller, calls, Rejected, BadPassword, failWith } =
+    loadController();
+  const accept = (
+    body = { token: "secret", password: "12345678", email: "attacker" },
+    contentType = "application/json",
+    origin = "https://app.example.test",
+  ) => controller.acceptNew(body, contentType, origin);
+  const status = (code, message) => (e) =>
+    e.getStatus() === code && (!message || e.message === message);
+  await assert.rejects(
+    accept(undefined, undefined, "https://evil.test"),
+    status(403),
+  );
+  await assert.rejects(accept(undefined, "text/plain"), status(415));
+  for (const body of [
+    null,
+    {},
+    { token: "secret" },
+    { password: "12345678" },
+    { token: "secret", password: 12345678 },
+  ]) {
+    await assert.rejects(accept(body), status(400, "Invalid request"));
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await accept()).accepted, true);
+  assert.deepEqual(calls, [["secret", "12345678"]]);
+  failWith(new BadPassword("Password must be between 8 and 128 characters"));
+  await assert.rejects(
+    accept(),
+    status(400, "Password must be between 8 and 128 characters"),
+  );
+  failWith(new Rejected());
+  await assert.rejects(accept(), status(400, "Invitation failed"));
+  const unexpected = new Error("database unavailable");
+  failWith(unexpected);
+  await assert.rejects(accept(), (e) => e === unexpected);
 });

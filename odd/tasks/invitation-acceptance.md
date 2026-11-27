@@ -1,17 +1,23 @@
 # Invitation acceptance
 
-Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk, feature-branch-chain | Runner: pnpm
+Branch: `feat/invitation-new-account` (T1 delivered from `feat/invitation-acceptance`) | Delivery: ask-on-risk, feature-branch-chain | Runner: pnpm
 
 ## Specs
 
 - S1: "primero para cuentas existentes autenticadas y después para cuentas nuevas"; existing accounts must authenticate before accepting an invitation.
 - S2: "rechazar la invitación sin cambiar su rol ni consumir el token" when the account already belongs to the organization; user: "confirmo".
 - S3: "invitaciones de un solo uso emitidas por un administrador"; "venza a las **24 horas**".
+- S4: "de momento solo la contraseña" — a new account is created with a password only; the email always comes from the invitation, never from the client.
+- S5: "dejemos minimo 8" — invited-account passwords are 8 to 128 characters (maximum approved with the design). Assumption: the administrator bootstrap keeps 10. This replaces the plan's "mínimo 10 caracteres" for invited accounts only.
+- S6: Account, membership and invitation consumption are atomic; the invitation is revalidated under lock.
+- S7: An existing account, with or without a password, gets a neutral rejection and its credentials are never changed; a concurrent duplicate is also a neutral rejection, never a 500.
+- S8: `POST /api/v1/invitations/accept-new` with `{ token, password }`; trusted origin and JSON; 5 attempts per minute per IP with `@nestjs/throttler` in memory; password hashing only after the token is validated; no automatic session.
+- S9: The controller stays unregistered. Assumption, following the login convention: the new route has no public marker until exposure is authorized.
 
 ## Tasks
 
 - T1 [S1, S2, S3] inline — complete (1465dc9, b9258d7) — transactional acceptance for existing authenticated accounts; risk 2, 4; forecast under 400 lines.
-- T2 [S1] inline — pending — acceptance for new accounts; requires separate security design and verification.
+- T2 [S1, S4-S9] inline — in progress (837e2ad; slice B pending review) — acceptance for new accounts; risk 2, 4; forecast under 400 lines; independent verification and native review required.
 
 ## Log
 
@@ -26,3 +32,7 @@ Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk, feature-branch-cha
 - User: "si, haz todo eso" — follow-ups R3-001, R3-003/R4-002 and R3-004 addressed in the commit that adds this entry: 415 and 400 branch tests, `APP_PUBLIC_URL` restored, and replay message plus unchanged invitation and membership asserted. The tests cover existing behavior, so no natural RED existed; each new test failed when its controller check was temporarily removed. Suite 53 passed, 1 skipped; typecheck, targeted lint, format and isolated PostgreSQL integration passed. R3-002/R4-001 remains open.
 - Assessment of `56e6984`: medium, `under_budget`; no review due.
 - User: "si, haz el push y abre el PR"; chain strategy chosen: "Feature branch chain" (569 changed lines, over the 400 budget). Draft tracker `feat/invitation-tracker` from `main` (do not merge until the chain is complete); slice 1 `feat/invitation-service` holds `1465dc9`; slice 2 `feat/invitation-acceptance` holds `b9258d7`, `56e6984` and this entry. The Phase 1 tracker `feat/identity-foundations` was not reused because it lacks changes already on `main`.
+- T2 start (2026-11-27): design approved with "si, pero que la contraseña parta de un minimo de 6 caracteres"; after the security tradeoff was explained the user chose "bien, dejemos minimo 8". Earlier: "bien, de momento solo la contraseña". Base: `main` at `08d8511`. Engram mirror pending.
+- T2 implementation: slice A `837e2ad` (service, password minimum, service probes) passed alone with 53 tests, 1 skipped, and PostgreSQL integration. Slice B holds the unregistered rate-limited route and this document. RED observed first. Independent verifier: no blockers, S1 and S4-S9 pass, no regression. Its proposed test (no hashing for unusable tokens) was added and fails without the safeguard; the plain-create mutant also fails the concurrency probe.
+- T2 known limits: invited accounts with 8-character passwords can hold `Administrador` (by invitation, or by reuse in the bootstrap command), which fits S5 as written; 403 and 415 requests count against the per-IP budget; exposure still needs proxy trust, `ThrottlerModule` with a throttler named `default`, and a public marker.
+- Slice A native review (`837e2ad`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged and burned. Advisory follow-ups: R1-001 parallel requests with one valid token can each pay for a hash; R3-001 the 8-or-10 minimum is enforced by types only; R4-001 a retry after a lost response is rejected although the account exists.
