@@ -1,15 +1,96 @@
 if (process.env.FIREGUARD_TEST_ISOLATED !== "1") {
   throw new Error("An explicitly isolated test database is required");
 }
+require("../../apps/api/node_modules/reflect-metadata");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
+const {
+  Controller,
+  Get,
+  Module,
+  NotFoundException,
+  Req,
+} = require("../../apps/api/node_modules/@nestjs/common");
+const {
+  APP_GUARD,
+  NestFactory,
+} = require("../../apps/api/node_modules/@nestjs/core");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
 const { forOrganization } = require(path.join(root, "organization-scope.js"));
+const { AccessGuard, REQUEST_ORGANIZATION, RequirePermission } = require(
+  path.join(root, "access.js"),
+);
+const { createSession } = require(path.join(root, "session-service.js"));
 
 const OUTSIDE = /organization scope/;
 const MISSING = { code: "P2025" };
+
+/** A tenant of one organization asks for assets by identifier over HTTP. */
+async function checkRoutes(db, mine, other, dualAccountId) {
+  class AssetController {
+    async get(request) {
+      const { asset } = forOrganization(db, request[REQUEST_ORGANIZATION]);
+      const found = await asset.findUnique({
+        where: { id: request.params.assetId },
+      });
+      if (!found) throw new NotFoundException();
+      return { code: found.code };
+    }
+  }
+  Controller("api/v1/organizations/:organizationId/assets")(AssetController);
+  const descriptor = Object.getOwnPropertyDescriptor(
+    AssetController.prototype,
+    "get",
+  );
+  Get(":assetId")(AssetController.prototype, "get", descriptor);
+  RequirePermission("read")(AssetController.prototype, "get", descriptor);
+  Req()(AssetController.prototype, "get", 0);
+  class ProbeModule {}
+  Module({
+    controllers: [AssetController],
+    providers: [
+      { provide: "LOGIN_DATABASE", useValue: db },
+      AccessGuard,
+      { provide: APP_GUARD, useExisting: AccessGuard },
+    ],
+  })(ProbeModule);
+
+  const tenant = await db.account.create({
+    data: { emailCanonical: `${randomUUID()}@example.test` },
+  });
+  await db.user.create({
+    data: { organizationId: mine.id, accountId: tenant.id, role: "Consulta" },
+  });
+  const app = await NestFactory.create(ProbeModule, { logger: false });
+  try {
+    await app.listen(0, "127.0.0.1");
+    const base = `http://127.0.0.1:${app.getHttpServer().address().port}`;
+    const sessionOf = async (accountId) =>
+      `session=${await createSession(db, accountId)}`;
+    const single = await sessionOf(tenant.id);
+    const dual = await sessionOf(dualAccountId);
+    const status = async (cookie, organizationId, assetId) => {
+      const url = `${base}/api/v1/organizations/${organizationId}/assets/${assetId}`;
+      return (await globalThis.fetch(url, { headers: { cookie } })).status;
+    };
+    assert.equal(await status(single, mine.id, mine.asset.id), 200);
+    assert.equal(
+      await status(single, mine.id.toUpperCase(), mine.asset.id),
+      200,
+    );
+    // I-01: another organization's identifiers are not found, either way.
+    assert.equal(await status(single, mine.id, other.asset.id), 404);
+    assert.equal(await status(single, other.id, other.asset.id), 404);
+    // A member of both only reaches the organization named in the URL.
+    assert.equal(await status(dual, mine.id, other.asset.id), 404);
+    assert.equal(await status(dual, other.id, other.asset.id), 200);
+  } finally {
+    await app.close();
+    await db.user.deleteMany({ where: { accountId: tenant.id } });
+  }
+}
 
 (async () => {
   const db = createDatabaseClient(process.env.DATABASE_URL);
@@ -50,6 +131,7 @@ const MISSING = { code: "P2025" };
         invitations: await db.invitation.findMany(query),
       };
     };
+    await checkRoutes(db, mine, other, account.id);
     const before = await snapshot();
     const scope = forOrganization(db, mine.id);
     const { asset, invitation, user } = scope;
