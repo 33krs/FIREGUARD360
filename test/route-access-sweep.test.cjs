@@ -10,11 +10,8 @@ const source = path.join(root, "apps/api/src");
 const modules = path.join(root, "apps/api/node_modules");
 
 // Every public route and every route deliberately left closed is listed here.
-const PUBLIC = ["HealthController.health"];
-const CLOSED = [
-  "InvitationAcceptanceController.acceptNew",
-  "LoginController.login",
-];
+const PUBLIC = ["HealthController.health", "LoginController.login"];
+const CLOSED = ["InvitationAcceptanceController.acceptNew"];
 // These run on load, so they are not required and must not declare routes.
 const ENTRY_POINTS = ["cli/bootstrap-administrator.ts", "main.ts"];
 const ORGANIZATION = "api/v1/organizations/:organizationId";

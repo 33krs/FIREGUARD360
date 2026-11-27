@@ -70,6 +70,7 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
         if (name.endsWith("/login-controller.js")) return { LoginController: class {} };
         if (name.endsWith("/session-service.js")) return { authenticateSession: async () => "account" };
         if (name.endsWith("/@nestjs/common")) return { Module: () => () => {} };
+        if (name.endsWith("/@nestjs/throttler")) return { ThrottlerModule: { forRoot: () => ({}) } };
         if (name.endsWith("/@nestjs/core")) return { NestFactory: { create: async () => app } };
         return original.apply(this, arguments);
       };

@@ -10,8 +10,11 @@ import {
   Res,
   UnauthorizedException,
   UnsupportedMediaTypeException,
+  UseGuards,
 } from "@nestjs/common";
+import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import type { PrismaClient } from "./generated/prisma/client";
+import { PublicRoute } from "./access";
 import { loginHttp } from "./login-http";
 import { isTrustedLoginOrigin } from "./login-origin";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS } from "./session-cookie";
@@ -30,13 +33,16 @@ interface CookieResponse {
   ): unknown;
 }
 
-/** Protected by the global guard; public exposure requires separate authorization. */
+/** Public: requests are limited per client address before credentials are checked. */
 @Controller("api/v1/login")
 export class LoginController {
   constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
 
   @Post()
   @HttpCode(200)
+  @PublicRoute()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async login(
     @Body() body: unknown,
     @Res({ passthrough: true }) response: CookieResponse,
