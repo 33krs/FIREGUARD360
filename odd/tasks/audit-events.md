@@ -34,3 +34,5 @@ T4 of `odd/tasks/phase-1-identity.md`.
 - T2 native review (`3419095`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged. Left for later: R3-001, the unit rejection of a missing inviter has no error matcher; R4-002, the probe creates its rejecting trigger before `try`. R3-002 (any non-empty inviter is recorded) and R4-001 (migrate before deploying) are the known limits above.
 - Closing checks at `3419095`: typecheck, architecture, eslint on changed paths, format and integration passed; `corepack pnpm test` 57 passed, 1 skipped.
 - Not published. Next step: the user decides about publishing; together the commits exceed the 400-line budget, and each task is under it.
+- L2: User: "si" (publish as a tracker plus two chained pull requests).
+- Delivery: feature-branch-chain from `feat/audit-events-tracker`. Slice 1 `feat/audit-events-schema`: `9eda4f7` (206 changed lines). Slice 2 `feat/audit-events`: `3419095`, `9fced12` and this record.
