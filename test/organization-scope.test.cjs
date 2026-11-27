@@ -244,6 +244,11 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     [invitation.update, { where: { id: "a" }, data: { outbox: {} } }],
     [user.findMany, { relationLoadStrategy: "join" }],
     [user.findMany, { where: "id" }],
+    [user.findMany, { distinct: ["account"] }],
+    [user.findMany, { distinct: [1] }],
+    [user.aggregate, { _min: { account: true } }],
+    [user.count, { select: { _all: {} } }],
+    [user.findUnique, { where: { organizationId_accountId: { account: 1 } } }],
   ];
   for (const [operation, args] of rejected) {
     await assert.rejects(
