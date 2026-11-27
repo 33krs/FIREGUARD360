@@ -1,6 +1,6 @@
 # Invitation acceptance
 
-Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk | Runner: pnpm
+Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk, feature-branch-chain | Runner: pnpm
 
 ## Specs
 
@@ -10,7 +10,7 @@ Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk | Runner: pnpm
 
 ## Tasks
 
-- T1 [S1, S2, S3] inline — in progress — transactional acceptance for existing authenticated accounts; risk 2, 4; forecast under 400 lines.
+- T1 [S1, S2, S3] inline — complete (1465dc9, b9258d7) — transactional acceptance for existing authenticated accounts; risk 2, 4; forecast under 400 lines.
 - T2 [S1] inline — pending — acceptance for new accounts; requires separate security design and verification.
 
 ## Log
@@ -19,3 +19,10 @@ Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk | Runner: pnpm
 - User: "confirmo" — existing membership must be preserved and invitation not consumed.
 - Base: origin/main `87a36e54`; production login and mail delivery remain closed.
 - T1 implementation: Internal service locks the invitation, checks database clock after lock and matches the authenticated caller account email, then creates membership and marks consumed in one transaction. Existing membership is rejected without role or token changes. No HTTP endpoint is exposed. Focused test RED/GREEN; PostgreSQL integration passed including eight competing accepts, expired token and forced update rollback. Independent verifier rechecked expiry and rollback probes. T1 remains in progress pending native review and session-bound integration.
+- User: "quiero omitir solo la revision para este cambio" — native review omitted only for commit `1465dc9`; RDD remains enabled for later candidates.
+- T1 session adapter: Added an unregistered authenticated controller, checked trusted origin and content type, and bound account identity to the guard-provided session symbol rather than the request body. Expected invitation rejections map to neutral HTTP 400; unexpected errors propagate. Isolated HTTP/PostgreSQL integration verified no session and foreign origin deny, valid session accepts, replay fails, and the stored role matches. Focused tests, typecheck, format, targeted lint, 51 ordinary tests (one integration skipped), and isolated integration passed. Independent review and targeted recheck passed. Production registration and public login remain disabled; native assessment for the new change remains pending.
+- T1 native review (2026-11-27): Gentle AI 5.1.0 publishes the untracked-selection schema, which unblocked the committed-only preflight. Commit `b9258d7` was assessed medium natively and escalated to high (item 2); user answered `granted`; risk, resilience and reliability lenses approved it with no blocking findings, and the acknowledgement burned review authority. T1 is complete; the controller remains unregistered. Engram mirror pending.
+- T1 advisory follow-ups (non-blocking): R3-001 the 415 and 400 rejection branches are untested; R3-002/R4-001 concurrent distinct invitations for one account and organization could return 500 (issuance already rejects a second active invitation); R3-003/R4-002 the HTTP probe does not restore `APP_PUBLIC_URL`; R3-004 the replay check asserts only the status.
+- User: "si, haz todo eso" — follow-ups R3-001, R3-003/R4-002 and R3-004 addressed in the commit that adds this entry: 415 and 400 branch tests, `APP_PUBLIC_URL` restored, and replay message plus unchanged invitation and membership asserted. The tests cover existing behavior, so no natural RED existed; each new test failed when its controller check was temporarily removed. Suite 53 passed, 1 skipped; typecheck, targeted lint, format and isolated PostgreSQL integration passed. R3-002/R4-001 remains open.
+- Assessment of `56e6984`: medium, `under_budget`; no review due.
+- User: "si, haz el push y abre el PR"; chain strategy chosen: "Feature branch chain" (569 changed lines, over the 400 budget). Draft tracker `feat/invitation-tracker` from `main` (do not merge until the chain is complete); slice 1 `feat/invitation-service` holds `1465dc9`; slice 2 `feat/invitation-acceptance` holds `b9258d7`, `56e6984` and this entry. The Phase 1 tracker `feat/identity-foundations` was not reused because it lacks changes already on `main`.
