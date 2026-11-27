@@ -5,17 +5,33 @@ const vm = require("node:vm");
 const ts = require("typescript");
 const nest = require("../apps/api/node_modules/@nestjs/common");
 
-function loadController() {
-  const source = fs.readFileSync(
-    "apps/api/src/invitation-acceptance-controller.ts",
-    "utf8",
-  );
-  const js = ts.transpileModule(source, {
+const compile = (file) =>
+  ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       experimentalDecorators: true,
     },
   }).outputText;
+
+/** The real request checks, with a simulated trusted origin. */
+function loadRequestChecks() {
+  const exports = {};
+  vm.runInNewContext(compile("apps/api/src/json-request.ts"), {
+    exports,
+    process: { env: {} },
+    require: (name) =>
+      name === "@nestjs/common"
+        ? nest
+        : {
+            isTrustedLoginOrigin: (origin) =>
+              origin === "https://app.example.test",
+          },
+  });
+  return exports;
+}
+
+function loadController() {
+  const js = compile("apps/api/src/invitation-acceptance-controller.ts");
   const exports = {};
   const session = Symbol("session");
   const calls = [];
@@ -32,11 +48,8 @@ function loadController() {
           ? { SESSION_ACCOUNT: session, AuthenticatedRoute: () => () => {} }
           : name === "@nestjs/throttler"
             ? { ThrottlerGuard: class {}, Throttle: () => () => {} }
-            : name === "./login-origin"
-              ? {
-                  isTrustedLoginOrigin: (origin) =>
-                    origin === "https://app.example.test",
-                }
+            : name === "./json-request"
+              ? loadRequestChecks()
               : {
                   InvitationRejected: Rejected,
                   PasswordRejected: BadPassword,

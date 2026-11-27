@@ -8,7 +8,9 @@ import {
 } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { AccessGuard, PublicRoute } from "./access";
+import { InvitationModule } from "./invitation-module";
 import { LoginModule } from "./login-module";
+import { createConfiguredOutboxCipher } from "./outbox-encryption";
 import { readPublicUrl } from "./public-url";
 import { readTrustedProxies } from "./trusted-proxies";
 
@@ -56,11 +58,28 @@ function readLoginProxies(): string[] | null {
   }
 }
 
+/** Issuing invitations also needs the key that encrypts pending tokens. */
+function canIssueInvitations(): boolean {
+  try {
+    createConfiguredOutboxCipher(process.env);
+    return true;
+  } catch {
+    Logger.warn(
+      "Invitations disabled: missing or invalid INVITATION_OUTBOX_ENCRYPTION_KEY",
+      "AppModule",
+    );
+    return false;
+  }
+}
+
 export async function createApp() {
   const proxies = readLoginProxies();
+  const modules = proxies
+    ? [LoginModule, ...(canIssueInvitations() ? [InvitationModule] : [])]
+    : [];
   const app = await NestFactory.create<INestApplication & ExpressSettings>({
     module: AppModule,
-    imports: proxies ? [LoginModule] : [],
+    imports: modules,
   });
   // Without this setting Express ignores forwarded client addresses.
   if (proxies?.length) app.set("trust proxy", proxies);

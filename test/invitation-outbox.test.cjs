@@ -31,8 +31,10 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
   vm.runInNewContext(code, { exports, require: fakeRequire, Date });
   const records = [];
   let active = false;
+  let member = false;
   const tx = {
     $queryRaw: async () => [{ id: "org" }],
+    user: { findFirst: async () => (member ? { id: "member" } : null) },
     invitation: {
       findFirst: async () => (active ? { id: "existing" } : null),
       create: async (v) => {
@@ -65,16 +67,24 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
     "encrypted:invite-id:6",
   );
   assert.equal(JSON.stringify(records).includes('"secret"'), false);
-  active = true;
-  await assert.rejects(
+  const again = () =>
     exports.queueInvitation(db, cipher, {
       organizationId: "org",
       email: "a@example.test",
       role: "Consulta",
       invitedByAccountId: "inviter",
-    }),
+    });
+  const conflict = (message) => (error) =>
+    error instanceof exports.InvitationConflict && error.message === message;
+  active = true;
+  await assert.rejects(again(), conflict("An invitation is already pending"));
+  member = true;
+  await assert.rejects(
+    again(),
+    conflict("That email already belongs to a member"),
   );
   active = false;
+  member = false;
   await assert.rejects(
     exports.queueInvitation(db, cipher, {
       organizationId: "org",

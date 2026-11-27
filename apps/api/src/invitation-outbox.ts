@@ -12,6 +12,9 @@ interface InvitationInput {
   invitedByAccountId: string;
 }
 
+/** The organization already has what this invitation would create. */
+export class InvitationConflict extends Error {}
+
 /** Queue an invitation; the caller must authorize the administrator and validate the recipient. */
 export async function queueInvitation(
   db: PrismaClient,
@@ -25,6 +28,16 @@ export async function queueInvitation(
       SELECT id FROM "Organization" WHERE id = ${input.organizationId}::uuid FOR UPDATE
     `;
     if (organizations.length !== 1) throw new Error("Invitation failed");
+    // Acceptance refuses members, so this invitation could never be used.
+    const member = await tx.user.findFirst({
+      where: {
+        organizationId: input.organizationId,
+        account: { emailCanonical: email },
+      },
+      select: { id: true },
+    });
+    if (member)
+      throw new InvitationConflict("That email already belongs to a member");
     const active = await tx.invitation.findFirst({
       where: {
         organizationId: input.organizationId,
@@ -33,7 +46,8 @@ export async function queueInvitation(
         expiresAt: { gt: new Date() },
       },
     });
-    if (active) throw new Error("Invitation failed");
+    if (active)
+      throw new InvitationConflict("An invitation is already pending");
     const id = randomUUID();
     const token = issueInvitationToken();
     const encryptedToken = cipher.encrypt(token.token, id);

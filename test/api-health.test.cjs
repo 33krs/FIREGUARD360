@@ -108,6 +108,31 @@ test("GET /api/v1/salud responds successfully", async (t) => {
     );
     assert.doesNotMatch(invalid.stdout + invalid.stderr, /do-not-log/);
   }
+  const withoutKey = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    const { createApp } = require(${JSON.stringify(path.join(scratch, "app.js"))});
+    (async () => { await (await createApp()).close(); })().catch(() => { process.exitCode = 1; });
+  `,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
+        APP_PUBLIC_URL: "https://app.example.test/",
+        INVITATION_OUTBOX_ENCRYPTION_KEY: "do-not-log",
+      },
+    },
+  );
+  assert.equal(withoutKey.status, 0, withoutKey.stdout + withoutKey.stderr);
+  assert.match(
+    withoutKey.stdout + withoutKey.stderr,
+    /Invitations disabled: missing or invalid INVITATION_OUTBOX_ENCRYPTION_KEY/,
+  );
+  assert.doesNotMatch(withoutKey.stdout + withoutKey.stderr, /do-not-log/);
   process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();

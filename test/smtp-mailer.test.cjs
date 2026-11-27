@@ -17,7 +17,19 @@ function loadMailer(transport) {
     },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(javascript, { exports, require: () => transport });
+  // The recipient rule is the real one; only the transport is simulated.
+  const email = {};
+  vm.runInNewContext(
+    ts.transpileModule(
+      fs.readFileSync(path.join(__dirname, "../apps/api/src/email.ts"), "utf8"),
+      { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+    ).outputText,
+    { exports: email },
+  );
+  vm.runInNewContext(javascript, {
+    exports,
+    require: (name) => (name === "./email" ? email : transport),
+  });
   return exports;
 }
 
