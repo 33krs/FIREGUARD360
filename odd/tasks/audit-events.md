@@ -18,7 +18,7 @@ T4 of `odd/tasks/phase-1-identity.md`.
 ## Tasks
 
 - T1 [S1, S3-S5] inline — complete (9eda4f7) — table, append-only trigger and typed `recordAudit`; high-risk items 1 and 2
-- T2 [S2, S3, S5] inline — complete — the three operations record their event; high-risk items 1 and 2
+- T2 [S2, S3, S5] inline — complete (3419095) — the three operations record their event; high-risk items 1 and 2
 
 ## Log
 
@@ -31,3 +31,6 @@ T4 of `odd/tasks/phase-1-identity.md`.
 - Pre-existing, not fixed: `@prisma/adapter-pg` replaces the offset of `timestamptz` values with `+00:00`, so `SELECT clock_timestamp()` is shifted when the database time zone is not UTC. It affects invitation expiry and `consumedAt`, and therefore the accepted record. Login lockout compares database time with database time, so only its stored values are shifted.
 - T1 native review (`9eda4f7`): `granted`; risk and reliability approved with no blocking findings, acknowledged. R3-001 and R3-002 (entity types and the other two events untested) are covered by the T2 probe.
 - T2 evidence: the unit test and the probe failed first (no events), then passed: the three operations record exactly their event once, also under concurrent acceptance, and roll back whole when the event cannot be written.
+- T2 native review (`3419095`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged. Left for later: R3-001, the unit rejection of a missing inviter has no error matcher; R4-002, the probe creates its rejecting trigger before `try`. R3-002 (any non-empty inviter is recorded) and R4-001 (migrate before deploying) are the known limits above.
+- Closing checks at `3419095`: typecheck, architecture, eslint on changed paths, format and integration passed; `corepack pnpm test` 57 passed, 1 skipped.
+- Not published. Next step: the user decides about publishing; together the commits exceed the 400-line budget, and each task is under it.
