@@ -270,6 +270,26 @@ test(
       0,
       `Role permission probe failed: ${roleProbe.stderr}`,
     );
+    const scopeProbe = spawnSync(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          "../scripts/fixtures/organization-scope-probe.cjs",
+        ),
+      ],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(scopeProbe.error);
+    assert.equal(
+      scopeProbe.status,
+      0,
+      `Organization scope probe failed: ${scopeProbe.stderr}`,
+    );
     const outboxProbe = spawnSync(
       process.execPath,
       [path.join(__dirname, "../scripts/fixtures/invitation-outbox-probe.cjs")],

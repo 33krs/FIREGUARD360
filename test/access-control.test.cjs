@@ -175,6 +175,7 @@ test("a declared permission requires a member whose role grants it", async (t) =
     AccessGuard,
     AuthenticatedRoute,
     PublicRoute,
+    REQUEST_ORGANIZATION,
     RequirePermission,
     SESSION_ACCOUNT,
   } = require(path.join(scratch, "access.js"));
@@ -240,6 +241,8 @@ test("a declared permission requires a member whose role grants it", async (t) =
 
   assert.equal(await check(), true);
   assert.equal(request[SESSION_ACCOUNT], "account-1");
+  assert.equal(typeof REQUEST_ORGANIZATION, "symbol");
+  assert.equal(request[REQUEST_ORGANIZATION], organizationId);
   assert.deepEqual(queries.at(-1).where, {
     organizationId_accountId: { organizationId, accountId: "account-1" },
   });
@@ -254,9 +257,11 @@ test("a declared permission requires a member whose role grants it", async (t) =
     queries.at(-1).where.organizationId_accountId.organizationId,
     organizationId,
   );
+  assert.equal(request[REQUEST_ORGANIZATION], organizationId);
   for (const role of ["Consulta", "Intruder", "toString"]) {
     membership = { role };
     assert.equal(await check(), false, role);
+    assert.equal(request[REQUEST_ORGANIZATION], undefined, role);
   }
   membership = { role: "Administrador" };
   assert.equal(
@@ -271,6 +276,21 @@ test("a declared permission requires a member whose role grants it", async (t) =
   }
   membership = null;
   await assert.rejects(check(), notFound);
+  assert.equal(request[REQUEST_ORGANIZATION], undefined);
+  // A value left on the request is never trusted.
+  const stale = {
+    headers: {},
+    params: { organizationId },
+    [REQUEST_ORGANIZATION]: organizationId,
+  };
+  assert.equal(
+    await guard.canActivate({
+      getHandler: () => manage,
+      switchToHttp: () => ({ getRequest: () => stale }),
+    }),
+    false,
+  );
+  assert.equal(stale[REQUEST_ORGANIZATION], undefined);
 
   queries.length = 0;
   for (const invalid of [

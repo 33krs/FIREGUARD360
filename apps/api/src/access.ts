@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { PrismaClient, UserRole } from "./generated/prisma/client";
+import { canonicalOrganizationId } from "./organization-scope";
 import { authenticateSession } from "./session-service";
 
 export type Permission =
@@ -30,13 +31,14 @@ export const REQUIRED_PERMISSION = "fireguard:permission";
 export const RequirePermission = (permission: Permission) =>
   SetMetadata(REQUIRED_PERMISSION, permission);
 export const SESSION_ACCOUNT = Symbol("sessionAccount");
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Set only after membership and permission; pass it to `forOrganization`. */
+export const REQUEST_ORGANIZATION = Symbol("requestOrganization");
 
 interface SessionRequest {
   headers: { cookie?: unknown };
   params?: { organizationId?: unknown } | null;
   [SESSION_ACCOUNT]?: string;
+  [REQUEST_ORGANIZATION]?: string;
 }
 
 export const ROLE_PERMISSIONS: Readonly<
@@ -75,10 +77,9 @@ async function authorizeMember(
   const organizationId = request.params?.organizationId;
   const accountId = request[SESSION_ACCOUNT];
   if (organizationId === undefined || !accountId) return false;
-  if (typeof organizationId !== "string" || !UUID.test(organizationId))
-    throw new NotFoundException();
-  // Prisma matches batched lookups by value; the database returns lowercase.
-  const canonicalId = organizationId.toLowerCase();
+  // Lowercase: Prisma matches batched lookups by value.
+  const canonicalId = canonicalOrganizationId(organizationId);
+  if (!canonicalId) throw new NotFoundException();
   let membership;
   try {
     membership = await db.user.findUnique({
@@ -94,7 +95,9 @@ async function authorizeMember(
   if (!membership) throw new NotFoundException();
   if (!Object.hasOwn(ROLE_PERMISSIONS, membership.role)) return false;
   const granted: readonly string[] = ROLE_PERMISSIONS[membership.role];
-  return granted.includes(permission);
+  if (!granted.includes(permission)) return false;
+  request[REQUEST_ORGANIZATION] = canonicalId;
+  return true;
 }
 
 @Injectable()
@@ -118,6 +121,7 @@ export class AccessGuard implements CanActivate {
     if (!db) return false;
     const request = context.switchToHttp().getRequest<SessionRequest>();
     delete request[SESSION_ACCOUNT];
+    delete request[REQUEST_ORGANIZATION];
     if (typeof request.headers.cookie !== "string") return false;
     const cookies = request.headers.cookie
       .split(";")

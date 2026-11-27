@@ -1,0 +1,269 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+const OPERATIONS = [
+  "aggregate",
+  "count",
+  "create",
+  "createMany",
+  "createManyAndReturn",
+  "delete",
+  "deleteMany",
+  "findFirst",
+  "findFirstOrThrow",
+  "findMany",
+  "findUnique",
+  "findUniqueOrThrow",
+  "groupBy",
+  "update",
+  "updateMany",
+  "updateManyAndReturn",
+  "upsert",
+];
+const OWN = "6f1c2c1e-3f0a-4c55-9a3e-0c9a4a1d2b7e";
+const OTHER = "0b8d3a52-7c41-4e0f-9a57-2f6d1c9e4b13";
+
+test("an organization scope limits every query and rejects the rest", async (t) => {
+  const root = path.resolve(__dirname, "..");
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-scope-"));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const compile = spawnSync(
+    process.execPath,
+    [
+      require.resolve("typescript/bin/tsc"),
+      "-p",
+      path.join(root, "apps/api/tsconfig.json"),
+      "--outDir",
+      scratch,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.ifError(compile.error);
+  assert.equal(compile.status, 0, compile.stdout + compile.stderr);
+  fs.symlinkSync(
+    path.join(root, "apps/api/node_modules"),
+    path.join(scratch, "node_modules"),
+    "dir",
+  );
+  const { forOrganization } = require(
+    path.join(scratch, "organization-scope.js"),
+  );
+
+  // Stands in for Prisma: runs the query extension and records what it sends.
+  const sent = [];
+  let hook;
+  const delegate = (model, operations = OPERATIONS) => ({
+    $parent: {},
+    fields: {},
+    ...Object.fromEntries(
+      operations.map((operation) => [
+        operation,
+        async (args = {}) =>
+          hook({
+            model,
+            operation,
+            args,
+            query: async (scoped) => {
+              sent.push(scoped);
+              return scoped;
+            },
+          }),
+      ]),
+    ),
+  });
+  const db = {
+    $extends(extension) {
+      hook = extension.query.$allModels.$allOperations;
+      return {
+        $queryRaw: () => {},
+        account: delegate("Account"),
+        asset: delegate("Asset"),
+        invitation: delegate("Invitation"),
+        user: delegate("User"),
+      };
+    },
+  };
+
+  for (const invalid of [
+    undefined,
+    null,
+    "",
+    "abc",
+    `${OWN}0`,
+    [OWN],
+    { not: OTHER },
+  ]) {
+    assert.throws(() => forOrganization(db, invalid), /organization/);
+  }
+  const scope = forOrganization(db, OWN.toUpperCase());
+  assert.deepEqual(Object.keys(scope).sort(), ["asset", "invitation", "user"]);
+  for (const model of Object.values(scope)) {
+    assert.deepEqual(Object.keys(model).sort(), OPERATIONS);
+  }
+  const { asset, invitation, user } = scope;
+  const mine = { organizationId: OWN };
+
+  // Filtering operations keep the caller's filter and add the organization.
+  for (const operation of [
+    "findMany",
+    "findFirst",
+    "findFirstOrThrow",
+    "count",
+    "aggregate",
+    "groupBy",
+    "deleteMany",
+    "updateMany",
+    "updateManyAndReturn",
+  ]) {
+    assert.deepEqual((await asset[operation]()).where, mine, operation);
+    const filter = { OR: [{ organizationId: OTHER }, { code: "X" }] };
+    assert.deepEqual(
+      (await asset[operation]({ where: filter })).where,
+      { AND: [filter, mine] },
+      operation,
+    );
+  }
+  // Unique operations keep the unique key where Prisma needs it.
+  for (const operation of [
+    "findUnique",
+    "findUniqueOrThrow",
+    "delete",
+    "update",
+  ]) {
+    assert.deepEqual(
+      (await asset[operation]({ where: { id: "a" } })).where,
+      { id: "a", AND: [mine] },
+      operation,
+    );
+  }
+  const compound = {
+    organizationId_code: { organizationId: OTHER, code: "X" },
+  };
+  assert.deepEqual(
+    (
+      await asset.findUnique({
+        where: { ...compound, AND: { name: "n" } },
+      })
+    ).where,
+    { ...compound, AND: [{ name: "n" }, mine] },
+  );
+  assert.deepEqual(
+    (await user.findUnique({ where: { organizationId_accountId: {} } })).where,
+    { organizationId_accountId: {}, AND: [mine] },
+  );
+
+  // Creations belong to the organization.
+  assert.deepEqual((await asset.create({ data: { code: "X" } })).data, {
+    code: "X",
+    ...mine,
+  });
+  for (const operation of ["createMany", "createManyAndReturn"]) {
+    assert.deepEqual(
+      (await asset[operation]({ data: [{ code: "X" }, { ...mine }] })).data,
+      [{ code: "X", ...mine }, mine],
+    );
+    assert.deepEqual((await asset[operation]({ data: { code: "X" } })).data, {
+      code: "X",
+      ...mine,
+    });
+  }
+  const upserted = await asset.upsert({
+    where: { id: "a" },
+    create: { code: "X" },
+    update: { name: "n" },
+  });
+  assert.deepEqual(upserted.where, { id: "a", AND: [mine] });
+  assert.deepEqual(upserted.create, { code: "X", ...mine });
+  assert.deepEqual(upserted.update, { name: "n" });
+
+  // Prisma resolves a cursor apart from the filter, so it is limited too.
+  for (const operation of ["findMany", "findFirst", "count", "aggregate"]) {
+    assert.deepEqual(
+      (await asset[operation]({ cursor: { id: "a", organizationId: OTHER } }))
+        .cursor,
+      { id: "a", ...mine },
+      operation,
+    );
+    assert.equal("cursor" in (await asset[operation]()), false, operation);
+  }
+
+  // Allowed shapes pass through.
+  await asset.findMany({
+    select: { id: true, code: true },
+    omit: { name: false },
+    orderBy: [{ code: "asc" }],
+    cursor: { id: "a" },
+    distinct: ["code"],
+    take: 1,
+    skip: 1,
+  });
+  await asset.count({ select: { _all: true, code: true } });
+  await asset.aggregate({ _count: true, _min: { code: true } });
+  await user.groupBy({
+    by: ["role"],
+    having: { role: { in: ["Consulta"] } },
+    orderBy: { _count: { role: "asc" } },
+    _count: { _all: true },
+  });
+  await invitation.update({
+    where: { id: "a" },
+    data: { ...mine, role: "Consulta" },
+  });
+
+  sent.length = 0;
+  const rejected = [
+    [asset.create, { data: { code: "X", organizationId: OTHER } }],
+    [asset.createMany, { data: [{ code: "X" }, { organizationId: OTHER }] }],
+    [asset.create, { data: { code: "X", organization: { connect: {} } } }],
+    [asset.update, { where: { id: "a" }, data: { organizationId: OTHER } }],
+    [asset.updateMany, { data: { organizationId: { set: OTHER } } }],
+    [
+      asset.upsert,
+      { where: { id: "a" }, create: {}, update: { organizationId: OTHER } },
+    ],
+    [
+      asset.upsert,
+      { where: { id: "a" }, create: { organizationId: OTHER }, update: {} },
+    ],
+    [user.findMany, { include: { account: true } }],
+    [user.findMany, { select: { account: true } }],
+    [user.findUnique, { where: { id: "a" }, select: { account: {} } }],
+    [user.findMany, { select: { _count: true } }],
+    [user.findMany, { omit: { account: true } }],
+    [user.findMany, { where: { account: { is: {} } } }],
+    [user.findMany, { where: { AND: [{ organization: {} }] } }],
+    [user.findMany, { where: { OR: [{ NOT: { account: {} } }] } }],
+    [user.findMany, { orderBy: { account: { emailCanonical: "asc" } } }],
+    [user.findMany, { cursor: { account: {} } }],
+    [user.groupBy, { by: ["account"] }],
+    [user.groupBy, { by: ["role"], having: { account: {} } }],
+    [invitation.update, { where: { id: "a" }, data: { outbox: {} } }],
+    [user.findMany, { relationLoadStrategy: "join" }],
+    [user.findMany, { where: "id" }],
+    [user.findMany, { distinct: ["account"] }],
+    [user.findMany, { distinct: [1] }],
+    [user.aggregate, { _min: { account: true } }],
+    [user.count, { select: { _all: {} } }],
+    [user.findUnique, { where: { organizationId_accountId: { account: 1 } } }],
+  ];
+  for (const [operation, args] of rejected) {
+    await assert.rejects(
+      operation(args),
+      /organization scope/,
+      JSON.stringify(args),
+    );
+  }
+  await assert.rejects(
+    hook({ model: "Account", operation: "findMany", args: {}, query() {} }),
+    /organization scope/,
+  );
+  await assert.rejects(
+    hook({ model: "Asset", operation: "findRaw", args: {}, query() {} }),
+    /organization scope/,
+  );
+  assert.deepEqual(sent, [], "a rejected query never reaches the database");
+});
