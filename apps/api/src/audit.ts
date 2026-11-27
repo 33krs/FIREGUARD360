@@ -1,0 +1,41 @@
+import type { Prisma, UserRole } from "./generated/prisma/client";
+
+/**
+ * What each event keeps. Records cannot be changed or removed, so they hold
+ * identifiers, roles and times only: never emails, passwords or tokens.
+ */
+export type AuditEntry = { organizationId: string; entityId: string } & (
+  | {
+      action: "administrator.bootstrapped";
+      /** A server operator, who has no account. */
+      actorAccountId: null;
+      after: { accountId: string; role: UserRole };
+    }
+  | {
+      action: "invitation.issued";
+      actorAccountId: string;
+      after: { role: UserRole; expiresAt: string };
+    }
+  | {
+      action: "invitation.accepted";
+      actorAccountId: string;
+      before: { consumedAt: null };
+      after: { consumedAt: string; accountId: string; role: UserRole };
+    }
+);
+
+const ENTITY_TYPES = {
+  "administrator.bootstrapped": "User",
+  "invitation.issued": "Invitation",
+  "invitation.accepted": "Invitation",
+} satisfies Record<AuditEntry["action"], Prisma.ModelName>;
+
+/** Call inside the transaction that makes the change, so both happen or neither. */
+export async function recordAudit(
+  tx: Prisma.TransactionClient,
+  entry: AuditEntry,
+): Promise<void> {
+  await tx.auditEvent.create({
+    data: { ...entry, entityType: ENTITY_TYPES[entry.action] },
+  });
+}

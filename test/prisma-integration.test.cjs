@@ -290,6 +290,21 @@ test(
       0,
       `Organization scope probe failed: ${scopeProbe.stderr}`,
     );
+    const auditProbe = spawnSync(
+      process.execPath,
+      [path.join(__dirname, "../scripts/fixtures/audit-probe.cjs")],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(auditProbe.error);
+    assert.equal(
+      auditProbe.status,
+      0,
+      `Audit probe failed: ${auditProbe.stderr}`,
+    );
     const outboxProbe = spawnSync(
       process.execPath,
       [path.join(__dirname, "../scripts/fixtures/invitation-outbox-probe.cjs")],
