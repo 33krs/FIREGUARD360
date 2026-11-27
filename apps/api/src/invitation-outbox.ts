@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient, UserRole } from "./generated/prisma/client";
+import { recordAudit } from "./audit";
 import { normalizeEmail } from "./email";
 import { issueInvitationToken } from "./invitation-token";
 
@@ -7,6 +8,8 @@ interface InvitationInput {
   organizationId: string;
   email: string;
   role: UserRole;
+  /** The inviting administrator, taken from their authenticated session. */
+  invitedByAccountId: string;
 }
 
 /** Queue an invitation; the caller must authorize the administrator and validate the recipient. */
@@ -16,7 +19,7 @@ export async function queueInvitation(
   input: InvitationInput,
 ): Promise<void> {
   const email = normalizeEmail(input.email);
-  if (!email) throw new Error("Invitation failed");
+  if (!email || !input.invitedByAccountId) throw new Error("Invitation failed");
   await db.$transaction(async (tx) => {
     const organizations = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "Organization" WHERE id = ${input.organizationId}::uuid FOR UPDATE
@@ -44,6 +47,13 @@ export async function queueInvitation(
         expiresAt: token.expiresAt,
         outbox: { create: { encryptedToken } },
       },
+    });
+    await recordAudit(tx, {
+      organizationId: input.organizationId,
+      actorAccountId: input.invitedByAccountId,
+      action: "invitation.issued",
+      entityId: id,
+      after: { role: input.role, expiresAt: token.expiresAt.toISOString() },
     });
   });
 }
