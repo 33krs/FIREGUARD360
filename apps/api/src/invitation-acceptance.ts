@@ -1,9 +1,21 @@
-import type { PrismaClient, UserRole } from "./generated/prisma/client";
+import type { Prisma, PrismaClient, UserRole } from "./generated/prisma/client";
 import { digestInvitationToken } from "./invitation-token";
+import { hashPassword } from "./password";
+
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
 
 export class InvitationRejected extends Error {
   constructor() {
     super("Invitation failed");
+  }
+}
+
+export class PasswordRejected extends Error {
+  constructor() {
+    super(
+      `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`,
+    );
   }
 }
 
@@ -16,29 +28,96 @@ interface LockedInvitation {
   consumedAt: Date | null;
 }
 
+function digestOrReject(token: string): string {
+  try {
+    return digestInvitationToken(token);
+  } catch {
+    throw new InvitationRejected();
+  }
+}
+
+/** Lock a pending invitation and check expiry against the database clock. */
+async function lockPendingInvitation(
+  tx: Prisma.TransactionClient,
+  tokenHash: string,
+) {
+  const rows = await tx.$queryRaw<LockedInvitation[]>`
+    SELECT id, "organizationId", "emailCanonical", role, "expiresAt", "consumedAt"
+    FROM "Invitation" WHERE "tokenHash" = ${tokenHash} FOR UPDATE
+  `;
+  const invitation = rows[0];
+  if (!invitation || invitation.consumedAt) throw new InvitationRejected();
+  const [{ now }] = await tx.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (invitation.expiresAt <= now) throw new InvitationRejected();
+  return { invitation, now };
+}
+
+async function grantMembership(
+  tx: Prisma.TransactionClient,
+  invitation: LockedInvitation,
+  accountId: string,
+  now: Date,
+): Promise<void> {
+  await tx.user.create({
+    data: {
+      organizationId: invitation.organizationId,
+      accountId,
+      role: invitation.role,
+    },
+  });
+  await tx.invitation.update({
+    where: { id: invitation.id },
+    data: { consumedAt: now },
+  });
+}
+
+/**
+ * Create an account for the invited email. Possession of the token is the proof
+ * of email control, so existing accounts are never touched.
+ */
+export async function acceptInvitationAsNewAccount(
+  db: PrismaClient,
+  token: string,
+  password: string,
+): Promise<void> {
+  const length = Array.from(password).length;
+  if (length < MIN_PASSWORD_LENGTH || length > MAX_PASSWORD_LENGTH)
+    throw new PasswordRejected();
+  const tokenHash = digestOrReject(token);
+  // Reject unusable invitations before paying for the password hash.
+  await db.$transaction(async (tx) => {
+    const { invitation } = await lockPendingInvitation(tx, tokenHash);
+    const existing = await tx.account.findUnique({
+      where: { emailCanonical: invitation.emailCanonical },
+      select: { id: true },
+    });
+    if (existing) throw new InvitationRejected();
+  });
+  const passwordHash = await hashPassword(password, MIN_PASSWORD_LENGTH);
+  await db.$transaction(async (tx) => {
+    const { invitation, now } = await lockPendingInvitation(tx, tokenHash);
+    // A concurrent creation of the same email inserts nothing instead of failing.
+    const [account] = await tx.account.createManyAndReturn({
+      data: [{ emailCanonical: invitation.emailCanonical, passwordHash }],
+      skipDuplicates: true,
+      select: { id: true },
+    });
+    if (!account) throw new InvitationRejected();
+    await grantMembership(tx, invitation, account.id, now);
+  });
+}
+
 /** The caller must supply an account ID obtained from an authenticated session. */
 export async function acceptInvitation(
   db: PrismaClient,
   token: string,
   authenticatedAccountId: string,
 ): Promise<void> {
-  let tokenHash: string;
-  try {
-    tokenHash = digestInvitationToken(token);
-  } catch {
-    throw new InvitationRejected();
-  }
+  const tokenHash = digestOrReject(token);
   await db.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<LockedInvitation[]>`
-      SELECT id, "organizationId", "emailCanonical", role, "expiresAt", "consumedAt"
-      FROM "Invitation" WHERE "tokenHash" = ${tokenHash} FOR UPDATE
-    `;
-    const invitation = rows[0];
-    if (!invitation || invitation.consumedAt) throw new InvitationRejected();
-    const [{ now }] = await tx.$queryRaw<
-      { now: Date }[]
-    >`SELECT clock_timestamp() AS now`;
-    if (invitation.expiresAt <= now) throw new InvitationRejected();
+    const { invitation, now } = await lockPendingInvitation(tx, tokenHash);
     const account = await tx.account.findUnique({
       where: { id: authenticatedAccountId },
       select: { emailCanonical: true },
@@ -54,16 +133,6 @@ export async function acceptInvitation(
       },
     });
     if (existing) throw new InvitationRejected();
-    await tx.user.create({
-      data: {
-        organizationId: invitation.organizationId,
-        accountId: authenticatedAccountId,
-        role: invitation.role,
-      },
-    });
-    await tx.invitation.update({
-      where: { id: invitation.id },
-      data: { consumedAt: now },
-    });
+    await grantMembership(tx, invitation, authenticatedAccountId, now);
   });
 }
