@@ -14,8 +14,10 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
   const exports = {};
+  const events = [];
   const fakeRequire = (name) =>
     ({
+      "./audit": { recordAudit: async (_tx, entry) => events.push(entry) },
       "node:crypto": { randomUUID: () => "invite-id" },
       "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
       "./invitation-token": {
@@ -44,7 +46,17 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
     organizationId: "org",
     email: " A@EXAMPLE.TEST ",
     role: "Consulta",
+    invitedByAccountId: "inviter",
   });
+  assert.deepEqual(JSON.parse(JSON.stringify(events)), [
+    {
+      organizationId: "org",
+      actorAccountId: "inviter",
+      action: "invitation.issued",
+      entityId: "invite-id",
+      after: { role: "Consulta", expiresAt: "2030-01-02T00:00:00.000Z" },
+    },
+  ]);
   assert.equal(records.length, 1);
   assert.equal(records[0].emailCanonical, "a@example.test");
   assert.equal(records[0].tokenHash, "digest");
@@ -59,7 +71,17 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
       organizationId: "org",
       email: "a@example.test",
       role: "Consulta",
+      invitedByAccountId: "inviter",
+    }),
+  );
+  active = false;
+  await assert.rejects(
+    exports.queueInvitation(db, cipher, {
+      organizationId: "org",
+      email: "a@example.test",
+      role: "Consulta",
     }),
   );
   assert.equal(records.length, 1);
+  assert.equal(events.length, 1);
 });

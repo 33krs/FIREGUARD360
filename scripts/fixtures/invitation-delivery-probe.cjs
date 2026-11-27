@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const path = process.env.RUNTIME_DIR + "/";
 const { createDatabaseClient } = require(path + "database.js");
 const { queueInvitation } = require(path + "invitation-outbox.js");
+const INVITER = "11111111-1111-4111-8111-111111111111";
 const { deliverInvitation } = require(path + "invitation-delivery.js");
 const db = createDatabaseClient(process.env.DATABASE_URL);
 (async () => {
@@ -12,6 +13,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     organizationId: org.id,
     email: "a@example.test",
     role: "Consulta",
+    invitedByAccountId: INVITER,
   });
   let started;
   const startedPromise = new Promise((r) => (started = r));
@@ -53,6 +55,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     organizationId: org.id,
     email: "b@example.test",
     role: "Consulta",
+    invitedByAccountId: INVITER,
   });
   const before = new Date();
   assert.equal(
@@ -82,6 +85,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     organizationId: org.id,
     email: "c@example.test",
     role: "Consulta",
+    invitedByAccountId: INVITER,
   });
   const pending = await db.invitationOutbox.findFirstOrThrow({
     where: {
@@ -107,6 +111,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
       organizationId: org.id,
       email,
       role: "Consulta",
+      invitedByAccountId: INVITER,
     });
     const invitation = await db.invitation.findFirstOrThrow({
       where: { organizationId: org.id, emailCanonical: email },

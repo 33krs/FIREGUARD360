@@ -93,3 +93,18 @@ model LoginAttempt {
   failures     Int       @default(0)
   blockedUntil DateTime?
 }
+
+/// Append-only: the database rejects changes and removals. No relations, on purpose.
+model AuditEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  actorAccountId String?  @db.Uuid
+  action         String
+  entityType     String
+  entityId       String   @db.Uuid
+  before         Json?
+  after          Json?
+  createdAt      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+}
