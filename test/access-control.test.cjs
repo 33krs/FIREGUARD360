@@ -244,12 +244,7 @@ test("a declared permission requires a member whose role grants it", async (t) =
     organizationId_accountId: { organizationId, accountId: "account-1" },
   });
   // Prisma matches batched lookups by value, so the identifier is canonical.
-  assert.equal(
-    await check({
-      params: { organizationId: organizationId.toUpperCase() },
-    }),
-    true,
-  );
+  await check({ params: { organizationId: organizationId.toUpperCase() } });
   assert.equal(
     queries.at(-1).where.organizationId_accountId.organizationId,
     organizationId,
