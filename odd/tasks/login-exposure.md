@@ -28,3 +28,5 @@ T-S3/S4 gap found when reviewing `odd/tasks/phase-1-identity.md`.
 - T1 native review (`bd06375`): `granted`; risk and reliability approved with no blocking findings, acknowledged. Left for later: R3-001, the probe helper leaves `APP_PUBLIC_URL` set and skips cleanup if startup throws; R3-002, its rejection message does not identify the case.
 - T2 native review (`e1a511f`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged. R1-001 and R1-002 are in the list above. Left for later: R4-001, nothing warns at startup when no proxy is listed behind one; R3-001, the parser test reads its source relative to the working directory; R3-002, the maximum prefixes `/32` and `/128` are untested.
 - Not published. Next step: the user decides about publishing; the commits together exceed the 400-line budget, and each is under it.
+- L2: User: "si" (publish as a tracker plus two chained pull requests).
+- Delivery: feature-branch-chain from `feat/login-exposure-tracker`. Slice 1 `feat/login-exposure-logout`: `bd06375` (296 changed lines). Slice 2 `feat/login-exposure`: `e1a511f`, `3607a0b` and this record.
