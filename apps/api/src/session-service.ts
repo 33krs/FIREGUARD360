@@ -44,3 +44,13 @@ export async function authenticateSession(
     return session.accountId;
   });
 }
+
+/** End the session of this token. The token must have the canonical form. */
+export async function revokeSession(
+  db: Pick<PrismaClient, "session">,
+  token: string,
+): Promise<void> {
+  await db.session.deleteMany({
+    where: { tokenHash: digestSessionToken(token) },
+  });
+}

@@ -23,6 +23,7 @@ test("login database lifecycle disconnects the injected client", async () => {
     require: (name) => {
       if (name === "@nestjs/common") return nest;
       if (name === "./login-controller") return { LoginController: class {} };
+      if (name === "./logout-controller") return { LogoutController: class {} };
       if (name === "./database") return { createDatabaseClient: () => ({}) };
       if (name === "./public-url")
         return { readPublicUrl: () => "https://example.test/" };
