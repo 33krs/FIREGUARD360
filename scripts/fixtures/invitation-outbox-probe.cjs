@@ -28,6 +28,7 @@ const state = async () =>
     organizationId: org.id,
     email: " Concurrent+Alias@EXAMPLE.TEST ",
     role: "Consulta",
+    invitedByAccountId: randomUUID(),
   };
   const attempts = await Promise.allSettled(
     Array.from({ length: 12 }, (_, i) =>
@@ -102,6 +103,13 @@ const state = async () =>
     3,
   );
   before = await state();
+  await assert.rejects(
+    queueInvitation(db, cipher, {
+      ...input,
+      email: "nobody-invites@example.test",
+      invitedByAccountId: undefined,
+    }),
+  );
   await assert.rejects(
     queueInvitation(db, cipher, { ...input, organizationId: randomUUID() }),
   );

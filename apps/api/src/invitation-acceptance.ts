@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient, UserRole } from "./generated/prisma/client";
+import { recordAudit } from "./audit";
 import { digestInvitationToken } from "./invitation-token";
 import { hashPassword } from "./password";
 
@@ -70,6 +71,14 @@ async function grantMembership(
   await tx.invitation.update({
     where: { id: invitation.id },
     data: { consumedAt: now },
+  });
+  await recordAudit(tx, {
+    organizationId: invitation.organizationId,
+    actorAccountId: accountId,
+    action: "invitation.accepted",
+    entityId: invitation.id,
+    before: { consumedAt: null },
+    after: { consumedAt: now.toISOString(), accountId, role: invitation.role },
   });
 }
 

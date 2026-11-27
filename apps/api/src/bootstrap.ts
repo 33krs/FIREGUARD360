@@ -1,4 +1,5 @@
 import { PrismaClient } from "./generated/prisma/client";
+import { recordAudit } from "./audit";
 import { normalizeEmail } from "./email";
 import { hashPassword, verifyPassword } from "./password";
 
@@ -53,12 +54,19 @@ export async function bootstrapAdministrator(
       });
       accountId = account.id;
     }
-    await tx.user.create({
+    const membership = await tx.user.create({
       data: {
         organizationId: input.organizationId,
         accountId,
         role: "Administrador",
       },
+    });
+    await recordAudit(tx, {
+      organizationId: input.organizationId,
+      actorAccountId: null,
+      action: "administrator.bootstrapped",
+      entityId: membership.id,
+      after: { accountId, role: membership.role },
     });
   });
 }
