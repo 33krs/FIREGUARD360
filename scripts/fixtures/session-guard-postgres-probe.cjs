@@ -96,6 +96,7 @@ Req()(ProtectedController.prototype, "get", 0);
     assert.ok(
       (await db.session.findUniqueOrThrow({ where })).lastActiveAt > before,
     );
+    const previousPublicUrl = process.env.APP_PUBLIC_URL;
     process.env.APP_PUBLIC_URL = "https://app.example.test/";
     const org = await db.organization.create({
       data: { name: "acceptance http probe" },
@@ -134,16 +135,26 @@ Req()(ProtectedController.prototype, "get", 0);
       null,
     );
     assert.equal((await accept(`session=${token}`)).status, 200);
-    assert.equal((await accept(`session=${token}`)).status, 400);
-    const membership = await db.user.findUniqueOrThrow({
-      where: {
-        organizationId_accountId: {
-          organizationId: org.id,
-          accountId: account.id,
-        },
-      },
+    const readAcceptance = async () => ({
+      consumedAt: (
+        await db.invitation.findUniqueOrThrow({ where: { id: invitation.id } })
+      ).consumedAt,
+      memberships: await db.user.findMany({
+        where: { organizationId: org.id },
+        select: { accountId: true, role: true },
+      }),
     });
-    assert.equal(membership.role, "Consulta");
+    const accepted = await readAcceptance();
+    assert.ok(accepted.consumedAt);
+    assert.deepEqual(accepted.memberships, [
+      { accountId: account.id, role: "Consulta" },
+    ]);
+    const replay = await accept(`session=${token}`);
+    assert.equal(replay.status, 400);
+    assert.equal((await replay.json()).message, "Invitation failed");
+    assert.deepEqual(await readAcceptance(), accepted);
+    if (previousPublicUrl === undefined) delete process.env.APP_PUBLIC_URL;
+    else process.env.APP_PUBLIC_URL = previousPublicUrl;
     const login = await globalThis.fetch(`${base}/api/v1/login`, {
       method: "POST",
       headers: { cookie: `session=${token}` },

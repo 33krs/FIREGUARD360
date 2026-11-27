@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const ts = require("typescript");
 const nest = require("../apps/api/node_modules/@nestjs/common");
 
-test("acceptance uses guard identity and rejects untrusted origin", async () => {
+function loadController() {
   const source = fs.readFileSync(
     "apps/api/src/invitation-acceptance-controller.ts",
     "utf8",
@@ -42,7 +42,19 @@ test("acceptance uses guard identity and rejects untrusted origin", async () => 
                 },
               },
   });
-  const controller = new exports.InvitationAcceptanceController({});
+  return {
+    controller: new exports.InvitationAcceptanceController({}),
+    session,
+    calls,
+    Rejected,
+    failWith: (error) => {
+      failure = error;
+    },
+  };
+}
+
+test("acceptance uses guard identity and rejects untrusted origin", async () => {
+  const { controller, session, calls, Rejected, failWith } = loadController();
   await controller.accept(
     { token: "secret", accountId: "attacker" },
     { [session]: "real-account" },
@@ -68,7 +80,7 @@ test("acceptance uses guard identity and rejects untrusted origin", async () => 
     ),
     (e) => e.getStatus() === 403,
   );
-  failure = new Rejected();
+  failWith(new Rejected());
   await assert.rejects(
     controller.accept(
       { token: "bad" },
@@ -78,7 +90,8 @@ test("acceptance uses guard identity and rejects untrusted origin", async () => 
     ),
     (e) => e.getStatus() === 400,
   );
-  failure = new Error("database unavailable");
+  const unexpected = new Error("database unavailable");
+  failWith(unexpected);
   await assert.rejects(
     controller.accept(
       { token: "secret" },
@@ -86,7 +99,40 @@ test("acceptance uses guard identity and rejects untrusted origin", async () => 
       "application/json",
       "https://app.example.test",
     ),
-    (e) => e === failure,
+    (e) => e === unexpected,
   );
   assert.equal(calls.length, 1);
+});
+
+test("acceptance requires a JSON content type", async () => {
+  const { controller, session, calls } = loadController();
+  const accept = (contentType) =>
+    controller.accept(
+      { token: "secret" },
+      { [session]: "real-account" },
+      contentType,
+      "https://app.example.test",
+    );
+  for (const contentType of ["text/plain", undefined]) {
+    await assert.rejects(accept(contentType), (e) => e.getStatus() === 415);
+  }
+  assert.equal(calls.length, 0);
+  await accept("application/json; charset=utf-8");
+  assert.deepEqual(calls, [["secret", "real-account"]]);
+});
+
+test("acceptance rejects a body without a string token", async () => {
+  const { controller, session, calls } = loadController();
+  for (const body of [null, "secret", {}, { token: 123 }]) {
+    await assert.rejects(
+      controller.accept(
+        body,
+        { [session]: "real-account" },
+        "application/json",
+        "https://app.example.test",
+      ),
+      (e) => e.getStatus() === 400,
+    );
+  }
+  assert.equal(calls.length, 0);
 });
