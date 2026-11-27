@@ -45,6 +45,14 @@ conexión tendría su propio cupo. En IPv6 el cupo es por prefijo /64. La
 aplicación sirve HTTP y la cookie de sesión exige HTTPS, así que el proxy también
 debe terminar TLS.
 
+`POST /api/v1/organizations/:organizationId/invitations` encola una invitación
+con `email` y `role`. Requiere una sesión con el rol `Administrador` en esa
+organización, JSON y el origen de `APP_PUBLIC_URL`. Responde 202 sin devolver el
+token, 400 si el correo o el rol no son válidos y 409 si ya hay una invitación
+vigente o la persona ya es miembro. Todavía no se envía ningún correo. La ruta
+solo existe con el login habilitado y `INVITATION_OUTBOX_ENCRYPTION_KEY`
+configurada con 32 bytes en base64 (por ejemplo, `openssl rand -base64 32`).
+
 `POST /api/v1/logout` termina la sesión de la solicitud y borra su cookie.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
 de la cuenta continúan.

@@ -397,6 +397,26 @@ test(
       0,
       `Login exposure probe failed: ${exposureProbe.stderr}`,
     );
+    const issuanceProbe = spawnSync(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          "../scripts/fixtures/invitation-issuance-probe.cjs",
+        ),
+      ],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(issuanceProbe.error);
+    assert.equal(
+      issuanceProbe.status,
+      0,
+      `Invitation issuance probe failed: ${issuanceProbe.stderr}`,
+    );
     const diff = prisma([
       "migrate",
       "diff",

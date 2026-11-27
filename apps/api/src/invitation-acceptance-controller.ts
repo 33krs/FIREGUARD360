@@ -8,7 +8,6 @@ import {
   Inject,
   Post,
   Req,
-  UnsupportedMediaTypeException,
   UseGuards,
 } from "@nestjs/common";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
@@ -20,26 +19,10 @@ import {
   InvitationRejected,
   PasswordRejected,
 } from "./invitation-acceptance";
-import { isTrustedLoginOrigin } from "./login-origin";
+import { assertTrustedOrigin, readJsonObject } from "./json-request";
 
 interface AuthenticatedRequest {
   [SESSION_ACCOUNT]?: string;
-}
-
-function assertTrustedOrigin(origin: string | undefined): void {
-  if (!isTrustedLoginOrigin(origin, process.env))
-    throw new ForbiddenException();
-}
-
-function readJsonObject(
-  contentType: string | undefined,
-  body: unknown,
-): Record<string, unknown> {
-  if (contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/json")
-    throw new UnsupportedMediaTypeException();
-  if (!body || typeof body !== "object")
-    throw new BadRequestException("Invalid request");
-  return body as Record<string, unknown>;
 }
 
 /** Not registered in the application until the invitation flow is ready. */

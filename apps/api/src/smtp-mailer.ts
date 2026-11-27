@@ -1,4 +1,5 @@
 import * as nodemailer from "nodemailer";
+import { isMailbox } from "./email";
 
 export interface MailMessage {
   to: string;
@@ -44,12 +45,8 @@ export function createSmtpMailer(config: SmtpConfig): MailSender {
   return {
     async send(message: MailMessage): Promise<void> {
       try {
-        // Accept one bare ASCII mailbox; never let SMTP parse a recipient list.
-        if (
-          !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+$/.test(message.to)
-        ) {
-          throw new Error("Invalid recipient");
-        }
+        // Never let SMTP parse a recipient list.
+        if (!isMailbox(message.to)) throw new Error("Invalid recipient");
         const result = await transport.sendMail({
           from: config.from,
           to: message.to,
