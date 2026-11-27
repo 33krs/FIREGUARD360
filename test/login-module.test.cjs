@@ -22,8 +22,6 @@ test("login database lifecycle disconnects the injected client", async () => {
     exports,
     require: (name) => {
       if (name === "@nestjs/common") return nest;
-      if (name === "@nestjs/throttler")
-        return { ThrottlerModule: { forRoot: () => ({}) } };
       if (name === "./login-controller") return { LoginController: class {} };
       if (name === "./logout-controller") return { LogoutController: class {} };
       if (name === "./database") return { createDatabaseClient: () => ({}) };

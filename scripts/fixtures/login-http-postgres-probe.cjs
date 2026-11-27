@@ -10,9 +10,6 @@ const { randomUUID, createHash } = require("node:crypto");
 const path = require("node:path");
 const { Module } = require("../../apps/api/node_modules/@nestjs/common");
 const { NestFactory } = require("../../apps/api/node_modules/@nestjs/core");
-const {
-  ThrottlerModule,
-} = require("../../apps/api/node_modules/@nestjs/throttler");
 const root = process.env.RUNTIME_DIR;
 const { LoginController } = require(path.join(root, "login-controller.js"));
 const { hashPassword } = require(path.join(root, "password.js"));
@@ -31,7 +28,6 @@ const identityHash = createHash("sha256").update(email).digest("hex");
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   class TestModule {}
   Module({
-    imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }])],
     controllers: [LoginController],
     providers: [{ provide: "LOGIN_DATABASE", useValue: db }],
   })(TestModule);

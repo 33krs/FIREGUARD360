@@ -26,24 +26,9 @@ Para generar el cliente local, ejecute
 generados no se incluyen en Git.
 
 El módulo de login se carga cuando están configuradas `DATABASE_URL` y una
-`APP_PUBLIC_URL` HTTPS válida. Si falta alguna, o si `APP_PUBLIC_URL` o
-`TRUSTED_PROXIES` no son válidas, salud sigue disponible y el login permanece
-deshabilitado. Salud no comprueba la conexión a PostgreSQL.
-
-`POST /api/v1/login` es público. Requiere JSON y el origen de `APP_PUBLIC_URL`,
-admite 10 solicitudes por minuto por dirección de cliente y bloquea durante 15
-minutos un correo tras 5 fallos consecutivos; en ambos casos responde 429. El
-contador por dirección se guarda en memoria, en cada instancia.
-
-De forma predeterminada no se confía en ningún proxy: la dirección del cliente
-es la de la conexión. Detrás de un proxy inverso, `TRUSTED_PROXIES` debe listar
-sus direcciones o subredes separadas por comas (por ejemplo, `127.0.0.1` o
-`10.0.0.0/8`); si no, todos los usuarios comparten el mismo cupo. No se aceptan
-direcciones IPv6 con una parte IPv4 escrita con puntos. El proxy debe agregar a
-`X-Forwarded-For` la dirección del cliente sin puerto; con el puerto, cada
-conexión tendría su propio cupo. En IPv6 el cupo es por prefijo /64. La
-aplicación sirve HTTP y la cookie de sesión exige HTTPS, así que el proxy también
-debe terminar TLS.
+`APP_PUBLIC_URL` HTTPS válida. Si falta alguna o la URL no es válida, salud sigue
+disponible y el login permanece deshabilitado. La guardia global mantiene
+bloqueada la ruta de login; salud no comprueba la conexión a PostgreSQL.
 
 `POST /api/v1/logout` termina la sesión de la solicitud y borra su cookie.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
@@ -76,9 +61,9 @@ La restricción a loopback utiliza la configuración interna de la versión fija
 de Testcontainers y falla de forma segura si cambia su estructura; revise esta
 protección al actualizar esa dependencia.
 
-Hay autenticación por sesión y un filtro de organización en la aplicación, que
-todavía ninguna ruta usa; no hay RLS. No debe utilizarse como garantía de
-aislamiento multiinquilino en producción.
+El esquema inicial incluye la organización en usuarios y activos, pero todavía
+no implementa autenticación, aislamiento automático de consultas ni RLS. No
+debe utilizarse como garantía de aislamiento multiinquilino en producción.
 
 Para crear el primer administrador de una organización existente, un operador
 con acceso administrativo al servidor puede ejecutar `corepack pnpm --filter

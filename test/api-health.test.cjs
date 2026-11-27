@@ -54,26 +54,9 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   );
   assert.equal(disabled.status, 404);
   assert.equal(disabled.headers.get("set-cookie"), null);
-  for (const [setting, settings] of [
-    ["APP_PUBLIC_URL", { APP_PUBLIC_URL: "http://app.example.test/" }],
-    [
-      "APP_PUBLIC_URL",
-      { APP_PUBLIC_URL: "http://app.example.test/?secret=do-not-log" },
-    ],
-    [
-      "TRUSTED_PROXIES",
-      {
-        APP_PUBLIC_URL: "https://app.example.test/",
-        TRUSTED_PROXIES: "127.0.0.1,do-not-log",
-      },
-    ],
-    [
-      "TRUSTED_PROXIES",
-      {
-        APP_PUBLIC_URL: "https://app.example.test/",
-        TRUSTED_PROXIES: "::10.0.0.1",
-      },
-    ],
+  for (const invalidUrl of [
+    "http://app.example.test/",
+    "http://app.example.test/?secret=do-not-log",
   ]) {
     const invalid = spawnSync(
       process.execPath,
@@ -97,14 +80,14 @@ test("GET /api/v1/salud responds successfully", async (t) => {
         env: {
           ...process.env,
           DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
-          ...settings,
+          APP_PUBLIC_URL: invalidUrl,
         },
       },
     );
     assert.equal(invalid.status, 0, invalid.stdout + invalid.stderr);
     assert.match(
       invalid.stdout + invalid.stderr,
-      new RegExp(`Login disabled: invalid ${setting}`),
+      /Login disabled: invalid APP_PUBLIC_URL/,
     );
     assert.doesNotMatch(invalid.stdout + invalid.stderr, /do-not-log/);
   }
@@ -126,22 +109,16 @@ test("GET /api/v1/salud responds successfully", async (t) => {
     headers: { origin },
   });
   assert.equal(sameOrigin.status, 200);
-  const publicLogin = await globalThis.fetch(`${origin}/api/v1/login`, {
+  const dormantLogin = await globalThis.fetch(`${origin}/api/v1/login`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       origin: "https://app.example.test",
     },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ email: "test@example.test", password: "test" }),
   });
-  // Login is public: an incomplete body reaches the handler, without a database.
-  assert.equal(publicLogin.status, 400);
-  assert.equal(publicLogin.headers.get("set-cookie"), null);
-  const anonymousLogout = await globalThis.fetch(`${origin}/api/v1/logout`, {
-    method: "POST",
-    headers: { origin: "https://app.example.test" },
-  });
-  assert.equal(anonymousLogout.status, 403);
+  assert.equal(dormantLogin.status, 403);
+  assert.equal(dormantLogin.headers.get("set-cookie"), null);
   const crossOrigin = await globalThis.fetch(`${origin}/api/v1/login`, {
     method: "OPTIONS",
     headers: {
@@ -157,7 +134,7 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   );
 });
 
-test("login module needs a public URL and rejects a request without its origin", async (t) => {
+test("login module stays closed under the global access guard", async (t) => {
   const root = path.resolve(__dirname, "..");
   const scratch = fs.mkdtempSync(
     path.join(os.tmpdir(), "fireguard-login-module-"),
