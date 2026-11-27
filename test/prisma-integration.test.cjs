@@ -367,6 +367,21 @@ test(
     );
     assert.ifError(command.error);
     assert.equal(command.status, 0, "Administrator command integration failed");
+    const timezoneProbe = spawnSync(
+      process.execPath,
+      [path.join(__dirname, "../scripts/fixtures/database-timezone-probe.cjs")],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(timezoneProbe.error);
+    assert.equal(
+      timezoneProbe.status,
+      0,
+      `Database time zone probe failed: ${timezoneProbe.stderr}`,
+    );
     const diff = prisma([
       "migrate",
       "diff",

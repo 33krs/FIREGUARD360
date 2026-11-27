@@ -36,3 +36,4 @@ T4 of `odd/tasks/phase-1-identity.md`.
 - Not published. Next step: the user decides about publishing; together the commits exceed the 400-line budget, and each task is under it.
 - L2: User: "si" (publish as a tracker plus two chained pull requests).
 - Delivery: feature-branch-chain from `feat/audit-events-tracker`. Slice 1 `feat/audit-events-schema`: `9eda4f7` (206 changed lines). Slice 2 `feat/audit-events`: `3419095`, `9fced12` and this record.
+- Time zone follow-up, fixed on `fix/database-utc` (user: "si"): `createDatabaseClient` sets the session time zone to UTC. The probe first accepted an expired invitation with a UTC-12 database. Independent verification: one blocker, `PGOPTIONS` became ignored; fixed and rechecked. Limits: `options` in the database URL replace the setting; a connection pooler must accept startup options; rows written earlier by a non-UTC session stay shifted, and audit records cannot be corrected.
