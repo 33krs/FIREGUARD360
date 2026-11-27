@@ -1,0 +1,194 @@
+if (process.env.FIREGUARD_TEST_ISOLATED !== "1") {
+  throw new Error("An explicitly isolated test database is required");
+}
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const path = require("node:path");
+const root = process.env.RUNTIME_DIR;
+const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { forOrganization } = require(path.join(root, "organization-scope.js"));
+
+const OUTSIDE = /organization scope/;
+const MISSING = { code: "P2025" };
+
+(async () => {
+  const db = createDatabaseClient(process.env.DATABASE_URL);
+  try {
+    const account = await db.account.create({
+      data: { emailCanonical: `${randomUUID()}@example.test` },
+    });
+    async function seed(name, role) {
+      const { id } = await db.organization.create({ data: { name } });
+      // The same person belongs to both organizations.
+      await db.user.create({
+        data: { organizationId: id, accountId: account.id, role },
+      });
+      const asset = await db.asset.create({
+        data: { organizationId: id, code: `${name}-1`, name },
+      });
+      const invitation = await db.invitation.create({
+        data: {
+          organizationId: id,
+          emailCanonical: `${randomUUID()}@example.test`,
+          role: "Consulta",
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      return { id, asset, invitation };
+    }
+    const mine = await seed("Mine", "Operador");
+    const other = await seed("Other", "Administrador");
+    const snapshot = async () => {
+      const query = {
+        where: { organizationId: other.id },
+        orderBy: { id: "asc" },
+      };
+      return {
+        assets: await db.asset.findMany(query),
+        users: await db.user.findMany(query),
+        invitations: await db.invitation.findMany(query),
+      };
+    };
+    const before = await snapshot();
+    const scope = forOrganization(db, mine.id);
+    const { asset, invitation, user } = scope;
+    const foreign = { id: other.asset.id };
+
+    // Reads never leave the organization.
+    assert.deepEqual(
+      (await asset.findMany()).map((row) => row.code),
+      ["Mine-1"],
+    );
+    assert.equal(await asset.count(), 1);
+    assert.deepEqual(await asset.count({ select: { _all: true } }), {
+      _all: 1,
+    });
+    assert.equal(await asset.findUnique({ where: foreign }), null);
+    assert.equal(await asset.findFirst({ where: foreign }), null);
+    assert.equal(
+      await asset.findFirst({ where: { organizationId: other.id } }),
+      null,
+    );
+    assert.equal(
+      await asset.findUnique({
+        where: {
+          organizationId_code: { organizationId: other.id, code: "Other-1" },
+        },
+      }),
+      null,
+    );
+    await assert.rejects(asset.findUniqueOrThrow({ where: foreign }), MISSING);
+    await assert.rejects(asset.findFirstOrThrow({ where: foreign }), MISSING);
+    assert.deepEqual(
+      (
+        await asset.findMany({
+          where: { OR: [{ organizationId: other.id }, { code: "Mine-1" }] },
+        })
+      ).map((row) => row.code),
+      ["Mine-1"],
+    );
+    for (const row of await asset.findMany({ cursor: foreign }))
+      assert.equal(row.organizationId, mine.id);
+    assert.equal((await asset.aggregate({ _count: true }))._count, 1);
+    assert.deepEqual(
+      (await asset.groupBy({ by: ["organizationId"], _count: true })).map(
+        (row) => row.organizationId,
+      ),
+      [mine.id],
+    );
+    assert.deepEqual(
+      (await user.findMany({ select: { role: true } })).map((row) => row.role),
+      ["Operador"],
+    );
+    assert.equal(
+      await invitation.findUnique({
+        where: { tokenHash: other.invitation.tokenHash },
+      }),
+      null,
+    );
+
+    // Rows of another organization cannot be changed or removed.
+    const rename = { name: "changed" };
+    assert.equal(
+      (await asset.updateMany({ where: foreign, data: rename })).count,
+      0,
+    );
+    assert.deepEqual(
+      await asset.updateManyAndReturn({ where: foreign, data: rename }),
+      [],
+    );
+    await assert.rejects(
+      asset.update({ where: foreign, data: rename }),
+      MISSING,
+    );
+    await assert.rejects(asset.delete({ where: foreign }), MISSING);
+    assert.equal((await asset.deleteMany({ where: foreign })).count, 0);
+    const upserted = await asset.upsert({
+      where: foreign,
+      create: { code: "Mine-2", name: "created" },
+      update: rename,
+    });
+    assert.equal(upserted.organizationId, mine.id);
+    assert.notEqual(upserted.id, other.asset.id);
+
+    // Own rows work, and creations belong to the organization.
+    const updated = await asset.update({
+      where: { id: mine.asset.id },
+      data: rename,
+    });
+    assert.equal(updated.name, "changed");
+    const created = await asset.create({
+      data: { code: "Mine-3", name: "created" },
+    });
+    assert.equal(created.organizationId, mine.id);
+    await asset.createMany({ data: [{ code: "Mine-4", name: "created" }] });
+    const [returned] = await asset.createManyAndReturn({
+      data: { code: "Mine-5", name: "created" },
+    });
+    assert.equal(returned.organizationId, mine.id);
+    await assert.rejects(
+      asset.create({
+        data: { organizationId: other.id, code: "Other-2", name: "x" },
+      }),
+      OUTSIDE,
+    );
+    await assert.rejects(
+      asset.update({
+        where: { id: mine.asset.id },
+        data: { organizationId: other.id },
+      }),
+      OUTSIDE,
+    );
+
+    // Relations and the unrestricted client are out of reach.
+    await assert.rejects(
+      user.findMany({ include: { account: true } }),
+      OUTSIDE,
+    );
+    await assert.rejects(async () => user.findFirst().account(), OUTSIDE);
+    await assert.rejects(
+      async () => user.findFirst().account().users(),
+      OUTSIDE,
+    );
+    await assert.rejects(async () => asset.findFirst().organization(), OUTSIDE);
+    await assert.rejects(async () => invitation.findFirst().outbox(), OUTSIDE);
+    await assert.rejects(
+      user.findMany({
+        where: { account: { users: { some: { organizationId: other.id } } } },
+      }),
+      OUTSIDE,
+    );
+    assert.equal(user.$parent, undefined);
+    assert.equal(scope.$queryRaw, undefined);
+
+    assert.equal((await asset.deleteMany()).count, 5);
+    assert.deepEqual(await snapshot(), before);
+    assert.throws(() => forOrganization(db, undefined), OUTSIDE);
+  } finally {
+    await db.$disconnect();
+  }
+})().catch((error) => {
+  require("node:console").error(error);
+  process.exitCode = 1;
+});
