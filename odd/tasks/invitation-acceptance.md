@@ -17,7 +17,7 @@ Branch: `feat/invitation-new-account` (T1 delivered from `feat/invitation-accept
 ## Tasks
 
 - T1 [S1, S2, S3] inline — complete (1465dc9, b9258d7) — transactional acceptance for existing authenticated accounts; risk 2, 4; forecast under 400 lines.
-- T2 [S1, S4-S9] inline — in progress (837e2ad; slice B pending review) — acceptance for new accounts; risk 2, 4; forecast under 400 lines; independent verification and native review required.
+- T2 [S1, S4-S9] inline — complete (837e2ad, 897e010) — acceptance for new accounts; risk 2, 4; forecast under 400 lines; independent verification and native review required.
 
 ## Log
 
@@ -36,3 +36,5 @@ Branch: `feat/invitation-new-account` (T1 delivered from `feat/invitation-accept
 - T2 implementation: slice A `837e2ad` (service, password minimum, service probes) passed alone with 53 tests, 1 skipped, and PostgreSQL integration. Slice B holds the unregistered rate-limited route and this document. RED observed first. Independent verifier: no blockers, S1 and S4-S9 pass, no regression. Its proposed test (no hashing for unusable tokens) was added and fails without the safeguard; the plain-create mutant also fails the concurrency probe.
 - T2 known limits: invited accounts with 8-character passwords can hold `Administrador` (by invitation, or by reuse in the bootstrap command), which fits S5 as written; 403 and 415 requests count against the per-IP budget; exposure still needs proxy trust, `ThrottlerModule` with a throttler named `default`, and a public marker.
 - Slice A native review (`837e2ad`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged and burned. Advisory follow-ups: R1-001 parallel requests with one valid token can each pay for a hash; R3-001 the 8-or-10 minimum is enforced by types only; R4-001 a retry after a lost response is rejected although the account exists.
+- Slice B native review (`897e010`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged and burned. Advisory R3-001: the HTTP replay of a new account checks only the status. T2 is complete; the controller remains unregistered. Engram mirror pending.
+- User: "si, hazlo" — R3-001 addressed: the HTTP replay of a new account also asserts the neutral message and a single account (fails when the message changes). Delivery by feature-branch-chain, as cached: draft tracker `feat/invitation-new-account-tracker` from `main` (do not merge until the chain is complete); slice 1 `feat/invitation-new-account-service` holds `837e2ad`; slice 2 `feat/invitation-new-account` holds `897e010` and the commit adding this entry.

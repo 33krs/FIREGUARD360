@@ -205,7 +205,13 @@ Req()(ProtectedController.prototype, "get", 0);
       await db.account.count({ where: { emailCanonical: newcomerEmail } }),
       1,
     );
-    assert.equal((await join()).status, 400);
+    const rejoin = await join();
+    assert.equal(rejoin.status, 400);
+    assert.equal((await rejoin.json()).message, "Invitation failed");
+    assert.equal(
+      await db.account.count({ where: { emailCanonical: newcomerEmail } }),
+      1,
+    );
     assert.equal((await join()).status, 429);
     if (previousPublicUrl === undefined) delete process.env.APP_PUBLIC_URL;
     else process.env.APP_PUBLIC_URL = previousPublicUrl;
