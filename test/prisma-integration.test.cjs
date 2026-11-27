@@ -255,6 +255,21 @@ test(
       0,
       `Session guard HTTP probe failed: ${guardProbe.stderr}`,
     );
+    const roleProbe = spawnSync(
+      process.execPath,
+      [path.join(__dirname, "../scripts/fixtures/role-permission-probe.cjs")],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(roleProbe.error);
+    assert.equal(
+      roleProbe.status,
+      0,
+      `Role permission probe failed: ${roleProbe.stderr}`,
+    );
     const outboxProbe = spawnSync(
       process.execPath,
       [path.join(__dirname, "../scripts/fixtures/invitation-outbox-probe.cjs")],
