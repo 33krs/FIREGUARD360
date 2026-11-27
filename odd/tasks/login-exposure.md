@@ -13,8 +13,8 @@ T-S3/S4 gap found when reviewing `odd/tasks/phase-1-identity.md`.
 
 ## Tasks
 
-- T1 [S1] inline — complete — logout; high-risk item 2
-- T2 [S2-S4] inline — pending — limit, trusted proxies and public login; high-risk item 2
+- T1 [S1] inline — complete (bd06375) — logout; high-risk item 2
+- T2 [S2-S4] inline — complete — limit, trusted proxies and public login; high-risk item 2
 
 ## Log
 
@@ -22,3 +22,7 @@ T-S3/S4 gap found when reviewing `odd/tasks/phase-1-identity.md`.
 - Order changed from the proposed one (limit, logout, open): logout first, then the limit together with opening, so no commit has an open login without its limit.
 - Engram mirror pending: memory writes are blocked by the auto mode check.
 - T1 evidence: the probe against the real application failed first (404), then passed; typecheck, architecture, eslint on changed paths, format and integration passed; `corepack pnpm test` 57 passed, 1 skipped. The guard and logout now read the cookie with the same function.
+- T2 evidence: the unit tests and the probe failed first (login answered 403), then passed. Root typecheck failed once because the Express type needs `@types/express`; the one method used is declared instead of adding a dependency.
+- Independent verification of T1 and T2: one blocker, IPv6 with a dotted IPv4 tail passed the parser and crashed startup, echoing the value. Reproduced, fixed and rechecked. Final checks: typecheck, architecture, eslint on changed paths, format and integration with the browser probe passed; `corepack pnpm test` 59 passed, 1 skipped.
+- Left for the user to decide (not violations of S1-S5): a NUL byte in the email gives 500; hundreds of simultaneous logins from distinct addresses exhaust transactions; `LoginAttempt` rows are never purged; requests from another origin count against the visitor's limit; five wrong passwords lock a known email; `::ffff:0:0/96` is accepted and trusts every IPv4 peer.
+- T1 native review (`bd06375`): `granted`; risk and reliability approved with no blocking findings, acknowledged. Left for later: R3-001, the probe helper leaves `APP_PUBLIC_URL` set and skips cleanup if startup throws; R3-002, its rejection message does not identify the case.
