@@ -18,7 +18,7 @@ Completes the pending permission enforcement of T1 in `odd/tasks/phase-1-identit
 ## Tasks
 
 - T1 [S1-S5, S7, S8] inline — complete (f1ffd28) — permission guard, unit and PostgreSQL matrix tests; high-risk items 2 and 3
-- T2 [S6] inline — complete — route sweep test
+- T2 [S6] inline — complete (fcd702e) — route sweep test
 
 ## Log
 
@@ -29,3 +29,4 @@ Completes the pending permission enforcement of T1 in `odd/tasks/phase-1-identit
 - Known limits: a malformed percent escape in the identifier returns 400 from the router, without revealing anything; handlers receive the identifier as sent; the guard does not check the request origin, so mutating routes must.
 - T1 native review (`f1ffd28`): `granted`; risk, resilience and reliability approved with no blocking findings, acknowledged. R3-001 (the uppercase case did not assert its outcome) fixed with T2; R3-002 (the log described the sweep before it was committed) resolved by T2; R4-001 left for later: the membership failure log has no error discriminator.
 - T2 evidence: failed first (unexported controller), then passed. A temporary controller imported under an alias and not exported made the sweep fail with an unlisted public route.
+- T2 assessment (`fcd702e`, base `f1ffd28`): medium, under the review budget, so not reviewed; it stays pending. Full suite 56 passed, 1 skipped and isolated PostgreSQL integration passed. Not published.
