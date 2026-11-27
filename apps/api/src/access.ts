@@ -11,6 +11,7 @@ import {
 import { Reflector } from "@nestjs/core";
 import type { PrismaClient, UserRole } from "./generated/prisma/client";
 import { canonicalOrganizationId } from "./organization-scope";
+import { readSessionToken } from "./session-cookie";
 import { authenticateSession } from "./session-service";
 
 export type Permission =
@@ -122,16 +123,9 @@ export class AccessGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<SessionRequest>();
     delete request[SESSION_ACCOUNT];
     delete request[REQUEST_ORGANIZATION];
-    if (typeof request.headers.cookie !== "string") return false;
-    const cookies = request.headers.cookie
-      .split(";")
-      .map((part) => part.trim());
-    const sessions = cookies.filter(
-      (part) => part.split("=", 1)[0].trim() === "session",
-    );
-    if (sessions.length !== 1 || !sessions[0].startsWith("session="))
-      return false;
-    const authenticated = authenticateSession(db, sessions[0].slice(8))
+    const token = readSessionToken(request.headers.cookie);
+    if (token === null) return false;
+    const authenticated = authenticateSession(db, token)
       .then((account) => {
         if (!account) return false;
         request[SESSION_ACCOUNT] = account;

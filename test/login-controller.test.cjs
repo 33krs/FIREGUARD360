@@ -5,36 +5,47 @@ const vm = require("node:vm");
 const ts = require("typescript");
 const nest = require("../apps/api/node_modules/@nestjs/common");
 
-test("login controller sets a secure session cookie and keeps credentials out of response", async () => {
-  const source = fs.readFileSync("apps/api/src/login-controller.ts", "utf8");
-  const js = ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      experimentalDecorators: true,
-    },
-  }).outputText;
+function load(file, dependencies, globals = {}) {
+  const source = fs.readFileSync(file, "utf8");
   const exports = {};
+  vm.runInNewContext(
+    ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        experimentalDecorators: true,
+      },
+    }).outputText,
+    { exports, require: (name) => dependencies[name], ...globals },
+  );
+  return exports;
+}
+
+test("login controller sets a secure session cookie and keeps credentials out of response", async () => {
   let result = "token";
   let invoked = 0;
-  vm.runInNewContext(js, {
-    exports,
-    process: { env: {} },
-    require: (name) =>
-      name === "@nestjs/common"
-        ? nest
-        : name === "./login-origin"
-          ? {
-              isTrustedLoginOrigin: (origin) =>
-                origin === "https://app.example.test",
-            }
-          : {
-              loginHttp: async () => {
-                invoked++;
-                if (result instanceof Error) throw result;
-                return result;
-              },
-            },
-  });
+  const exports = load(
+    "apps/api/src/login-controller.ts",
+    {
+      "@nestjs/common": nest,
+      "@nestjs/throttler": {
+        ThrottlerGuard: class {},
+        Throttle: () => () => {},
+      },
+      "./access": { PublicRoute: () => () => {} },
+      "./login-origin": {
+        isTrustedLoginOrigin: (origin) => origin === "https://app.example.test",
+      },
+      "./session-cookie": load("apps/api/src/session-cookie.ts", {}),
+      "./login-http": {
+        loginHttp: async () => {
+          invoked++;
+          if (result instanceof Error) throw result;
+          return result;
+        },
+      },
+    },
+    { process: { env: {} } },
+  );
   const controller = new exports.LoginController({});
   let cookie;
   const response = {
@@ -52,6 +63,9 @@ test("login controller sets a secure session cookie and keeps credentials out of
   assert.equal(cookie[2].httpOnly, true);
   assert.equal(cookie[2].secure, true);
   assert.equal(cookie[2].sameSite, "lax");
+  assert.equal(cookie[0], "session");
+  assert.equal(cookie[2].path, "/");
+  assert.equal(cookie[2].maxAge, 90 * 24 * 60 * 60 * 1000);
   assert.equal(JSON.stringify(body).includes("token"), false);
   result = null;
   cookie = undefined;
