@@ -33,3 +33,5 @@ T3 of `odd/tasks/phase-1-identity.md`.
 - T2 native review (`47f5bc6`): `granted`; risk and reliability approved with no blocking findings, acknowledged. R3-002 (a malformed identifier answers 404) is already covered by `test/access-control.test.cjs`. Left for later: R3-001, the HTTP probe leaves an account and sessions in the disposable database.
 - Closing checks at `47f5bc6`: typecheck, architecture, eslint on changed paths and integration passed; `corepack pnpm test` 57 passed, 1 skipped.
 - Not published. Next step: the user decides about publishing; `7dff68f` and `79e7e6c` together exceed the 400-line budget.
+- L2: User: "si" (publish as a tracker plus two chained pull requests, with a size exception for the first).
+- Delivery: feature-branch-chain from `feat/tenant-isolation-tracker`. Slice 1 `feat/tenant-isolation-scope`: `7dff68f`, `79e7e6c` (752 changed lines, `size:exception`). Slice 2 `feat/tenant-isolation`: `47f5bc6`, `6cf90ec` and this record.
