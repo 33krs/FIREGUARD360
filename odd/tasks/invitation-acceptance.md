@@ -1,6 +1,6 @@
 # Invitation acceptance
 
-Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk | Runner: pnpm
+Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk, feature-branch-chain | Runner: pnpm
 
 ## Specs
 
@@ -24,3 +24,5 @@ Branch: `feat/invitation-acceptance` | Delivery: ask-on-risk | Runner: pnpm
 - T1 native review (2026-11-27): Gentle AI 5.1.0 publishes the untracked-selection schema, which unblocked the committed-only preflight. Commit `b9258d7` was assessed medium natively and escalated to high (item 2); user answered `granted`; risk, resilience and reliability lenses approved it with no blocking findings, and the acknowledgement burned review authority. T1 is complete; the controller remains unregistered. Engram mirror pending.
 - T1 advisory follow-ups (non-blocking): R3-001 the 415 and 400 rejection branches are untested; R3-002/R4-001 concurrent distinct invitations for one account and organization could return 500 (issuance already rejects a second active invitation); R3-003/R4-002 the HTTP probe does not restore `APP_PUBLIC_URL`; R3-004 the replay check asserts only the status.
 - User: "si, haz todo eso" — follow-ups R3-001, R3-003/R4-002 and R3-004 addressed in the commit that adds this entry: 415 and 400 branch tests, `APP_PUBLIC_URL` restored, and replay message plus unchanged invitation and membership asserted. The tests cover existing behavior, so no natural RED existed; each new test failed when its controller check was temporarily removed. Suite 53 passed, 1 skipped; typecheck, targeted lint, format and isolated PostgreSQL integration passed. R3-002/R4-001 remains open.
+- Assessment of `56e6984`: medium, `under_budget`; no review due.
+- User: "si, haz el push y abre el PR"; chain strategy chosen: "Feature branch chain" (569 changed lines, over the 400 budget). Draft tracker `feat/invitation-tracker` from `main` (do not merge until the chain is complete); slice 1 `feat/invitation-service` holds `1465dc9`; slice 2 `feat/invitation-acceptance` holds `b9258d7`, `56e6984` and this entry. The Phase 1 tracker `feat/identity-foundations` was not reused because it lacks changes already on `main`.
