@@ -4,9 +4,15 @@ import { Algorithm, Version, hash, verify } from "@node-rs/argon2";
 const PASSWORD_HASH =
   /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{21}[AQgw]\$[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$/;
 
-export async function hashPassword(password: string): Promise<string> {
-  if (Array.from(password).length < 10) {
-    throw new RangeError("Password must contain at least 10 characters");
+/** Only invited accounts may use the lower minimum. */
+export async function hashPassword(
+  password: string,
+  minimumLength: 8 | 10 = 10,
+): Promise<string> {
+  if (Array.from(password).length < minimumLength) {
+    throw new RangeError(
+      `Password must contain at least ${minimumLength} characters`,
+    );
   }
   return hash(password, {
     algorithm: Algorithm.Argon2id,
