@@ -88,6 +88,14 @@ revocan las invitaciones vigentes que emitió o que van dirigidas a su correo.
 Nadie puede quitarse a sí mismo (409), así que la organización no queda sin
 administrador. Para volver hace falta una invitación nueva.
 
+`PATCH .../members/:memberId`, con `{"role": "..."}` en JSON desde ese mismo
+origen, cambia el rol de un miembro a uno de los cuatro (400 con otro valor).
+Vale desde su siguiente solicitud, sin cerrar su sesión. Quien deja de ser
+`Administrador` pierde las invitaciones vigentes que emitió o que van dirigidas
+a su correo. Nadie puede cambiar su propio rol (409), así que la organización no
+queda sin administrador. La auditoría registra el rol anterior y el nuevo; pedir
+el rol que ya tiene no cambia ni registra nada.
+
 Una invitación se acepta enviando JSON desde el origen de `APP_PUBLIC_URL`, y
 estas rutas existen con el login habilitado, sin necesitar la clave anterior.
 `POST /api/v1/invitations/accept-new` es pública: con `token` y `password` (de 8
