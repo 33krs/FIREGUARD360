@@ -37,3 +37,4 @@ Branch: `feat/invitation-page` from `main` (`676f2fe`) | Delivery: ask-on-risk |
   - A stop cuts requests in flight: an acceptance can commit while the page reports a connection failure, and a retry says it was already used. No test covers it.
   - A 429 from `accept` would show the generic message (the route has no rate limit today).
   - The mute-database stop test is timed against the 25 s limit and adds about 25 s to each integration run.
+- L2: User: "si" (2026-11-28: push and open one pull request, accepting that it exceeds about 400 changed lines). That pull request holds `84804b5`, `b0f6c88`, `b37cec0`, `6b41399`, `75a4b26` and this record.
