@@ -69,8 +69,11 @@ export async function queueInvitation(
       throw new InvitationConflict("An invitation is already pending");
     // Counted in the audit log: it keeps database time and cannot be edited.
     // The organization lock makes this count and the insert a single step.
-    const [{ queued }] = await tx.$queryRaw<{ queued: number }[]>`
-      SELECT count(*)::int AS queued FROM "AuditEvent"
+    const [{ queued, now }] = await tx.$queryRaw<
+      { queued: number; now: Date }[]
+    >`
+      SELECT count(*)::int AS queued, statement_timestamp() AS now
+      FROM "AuditEvent"
       WHERE "organizationId" = ${input.organizationId}::uuid
         AND action = 'invitation.issued'
         AND "createdAt" > statement_timestamp() - interval '24 hours'
@@ -87,7 +90,8 @@ export async function queueInvitation(
         role: input.role,
         tokenHash: token.tokenHash,
         expiresAt: token.expiresAt,
-        outbox: { create: { encryptedToken } },
+        // Delivery compares with database time, so the first attempt uses it.
+        outbox: { create: { encryptedToken, nextAttemptAt: now } },
       },
     });
     await recordAudit(tx, {

@@ -38,8 +38,13 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     subject: "test",
     text: "test",
   });
-  const first = deliverInvitation(db, cipher, mailer, message);
-  const second = deliverInvitation(db, cipher, mailer, message);
+  const failures = [];
+  const deliver = (sender = mailer) =>
+    deliverInvitation(db, cipher, sender, message, (failure) =>
+      failures.push(failure.reason),
+    );
+  const first = deliver();
+  const second = deliver();
   await startedPromise;
   assert.equal(await Promise.race([first, second]), false);
   const row = await db.invitationOutbox.findFirstOrThrow({
@@ -47,7 +52,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   });
   assert.ok(row.claimedAt);
   assert.equal(row.sentAt, null);
-  assert.equal(await deliverInvitation(db, cipher, mailer, message), false);
+  assert.equal(await deliver(), false);
   assert.equal(sends, 1);
   release();
   assert.deepEqual((await Promise.all([first, second])).sort(), [false, true]);
@@ -65,19 +70,14 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   });
   const before = new Date();
   assert.equal(
-    await deliverInvitation(
-      db,
-      cipher,
-      {
-        send: async () => {
-          throw Error("failure");
-        },
+    await deliver({
+      send: async () => {
+        throw Error("failure");
       },
-      message,
-      before,
-    ),
+    }),
     true,
   );
+  assert.deepEqual(failures, ["sending failed"]);
   const failed = await db.invitationOutbox.findFirstOrThrow({
     where: {
       invitation: { emailCanonical: "b@example.test", organizationId: org.id },
@@ -102,7 +102,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     where: { invitationId: pending.invitationId },
     data: { claimedAt: new Date() },
   });
-  assert.equal(await deliverInvitation(db, cipher, mailer, message), false);
+  assert.equal(await deliver(), false);
   const retained = await db.invitationOutbox.findUniqueOrThrow({
     where: { invitationId: pending.invitationId },
   });
@@ -138,7 +138,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
         data: { nextAttemptAt: new Date(Date.now() + 60000) },
       });
   }
-  assert.equal(await deliverInvitation(db, cipher, mailer, message), false);
+  assert.equal(await deliver(), false);
   console.log(
     "PASS concurrency, persistent claim, failure backoff and interrupted claim",
   );
