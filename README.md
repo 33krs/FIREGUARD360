@@ -94,13 +94,17 @@ estas rutas existen con el login habilitado, sin necesitar la clave anterior.
 a 128 caracteres) crea la cuenta del correo invitado, con el rol de la
 invitación y sin iniciar sesión. Admite 5 solicitudes por minuto por dirección
 de cliente, así que detrás de un proxy también necesita `TRUSTED_PROXIES`.
-Quien ya tiene cuenta inicia sesión y usa `POST /api/v1/invitations/accept` con
-`token`. El token vence a las 24 horas y sirve una sola vez.
+Para quien ya tiene cuenta está `POST /api/v1/invitations/accept-existing`,
+también pública: con `token` y la contraseña de la cuenta del correo invitado
+acepta sin iniciar sesión. Los fallos cuentan para el mismo bloqueo del login y
+admite 5 solicitudes por minuto por dirección de cliente. Con una sesión ya
+iniciada se puede usar `POST /api/v1/invitations/accept` con `token`. El token
+vence a las 24 horas y sirve una sola vez.
 
 El enlace del correo abre `GET /invitacion`, una página pública que la API sirve
 cuando el login está habilitado. Lee el token que sigue a `#`, que el navegador
-no envía al servidor, y permite crear la cuenta o, con una cuenta existente,
-iniciar sesión, aceptar y cerrar esa sesión. Usa direcciones relativas, de modo
+no envía al servidor, y permite crear la cuenta o, si ya existe, aceptar con su
+contraseña; en ningún caso inicia sesión. Usa direcciones relativas, de modo
 que funciona también si `APP_PUBLIC_URL` incluye una ruta que el proxy quita
 antes de llegar a la API. No hay recuperación de contraseña.
 

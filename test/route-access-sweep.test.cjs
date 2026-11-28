@@ -12,6 +12,7 @@ const modules = path.join(root, "apps/api/node_modules");
 // Every public route and every route deliberately left closed is listed here.
 const PUBLIC = [
   "HealthController.health",
+  "InvitationAcceptanceController.acceptExisting",
   "InvitationAcceptanceController.acceptNew",
   "InvitationPageController.page",
   "InvitationPageController.script",
