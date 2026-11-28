@@ -12,11 +12,11 @@ import {
   Post,
   Req,
 } from "@nestjs/common";
-import type { PrismaClient, UserRole } from "./generated/prisma/client";
+import type { PrismaClient } from "./generated/prisma/client";
 import {
+  isRole,
   REQUEST_ORGANIZATION,
   RequirePermission,
-  ROLE_PERMISSIONS,
   SESSION_ACCOUNT,
 } from "./access";
 import { NotAnAdministrator } from "./administrator";
@@ -32,10 +32,6 @@ import type { createOutboxCipher } from "./outbox-encryption";
 interface OrganizationRequest {
   [SESSION_ACCOUNT]?: string;
   [REQUEST_ORGANIZATION]?: string;
-}
-
-function isRole(value: unknown): value is UserRole {
-  return typeof value === "string" && Object.hasOwn(ROLE_PERMISSIONS, value);
 }
 
 @Controller("api/v1/organizations/:organizationId/invitations")

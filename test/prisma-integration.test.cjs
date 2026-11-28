@@ -37,6 +37,7 @@ const PROBES = [
   ["Password acceptance", "invitation-password-probe.cjs"],
   ["Invitation revocation", "invitation-revocation-probe.cjs"],
   ["Member removal", "member-removal-probe.cjs"],
+  ["Member role change", "member-role-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],
   // Last: these empty the invitation outbox that earlier probes filled.
   ["Invitation sending", "invitation-sending-probe.cjs"],

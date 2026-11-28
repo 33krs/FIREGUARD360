@@ -42,6 +42,11 @@ interface SessionRequest {
   [REQUEST_ORGANIZATION]?: string;
 }
 
+/** Whether a value received from outside names one of the roles. */
+export function isRole(value: unknown): value is UserRole {
+  return typeof value === "string" && Object.hasOwn(ROLE_PERMISSIONS, value);
+}
+
 export const ROLE_PERMISSIONS: Readonly<
   Record<UserRole, readonly Permission[]>
 > = Object.freeze({
