@@ -12,13 +12,19 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       after: { accountId: string; role: UserRole };
     }
   | {
+      action: "organization.created";
+      /** A server operator, who has no account. */
+      actorAccountId: null;
+    }
+  | {
       action: "member.removed";
       actorAccountId: string;
       before: { accountId: string | null; role: UserRole };
     }
   | {
       action: "invitation.issued";
-      actorAccountId: string;
+      /** Null when a server operator invited the first administrator. */
+      actorAccountId: string | null;
       after: { role: UserRole; expiresAt: string };
     }
   | {
@@ -37,6 +43,7 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
 
 const ENTITY_TYPES = {
   "administrator.bootstrapped": "User",
+  "organization.created": "Organization",
   "member.removed": "User",
   "invitation.issued": "Invitation",
   "invitation.revoked": "Invitation",

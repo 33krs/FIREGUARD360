@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PrismaClient, UserRole } from "./generated/prisma/client";
+import type { Prisma, PrismaClient, UserRole } from "./generated/prisma/client";
 import { assertStillAdministrator } from "./administrator";
 import { recordAudit } from "./audit";
 import { normalizeEmail } from "./email";
@@ -47,59 +47,78 @@ export async function queueInvitation(
       input.organizationId,
       input.invitedByAccountId,
     );
-    // Acceptance refuses members, so this invitation could never be used.
-    const member = await tx.user.findFirst({
-      where: {
-        organizationId: input.organizationId,
-        account: { emailCanonical: email },
-      },
-      select: { id: true },
-    });
-    if (member)
-      throw new InvitationConflict("That email already belongs to a member");
-    const active = await tx.invitation.findFirst({
-      where: {
-        organizationId: input.organizationId,
-        emailCanonical: email,
-        consumedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-    });
-    if (active)
-      throw new InvitationConflict("An invitation is already pending");
-    // Counted in the audit log: it keeps database time and cannot be edited.
-    // The organization lock makes this count and the insert a single step.
-    const [{ queued, now }] = await tx.$queryRaw<
-      { queued: number; now: Date }[]
-    >`
-      SELECT count(*)::int AS queued, statement_timestamp() AS now
-      FROM "AuditEvent"
-      WHERE "organizationId" = ${input.organizationId}::uuid
-        AND action = 'invitation.issued'
-        AND "createdAt" > statement_timestamp() - interval '24 hours'
-    `;
-    if (queued >= INVITATIONS_PER_DAY) throw new InvitationLimitReached();
-    const id = randomUUID();
-    const token = issueInvitationToken();
-    const encryptedToken = cipher.encrypt(token.token, id);
-    await tx.invitation.create({
-      data: {
-        id,
-        organizationId: input.organizationId,
-        emailCanonical: email,
-        role: input.role,
-        tokenHash: token.tokenHash,
-        expiresAt: token.expiresAt,
-        // Delivery compares with database time, so the first attempt uses it.
-        outbox: { create: { encryptedToken, nextAttemptAt: now } },
-      },
-    });
-    await recordAudit(tx, {
+    await queueLockedInvitation(tx, cipher, {
       organizationId: input.organizationId,
+      email,
+      role: input.role,
       actorAccountId: input.invitedByAccountId,
-      action: "invitation.issued",
-      entityId: id,
-      after: { role: input.role, expiresAt: token.expiresAt.toISOString() },
     });
   }, options);
+}
+
+/**
+ * Write an invitation, its delivery and its audit record. The caller must hold
+ * the organization's row lock (or have just created it), have authorized the
+ * actor and pass a normalized email.
+ */
+export async function queueLockedInvitation(
+  tx: Prisma.TransactionClient,
+  cipher: { encrypt(token: string, invitationId: string): string },
+  input: {
+    organizationId: string;
+    email: string;
+    role: UserRole;
+    /** Null for a server operator. */
+    actorAccountId: string | null;
+  },
+): Promise<void> {
+  const { organizationId, email, role } = input;
+  // Acceptance refuses members, so this invitation could never be used.
+  const member = await tx.user.findFirst({
+    where: { organizationId, account: { emailCanonical: email } },
+    select: { id: true },
+  });
+  if (member)
+    throw new InvitationConflict("That email already belongs to a member");
+  const active = await tx.invitation.findFirst({
+    where: {
+      organizationId,
+      emailCanonical: email,
+      consumedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+  });
+  if (active) throw new InvitationConflict("An invitation is already pending");
+  // Counted in the audit log: it keeps database time and cannot be edited.
+  // The organization lock makes this count and the insert a single step.
+  const [{ queued, now }] = await tx.$queryRaw<{ queued: number; now: Date }[]>`
+    SELECT count(*)::int AS queued, statement_timestamp() AS now
+    FROM "AuditEvent"
+    WHERE "organizationId" = ${organizationId}::uuid
+      AND action = 'invitation.issued'
+      AND "createdAt" > statement_timestamp() - interval '24 hours'
+  `;
+  if (queued >= INVITATIONS_PER_DAY) throw new InvitationLimitReached();
+  const id = randomUUID();
+  const token = issueInvitationToken();
+  const encryptedToken = cipher.encrypt(token.token, id);
+  await tx.invitation.create({
+    data: {
+      id,
+      organizationId,
+      emailCanonical: email,
+      role,
+      tokenHash: token.tokenHash,
+      expiresAt: token.expiresAt,
+      // Delivery compares with database time, so the first attempt uses it.
+      outbox: { create: { encryptedToken, nextAttemptAt: now } },
+    },
+  });
+  await recordAudit(tx, {
+    organizationId,
+    actorAccountId: input.actorAccountId,
+    action: "invitation.issued",
+    entityId: id,
+    after: { role, expiresAt: token.expiresAt.toISOString() },
+  });
 }

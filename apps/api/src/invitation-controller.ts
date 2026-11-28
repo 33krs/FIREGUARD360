@@ -20,7 +20,7 @@ import {
   SESSION_ACCOUNT,
 } from "./access";
 import { NotAnAdministrator } from "./administrator";
-import { isMailbox, normalizeEmail } from "./email";
+import { isInvitableEmail } from "./email";
 import {
   InvitationConflict,
   InvitationLimitReached,
@@ -29,8 +29,6 @@ import {
 import { assertTrustedOrigin, readJsonObject } from "./json-request";
 import type { createOutboxCipher } from "./outbox-encryption";
 
-const MAX_EMAIL_LENGTH = 254;
-
 interface OrganizationRequest {
   [SESSION_ACCOUNT]?: string;
   [REQUEST_ORGANIZATION]?: string;
@@ -38,13 +36,6 @@ interface OrganizationRequest {
 
 function isRole(value: unknown): value is UserRole {
   return typeof value === "string" && Object.hasOwn(ROLE_PERMISSIONS, value);
-}
-
-/** Reject here what the mail sender would never be able to send. */
-function isInvitable(email: unknown): email is string {
-  if (typeof email !== "string") return false;
-  const normalized = normalizeEmail(email);
-  return normalized.length <= MAX_EMAIL_LENGTH && isMailbox(normalized);
 }
 
 @Controller("api/v1/organizations/:organizationId/invitations")
@@ -71,7 +62,7 @@ export class InvitationController {
     const invitedByAccountId = request[SESSION_ACCOUNT];
     if (!organizationId || !invitedByAccountId) throw new ForbiddenException();
     const { email, role } = readJsonObject(contentType, body);
-    if (!isInvitable(email) || !isRole(role))
+    if (!isInvitableEmail(email) || !isRole(role))
       throw new BadRequestException("Invalid request");
     try {
       await queueInvitation(this.db, this.cipher, {

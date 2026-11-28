@@ -5,7 +5,8 @@
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.json",
     "start": "node dist/main.js",
-    "bootstrap:administrator": "node dist/cli/bootstrap-administrator.js"
+    "bootstrap:administrator": "node dist/cli/bootstrap-administrator.js",
+    "create:organization": "node dist/cli/create-organization.js"
   },
   "dependencies": {
     "@nestjs/common": "12.4.0",

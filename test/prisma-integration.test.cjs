@@ -40,6 +40,7 @@ const PROBES = [
   ["Invitation page", "invitation-page-probe.cjs"],
   // Last: these empty the invitation outbox that earlier probes filled.
   ["Invitation sending", "invitation-sending-probe.cjs"],
+  ["Organization creation", "organization-creation-probe.cjs"],
   // Waits out the shutdown limit.
   ["Shutdown", "shutdown-probe.cjs", { limit: 120000 }],
 ];
