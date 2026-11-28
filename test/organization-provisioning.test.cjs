@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
-function load() {
+function load(modules = {}) {
   const source = fs.readFileSync(
     "apps/api/src/organization-provisioning.ts",
     "utf8",
@@ -13,7 +13,10 @@ function load() {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, require: () => ({}) });
+  vm.runInNewContext(code, {
+    exports,
+    require: (name) => modules[name] ?? {},
+  });
   return exports;
 }
 
@@ -42,4 +45,90 @@ test("an organization name is one trimmed line of 1 to 100 characters", () => {
         error.message === "Invalid organization name.",
       JSON.stringify(name),
     );
+});
+
+test("only a failure after the change was sent to commit is unconfirmed", async () => {
+  const { createOrganization, CommitUnconfirmed } = load({
+    "node:crypto": { randomUUID: () => "org-id" },
+    "./audit": { recordAudit: async () => {} },
+    "./email": { isInvitableEmail: () => true, normalizeEmail: (v) => v },
+    "./invitation-outbox": { queueLockedInvitation: async () => {} },
+  });
+  const lost = new Error("connection lost");
+  const input = { name: "Brigada", email: "a@example.test" };
+  const tx = { organization: { create: async () => {} } };
+  // Lost while committing: it may or may not have been saved.
+  const committing = {
+    $transaction: async (work) => {
+      await work(tx);
+      throw lost;
+    },
+  };
+  await assert.rejects(
+    createOrganization(committing, {}, input),
+    (error) =>
+      error instanceof CommitUnconfirmed &&
+      error.organizationId === "org-id" &&
+      error.reason === lost,
+  );
+  // Failed before that: rolled back for certain.
+  const working = {
+    $transaction: async (work) =>
+      work({
+        organization: {
+          create: async () => {
+            throw lost;
+          },
+        },
+      }),
+  };
+  await assert.rejects(
+    createOrganization(working, {}, input),
+    (error) => error === lost,
+  );
+});
+
+test("an unconfirmed commit reports the ID the change used, on both paths", async () => {
+  let next = 0;
+  const { createOrganization, inviteFirstAdministrator, CommitUnconfirmed } =
+    load({
+      "node:crypto": { randomUUID: () => `org-${++next}` },
+      "./audit": { recordAudit: async () => {} },
+      "./email": { isInvitableEmail: () => true, normalizeEmail: (v) => v },
+      "./invitation-outbox": { queueLockedInvitation: async () => {} },
+    });
+  const lost = new Error("connection lost");
+  let created;
+  const none = async () => null;
+  const tx = {
+    organization: {
+      create: async ({ data }) => {
+        created = data.id;
+      },
+    },
+    $queryRaw: async () => [{}],
+    user: { findFirst: none },
+    invitation: { findFirst: none },
+  };
+  const db = {
+    $transaction: async (work) => {
+      await work(tx);
+      throw lost;
+    },
+  };
+  const email = "a@example.test";
+  await assert.rejects(
+    createOrganization(db, {}, { name: "Brigada", email }),
+    (error) =>
+      error instanceof CommitUnconfirmed &&
+      error.organizationId === created &&
+      error.reason === lost,
+  );
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  await assert.rejects(
+    inviteFirstAdministrator(db, {}, { organizationId, email }),
+    (error) =>
+      error instanceof CommitUnconfirmed &&
+      error.organizationId === organizationId,
+  );
 });

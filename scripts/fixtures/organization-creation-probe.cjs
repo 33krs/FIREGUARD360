@@ -53,19 +53,25 @@ function run(steps, { args = [], env = environment() } = {}) {
   assert.ok(!output.includes(KEY));
   return { status: result.status, output, errors: result.stderr };
 }
-const create = (name, email, options) =>
+// `answer` is what the operator types at the confirmation; null when the command
+// is expected to stop before asking.
+const confirm = (answer) =>
+  answer === null ? [] : [["Type yes to confirm: ", answer]];
+const create = (name, email, { answer = "yes", ...options } = {}) =>
   run(
     [
       ["Existing organization ID", ""],
       ["Organization name: ", name],
       ["Administrator email: ", email],
+      ...confirm(answer),
     ],
     options,
   );
-const inviteAgain = (id, email) =>
+const inviteAgain = (id, email, answer = "yes") =>
   run([
     ["Existing organization ID", id],
     ["Administrator email: ", email],
+    ...confirm(answer),
   ]);
 
 function says(result, status, message) {
@@ -116,14 +122,33 @@ function says(result, status, message) {
       });
       assert.equal(piped.status, 1);
       assert.ok(piped.stderr.includes(TERMINAL));
-      says(
-        create("x".repeat(101), newEmail()),
-        1,
-        "Invalid organization name.",
-      );
-      says(create("   ", newEmail()), 1, "Invalid organization name.");
+      const unasked = { answer: null };
+      for (const name of ["x".repeat(101), "   "])
+        says(
+          create(name, newEmail(), unasked),
+          1,
+          "Invalid organization name.",
+        );
       for (const email of ["", "two words@example.test", "a@b@c"])
-        says(create("Brigada", email), 1, "Invalid email.");
+        says(create("Brigada", email, unasked), 1, "Invalid email.");
+      // It shows what it will write, and only `yes` goes ahead.
+      for (const answer of ["", "no", "y", "yess"])
+        says(
+          create("Brigada", newEmail(), { answer }),
+          1,
+          "Cancelled. Nothing was written.",
+        );
+      says(
+        create("  Brigada Sur ", " Jefa@Example.TEST ", { answer: "no" }),
+        1,
+        'Create the organization "Brigada Sur" and invite jefa@example.test as its administrator.',
+      );
+      const target = randomUUID();
+      says(
+        inviteAgain(target, " Jefa@Example.TEST ", "no"),
+        1,
+        `Invite jefa@example.test as the administrator of organization ${target}.`,
+      );
       // Ctrl+D at any prompt ends the command.
       for (const steps of [
         [["Existing organization ID", "\u0004"]],
@@ -136,15 +161,36 @@ function says(result, status, message) {
           ["Organization name: ", "Brigada"],
           ["Administrator email: ", "\u0004"],
         ],
+        [
+          ["Existing organization ID", ""],
+          ["Organization name: ", "Brigada"],
+          ["Administrator email: ", newEmail()],
+          ["Type yes to confirm: ", "\u0004"],
+        ],
       ])
         says(run(steps), 1, "Input ended.");
+      // A pasted line does not confirm, and Ctrl+C cancels.
+      for (const [email, answer] of [
+        [`${newEmail()}\nyes`, "\u0004"],
+        [newEmail(), "\u0003"],
+      ])
+        says(
+          run([
+            ["Existing organization ID", ""],
+            ["Organization name: ", "Brigada"],
+            ["Administrator email: ", email],
+            ["Type yes to confirm: ", answer],
+          ]),
+          1,
+          "Input ended.",
+        );
       // A database that cannot be used: a useful message and no secret.
       const dead = create("Brigada", newEmail(), {
         env: environment({
           DATABASE_URL: "postgresql://u:SECRET-PW-1@127.0.0.1:1/none",
         }),
       });
-      says(dead, 1, "Nothing was written: the database could not be used");
+      says(dead, 1, "Nothing was written: the operation failed");
       assert.ok(!dead.output.includes("SECRET-PW-1"));
       for (const id of ["nope", randomUUID()])
         says(
@@ -157,7 +203,9 @@ function says(result, status, message) {
     // A new organization and the invitation for its administrator.
     const email = newEmail();
     const before = await written();
-    const created = create("  Brigada Norte  ", `  ${email.toUpperCase()}  `);
+    const created = create("  Brigada Norte  ", `  ${email.toUpperCase()}  `, {
+      answer: " Yes ",
+    });
     says(created, 0, "created; its administrator invitation is queued.");
     const [, id] = created.output.match(/Organization ([0-9a-f-]{36}) created/);
     const after = await written();
@@ -232,6 +280,55 @@ function says(result, status, message) {
     // An organization made by hand, with no invitation yet, can be invited too.
     const manual = await db.organization.create({ data: { name: "manual" } });
     says(inviteAgain(manual.id, newEmail()), 0, "Invitation queued");
+
+    // Only a pending administrator invitation stands in the way.
+    const filtered = await db.organization.create({
+      data: { name: "filters" },
+    });
+    for (const [role, consumedAt] of [
+      ["Consulta", null],
+      ["Administrador", new Date()],
+    ])
+      await db.invitation.create({
+        data: {
+          organizationId: filtered.id,
+          emailCanonical: newEmail(),
+          role,
+          consumedAt,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 3_600_000),
+        },
+      });
+    says(inviteAgain(filtered.id, newEmail()), 0, "Invitation queued");
+
+    // A failure while committing: the command cannot tell, and says how to check.
+    await db.$executeRawUnsafe(
+      `CREATE FUNCTION probe_fail_commit() RETURNS trigger LANGUAGE plpgsql
+       AS $$ BEGIN RAISE EXCEPTION 'probe'; END $$`,
+    );
+    await db.$executeRawUnsafe(
+      `CREATE CONSTRAINT TRIGGER probe_fail_commit AFTER INSERT ON "Invitation"
+       DEFERRABLE INITIALLY DEFERRED
+       FOR EACH ROW EXECUTE FUNCTION probe_fail_commit()`,
+    );
+    let unconfirmed;
+    try {
+      await nothingWritten(() => {
+        const lost = create("Brigada", newEmail());
+        says(lost, 1, "Could not confirm whether it was saved");
+        [, unconfirmed] = lost.output.match(/organization ID ([0-9a-f-]{36})/);
+      });
+    } finally {
+      await db.$executeRawUnsafe(
+        `DROP TRIGGER probe_fail_commit ON "Invitation"`,
+      );
+      await db.$executeRawUnsafe(`DROP FUNCTION probe_fail_commit()`);
+    }
+    says(
+      inviteAgain(unconfirmed, newEmail()),
+      1,
+      "The organization does not exist.",
+    );
 
     const provisioning = require(
       path.join(root, "organization-provisioning.js"),

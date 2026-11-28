@@ -153,10 +153,21 @@ correo del administrador. En un solo paso crea la organización e invita a esa
 persona con el rol `Administrador`, sin crear su cuenta, y muestra el
 identificador. La API envía el correo si tiene SMTP configurado, y la persona
 acepta en `GET /invitacion` eligiendo su propia contraseña, que el operador
-nunca conoce. Si la invitación vence, el mismo comando con el identificador de
-la organización invita de nuevo, mientras la organización no tenga
-administrador ni una invitación vigente para uno. La auditoría registra ambas
-acciones sin autor.
+nunca conoce.
+
+Antes de guardar, el comando muestra lo que va a hacer y pide escribir `yes`
+(sin distinguir mayúsculas); cualquier otra respuesta cancela sin guardar nada. Revise el correo: quien reciba
+la invitación puede quedar como administrador y el comando no puede cancelarla.
+Si no puede confirmar que se guardó (por ejemplo, la conexión se corta al final),
+lo dice y muestra el identificador; al ejecutarlo de nuevo con ese identificador,
+responde que la organización no existe (no se guardó) o que hay una invitación
+vigente (sí se guardó). Si la conexión se cortó mientras se guardaba, espere un
+momento antes de comprobarlo. Al reinvitar, si no se había guardado, esa segunda
+ejecución invita en el momento.
+
+Si la invitación vence, el mismo comando con el identificador de la
+organización invita de nuevo, mientras la organización no tenga administrador ni
+una invitación vigente para uno. La auditoría registra ambas acciones sin autor.
 
 Si no hay correo disponible, para crear el primer administrador de una
 organización existente, el operador puede ejecutar `corepack pnpm --filter

@@ -5,8 +5,11 @@ import {
   InvitationLimitReached,
 } from "../invitation-outbox";
 import {
+  CommitUnconfirmed,
   createOrganization,
+  invitableEmail,
   inviteFirstAdministrator,
+  organizationName,
   ProvisioningRejected,
 } from "../organization-provisioning";
 import { createConfiguredOutboxCipher } from "../outbox-encryption";
@@ -16,19 +19,26 @@ function fail(message: string): void {
   process.exitCode = 1;
 }
 
-/** Only what is safe to print: never a message that may quote the connection. */
+/** Only an error's name and code: its message may quote the connection. */
+function kind(error: unknown): string {
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  const detail = [name, code].filter(
+    (part) => typeof part === "string" && /^[A-Za-z0-9_]+$/.test(part),
+  );
+  return detail.join(" ") || "unknown error";
+}
+
+/** Only what is safe to print. */
 function describe(error: unknown): string {
+  if (error instanceof CommitUnconfirmed)
+    return `Could not confirm whether it was saved (${kind(error.reason)}). Run the command again with organization ID ${error.organizationId} to find out.`;
   if (
     error instanceof ProvisioningRejected ||
     error instanceof InvitationConflict ||
     error instanceof InvitationLimitReached
   )
     return error.message.endsWith(".") ? error.message : `${error.message}.`;
-  const { code, name } = error as { code?: unknown; name?: unknown };
-  const detail = [name, code].filter(
-    (part) => typeof part === "string" && /^[A-Za-z0-9_]+$/.test(part),
-  );
-  return `Nothing was written: the database could not be used (${detail.join(" ") || "unknown error"}).`;
+  return `Nothing was written: the operation failed (${kind(error)}).`;
 }
 
 async function main(): Promise<void> {
@@ -62,8 +72,21 @@ async function main(): Promise<void> {
     ).trim();
     if (!organizationId) name = await prompt.question("Organization name: ");
     email = await prompt.question("Administrator email: ");
-  } catch {
-    return fail("Input ended.");
+    // Checked first, so that only usable values are confirmed.
+    if (!organizationId) name = organizationName(name);
+    email = invitableEmail(email);
+    process.stdout.write(
+      organizationId
+        ? `Invite ${email} as the administrator of organization ${organizationId}.\n`
+        : `Create the organization "${name}" and invite ${email} as its administrator.\n`,
+    );
+    const answer = await prompt.question("Type yes to confirm: ");
+    if (answer.trim().toLowerCase() !== "yes")
+      return fail("Cancelled. Nothing was written.");
+  } catch (error) {
+    return fail(
+      error instanceof ProvisioningRejected ? error.message : "Input ended.",
+    );
   } finally {
     prompt.close();
   }

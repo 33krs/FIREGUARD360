@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { recordAudit } from "./audit";
 import { isInvitableEmail, normalizeEmail } from "./email";
-import type { PrismaClient } from "./generated/prisma/client";
+import type { Prisma, PrismaClient } from "./generated/prisma/client";
 import { queueLockedInvitation } from "./invitation-outbox";
 
 const MAX_NAME_LENGTH = 100;
@@ -24,13 +25,46 @@ export function organizationName(raw: string): string {
   return name;
 }
 
-function invitableEmail(raw: string): string {
+/** The email as it will be stored. */
+export function invitableEmail(raw: string): string {
   if (!isInvitableEmail(raw)) throw new ProvisioningRejected("Invalid email.");
   return normalizeEmail(raw);
 }
 
-// Read committed, so each check after the lock sees what an earlier holder committed.
-const options = { isolationLevel: "ReadCommitted" as const };
+/** The change was sent to be committed and nothing confirmed it either way. */
+export class CommitUnconfirmed extends Error {
+  constructor(
+    readonly organizationId: string,
+    readonly reason: unknown,
+  ) {
+    super("Commit unconfirmed");
+  }
+}
+
+/**
+ * Run `work` in a transaction. Until it finishes, a failure means a rollback;
+ * after that, an error no longer proves one.
+ */
+async function commit(
+  db: PrismaClient,
+  organizationId: string,
+  work: (tx: Prisma.TransactionClient) => Promise<void>,
+): Promise<void> {
+  let sent = false;
+  try {
+    await db.$transaction(
+      async (tx) => {
+        await work(tx);
+        sent = true;
+      },
+      // So each check after the lock sees what an earlier holder committed.
+      { isolationLevel: "ReadCommitted" },
+    );
+  } catch (error) {
+    if (sent) throw new CommitUnconfirmed(organizationId, error);
+    throw error;
+  }
+}
 
 /**
  * Create an organization and invite its first administrator, all or nothing.
@@ -43,9 +77,11 @@ export async function createOrganization(
 ): Promise<string> {
   const name = organizationName(input.name);
   const email = invitableEmail(input.email);
-  return db.$transaction(async (tx) => {
+  // Chosen here, so it can be reported even if the commit is never confirmed.
+  const id = randomUUID();
+  await commit(db, id, async (tx) => {
     // Nobody else can see this row until the transaction commits.
-    const { id } = await tx.organization.create({ data: { name } });
+    await tx.organization.create({ data: { id, name } });
     await recordAudit(tx, {
       organizationId: id,
       actorAccountId: null,
@@ -58,8 +94,8 @@ export async function createOrganization(
       role: "Administrador",
       actorAccountId: null,
     });
-    return id;
-  }, options);
+  });
+  return id;
 }
 
 /**
@@ -75,7 +111,7 @@ export async function inviteFirstAdministrator(
   const { organizationId } = input;
   const missing = new ProvisioningRejected("The organization does not exist.");
   if (!UUID.test(organizationId)) throw missing;
-  await db.$transaction(async (tx) => {
+  await commit(db, organizationId, async (tx) => {
     const organizations = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "Organization" WHERE id = ${organizationId}::uuid FOR UPDATE
     `;
@@ -107,5 +143,5 @@ export async function inviteFirstAdministrator(
       role: "Administrador",
       actorAccountId: null,
     });
-  }, options);
+  });
 }
