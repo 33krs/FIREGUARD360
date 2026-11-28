@@ -36,6 +36,8 @@ const PROBES = [
   ["Acceptance exposure", "acceptance-exposure-probe.cjs"],
   ["Invitation revocation", "invitation-revocation-probe.cjs"],
   ["Member removal", "member-removal-probe.cjs"],
+  // Last: it empties the invitation outbox that earlier probes filled.
+  ["Invitation sending", "invitation-sending-probe.cjs"],
 ];
 
 test(

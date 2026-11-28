@@ -370,7 +370,9 @@ async function answers(response, status, message) {
           db,
           createOutboxCipher(KEY),
           { send: async (message) => sent.push(message.token) },
-          (email, token) => ({ email, token }),
+          (invitation) => invitation,
+          // Rows of earlier probes cannot be decrypted with this key.
+          () => {},
         )
       )
         assert.ok((attempts += 1) < 500, "delivery did not finish");

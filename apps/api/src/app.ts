@@ -10,11 +10,13 @@ import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { AccessGuard, PublicRoute } from "./access";
 import { InvitationAcceptanceModule } from "./invitation-acceptance-module";
 import { InvitationModule } from "./invitation-module";
+import { InvitationSenderModule } from "./invitation-sender-module";
 import { LoginModule } from "./login-module";
 import { MemberModule } from "./member-module";
 import { createConfiguredOutboxCipher } from "./outbox-encryption";
 import { PendingInvitationModule } from "./pending-invitation-module";
 import { readPublicUrl } from "./public-url";
+import { createConfiguredSmtpMailer } from "./smtp-mailer";
 import { readTrustedProxies } from "./trusted-proxies";
 
 interface HealthResponse {
@@ -75,6 +77,28 @@ function canIssueInvitations(): boolean {
   }
 }
 
+/** Sending queued invitations also needs complete SMTP settings. */
+function canSendInvitations(): boolean {
+  try {
+    createConfiguredSmtpMailer(process.env);
+    return true;
+  } catch (error) {
+    Logger.warn(
+      `Invitation sending disabled: ${(error as Error).message}`,
+      "AppModule",
+    );
+    return false;
+  }
+}
+
+/** Issuing and, with SMTP, sending invitations. */
+function invitationModules() {
+  if (!canIssueInvitations()) return [];
+  return canSendInvitations()
+    ? [InvitationModule, InvitationSenderModule]
+    : [InvitationModule];
+}
+
 export async function createApp() {
   const proxies = readLoginProxies();
   const modules = proxies
@@ -83,7 +107,7 @@ export async function createApp() {
         InvitationAcceptanceModule,
         PendingInvitationModule,
         MemberModule,
-        ...(canIssueInvitations() ? [InvitationModule] : []),
+        ...invitationModules(),
       ]
     : [];
   const app = await NestFactory.create<INestApplication & ExpressSettings>({

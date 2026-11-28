@@ -50,10 +50,26 @@ con `email` y `role`. Requiere una sesión con el rol `Administrador` en esa
 organización, JSON y el origen de `APP_PUBLIC_URL`. Responde 202 sin devolver el
 token, 400 si el correo o el rol no son válidos y 409 si ya hay una invitación
 vigente o la persona ya es miembro. Cada organización puede encolar hasta 50
-invitaciones en 24 horas; al superar ese cupo responde 429. Todavía no se envía
-ningún correo. La ruta solo existe con el login habilitado y
-`INVITATION_OUTBOX_ENCRYPTION_KEY` configurada con 32 bytes en base64 (por
-ejemplo, `openssl rand -base64 32`).
+invitaciones en 24 horas; al superar ese cupo responde 429. La ruta solo existe
+con el login habilitado y `INVITATION_OUTBOX_ENCRYPTION_KEY` configurada con 32
+bytes en base64 (por ejemplo, `openssl rand -base64 32`).
+
+La API envía por correo las invitaciones encoladas cuando, además, están
+configuradas `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (`true` para TLS desde el
+inicio, `false` para exigir STARTTLS), `SMTP_USER`, `SMTP_PASSWORD` y
+`SMTP_FROM` (`correo@dominio` o `Nombre <correo@dominio>`). Si falta alguna, o
+si `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` o `SMTP_FROM` no tienen una forma
+válida, la aplicación la nombra en un aviso y no envía nada. La conexión exige
+TLS con un certificado válido y siempre inicia sesión, así que el Mailpit del
+Compose, sin esa configuración, no sirve para probar el envío. La cola se revisa
+cada 5 segundos. Un envío fallido queda
+registrado sin direcciones ni tokens y se reintenta con una espera creciente de
+hasta una hora, mientras la invitación siga vigente. Un envío interrumpido se
+reintenta a los 5 minutos, de modo que el mismo enlace puede llegar repetido.
+Una invitación revocada mientras se está enviando llega con un enlace que ya no
+sirve. El correo enlaza a `invitacion#token=…` bajo `APP_PUBLIC_URL`; esa página
+todavía no existe, por lo que conviene no configurar SMTP en producción hasta
+que esté disponible.
 
 Con la misma sesión de administrador, `GET` sobre esa ruta lista las
 invitaciones vigentes (`id`, correo, rol y vencimiento) y

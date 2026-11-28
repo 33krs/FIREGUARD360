@@ -14,103 +14,159 @@ function load() {
   return exports;
 }
 
-test("delivery marks successful delivery and schedules retry after failure", async () => {
-  const { deliverInvitation } = load();
-  const updates = [];
-  const row = {
-    invitationId: "id",
-    encryptedToken: "cipher",
-    attempts: 0,
-    invitation: {
-      emailCanonical: "a@example.test",
-      expiresAt: new Date("2030-01-01"),
-      consumedAt: null,
-    },
-  };
-  const tx = {
-    $queryRaw: async () => [{ invitationId: "id" }],
-    invitationOutbox: {
-      findUniqueOrThrow: async () => row,
-      update: async (args) => updates.push(args.data),
-    },
-  };
-  const db = {
-    invitationOutbox: tx.invitationOutbox,
-    $transaction: async (fn) => fn(tx),
-  };
-  const now = new Date("2029-01-01");
-  const cipher = { decrypt: () => "token" };
-  const buildMessage = () => ({
-    to: "a@example.test",
-    subject: "Invitation",
-    text: "link",
-  });
-  await deliverInvitation(
-    db,
-    cipher,
-    { send: async () => {} },
-    buildMessage,
-    now,
-  );
-  assert.equal(updates[1].sentAt.getTime(), now.getTime());
-  await deliverInvitation(
-    db,
-    cipher,
-    {
-      send: async () => {
-        throw Error("failed");
-      },
-    },
-    buildMessage,
-    now,
-  );
-  assert.equal(updates[3].attempts.increment, 1);
-  assert.ok(updates[3].nextAttemptAt > now);
-});
+const NOW = new Date("2029-01-01T00:00:00Z");
 
-test("reservation commits before SMTP begins", async () => {
-  const { deliverInvitation } = load();
-  let transactionActive = false;
-  let claimPersisted = false;
+/** One due invitation; every write is recorded. */
+function fakeDatabase({ attempts = 0, due = true } = {}) {
+  const writes = [];
+  const state = { inTransaction: false };
   const row = {
     invitationId: "id",
     encryptedToken: "cipher",
-    attempts: 0,
+    attempts,
     invitation: {
       emailCanonical: "a@example.test",
+      role: "Consulta",
       expiresAt: new Date("2030-01-01"),
-      consumedAt: null,
+      organization: { name: "Brigada" },
     },
   };
-  const update = async ({ data }) => {
-    if (data.claimedAt) claimPersisted = true;
+  const invitationOutbox = {
+    findUniqueOrThrow: async () => row,
+    update: async (args) => writes.push(args),
+    updateMany: async (args) => writes.push(args),
   };
   const tx = {
-    $queryRaw: async () => [{ invitationId: "id" }],
-    invitationOutbox: { findUniqueOrThrow: async () => row, update },
+    $queryRaw: async () => (due ? [{ invitationId: "id", now: NOW }] : []),
+    invitationOutbox,
   };
   const db = {
-    invitationOutbox: { update },
+    invitationOutbox,
     $transaction: async (fn) => {
-      transactionActive = true;
+      state.inTransaction = true;
       try {
         return await fn(tx);
       } finally {
-        transactionActive = false;
+        state.inTransaction = false;
       }
     },
   };
-  await deliverInvitation(
+  return { db, state, writes };
+}
+
+const cipher = { decrypt: () => "token" };
+const buildMessage = ({ email, token }) => ({
+  to: email,
+  subject: "Invitation",
+  text: token,
+});
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("the claim commits before sending and the delivery is recorded", async () => {
+  const { deliverInvitation } = load();
+  const { db, state, writes } = fakeDatabase();
+  const built = [];
+  const sent = await deliverInvitation(
     db,
-    { decrypt: () => "token" },
+    cipher,
     {
       send: async () => {
-        assert.equal(transactionActive, false);
-        assert.equal(claimPersisted, true);
+        assert.equal(state.inTransaction, false);
+        assert.deepEqual(plain(writes[0].data), plain({ claimedAt: NOW }));
       },
     },
-    () => ({ to: "a@example.test", subject: "x", text: "x" }),
-    new Date("2029-01-01"),
+    (invitation) => {
+      built.push(invitation);
+      return buildMessage(invitation);
+    },
+    () => assert.fail("no failure expected"),
   );
-  assert.equal(claimPersisted, true);
+  assert.equal(sent, true);
+  assert.deepEqual(plain(built), [
+    {
+      email: "a@example.test",
+      token: "token",
+      role: "Consulta",
+      organizationName: "Brigada",
+      expiresAt: "2030-01-01T00:00:00.000Z",
+    },
+  ]);
+  assert.deepEqual(
+    plain(writes[1].data),
+    plain({ attempts: { increment: 1 }, sentAt: NOW, claimedAt: null }),
+  );
+});
+
+test("a failed send releases only its own claim and waits longer each time", async () => {
+  const { deliverInvitation } = load();
+  for (const [attempts, wait] of [
+    [0, 60_000],
+    [2, 4 * 60_000],
+    [20, 60 * 60_000],
+  ]) {
+    const { db, writes } = fakeDatabase({ attempts });
+    const failures = [];
+    const processed = await deliverInvitation(
+      db,
+      cipher,
+      {
+        send: async () => {
+          throw Object.assign(Error("secret"), { reason: "EAUTH 535" });
+        },
+      },
+      buildMessage,
+      (failure) => failures.push(failure),
+    );
+    assert.equal(processed, true);
+    assert.deepEqual(plain(failures), [
+      { invitationId: "id", reason: "EAUTH 535" },
+    ]);
+    assert.deepEqual(
+      plain(writes[1]),
+      plain({
+        where: { invitationId: "id", claimedAt: NOW, sentAt: null },
+        data: {
+          claimedAt: null,
+          attempts: { increment: 1 },
+          nextAttemptAt: new Date(NOW.getTime() + wait),
+        },
+      }),
+    );
+  }
+});
+
+test("a failure is reported without the error's own text", async () => {
+  const { deliverInvitation } = load();
+  const fail = () => {
+    throw Error("a@example.test token");
+  };
+  for (const [options, reason] of [
+    [{ cipher: { decrypt: fail } }, "the stored token could not be decrypted"],
+    [{ send: fail }, "sending failed"],
+  ]) {
+    const { db } = fakeDatabase();
+    const failures = [];
+    await deliverInvitation(
+      db,
+      options.cipher ?? cipher,
+      { send: async () => (options.send ?? (() => {}))() },
+      buildMessage,
+      (failure) => failures.push(failure),
+    );
+    assert.deepEqual(plain(failures), [{ invitationId: "id", reason }]);
+  }
+});
+
+test("nothing is written when nothing is due", async () => {
+  const { deliverInvitation } = load();
+  const { db, writes } = fakeDatabase({ due: false });
+  const processed = await deliverInvitation(
+    db,
+    cipher,
+    { send: async () => assert.fail("nothing to send") },
+    buildMessage,
+    () => assert.fail("no failure expected"),
+  );
+  assert.equal(processed, false);
+  assert.equal(writes.length, 0);
 });
