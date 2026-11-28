@@ -64,8 +64,12 @@ TLS con un certificado válido y siempre inicia sesión, así que el Mailpit del
 Compose, sin esa configuración, no sirve para probar el envío. La cola se revisa
 cada 5 segundos. Un envío fallido queda registrado sin direcciones ni tokens y
 se reintenta con una espera creciente de hasta una hora, mientras la invitación
-siga vigente. Un envío interrumpido se
-reintenta a los 5 minutos, de modo que el mismo enlace puede llegar repetido. Una
+siga vigente. Al recibir `SIGTERM` o `SIGINT`, la API espera al envío en curso,
+cierra las conexiones abiertas, incluidas las de solicitudes sin responder, y
+sale. A los 25 segundos corta lo que siga en curso; las señales repetidas se
+ignoran. El plazo de parada de quien la ejecuta debe ser mayor (Docker espera 10
+segundos por defecto). Si un envío queda interrumpido, se reintenta a los 5
+minutos, de modo que el mismo enlace puede llegar repetido. Una
 invitación revocada mientras se está enviando llega con un enlace que ya no
 sirve. El correo enlaza a `invitacion#token=…` bajo `APP_PUBLIC_URL`, así que
 esa dirección debe ser la pública de la propia API.

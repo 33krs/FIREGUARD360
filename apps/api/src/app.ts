@@ -110,10 +110,11 @@ export async function createApp() {
         ...invitationModules(),
       ]
     : [];
-  const app = await NestFactory.create<INestApplication & ExpressSettings>({
-    module: AppModule,
-    imports: modules,
-  });
+  const app = await NestFactory.create<INestApplication & ExpressSettings>(
+    { module: AppModule, imports: modules },
+    // Closing would otherwise wait for clients that never finish a request.
+    { forceCloseConnections: true },
+  );
   // Without this setting Express ignores forwarded client addresses.
   if (proxies?.length) app.set("trust proxy", proxies);
   return app;

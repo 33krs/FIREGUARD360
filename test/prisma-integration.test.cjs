@@ -37,8 +37,10 @@ const PROBES = [
   ["Invitation revocation", "invitation-revocation-probe.cjs"],
   ["Member removal", "member-removal-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],
-  // Last: it empties the invitation outbox that earlier probes filled.
+  // Last: these empty the invitation outbox that earlier probes filled.
   ["Invitation sending", "invitation-sending-probe.cjs"],
+  // Waits out the shutdown limit.
+  ["Shutdown", "shutdown-probe.cjs", { limit: 120000 }],
 ];
 
 test(
