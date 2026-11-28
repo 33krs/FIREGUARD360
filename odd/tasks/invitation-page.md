@@ -32,3 +32,8 @@ Branch: `feat/invitation-page` from `main` (`676f2fe`) | Delivery: ask-on-risk |
 - Recheck of B2 (independent): resolved, S7 met. One Ctrl+C through `pnpm start` in a real terminal and group signals recorded the send; a mute database still ends at the limit despite repeated signals.
 - Further known limit: in an interactive shell, a third Ctrl+C makes pnpm exit while `node` finishes in the background; with pnpm as the terminal's own command, the hang-up then ends `node` without recording the send.
 - Final checks: the stop tests moved to `scripts/fixtures/shutdown-probe.cjs`. The page-only commit passed alone (integration with browser 24/24, unit tests 70 with 1 skipped); with the stop commit, integration with browser 25/25, unit tests 70 with 1 skipped, typecheck, architecture, eslint on the changed paths and prettier clean.
+- Native review (granted by the user; risk, resilience and reliability lenses; range `676f2fe..6b41399`, high, 1208 lines): approved and acknowledged, lineage `review-fd3836fc5b309601`. No blocking findings, no correction. Open findings:
+  - A failed logout is ignored and the page still reports success, leaving a session on that browser (the session cookie lasts 90 days); no test makes logout fail. Follow-up before SMTP is enabled in production.
+  - A stop cuts requests in flight: an acceptance can commit while the page reports a connection failure, and a retry says it was already used. No test covers it.
+  - A 429 from `accept` would show the generic message (the route has no rate limit today).
+  - The mute-database stop test is timed against the 25 s limit and adds about 25 s to each integration run.
