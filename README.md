@@ -55,6 +55,15 @@ ningún correo. La ruta solo existe con el login habilitado y
 `INVITATION_OUTBOX_ENCRYPTION_KEY` configurada con 32 bytes en base64 (por
 ejemplo, `openssl rand -base64 32`).
 
+Una invitación se acepta enviando JSON desde el origen de `APP_PUBLIC_URL`, y
+estas rutas existen con el login habilitado, sin necesitar la clave anterior.
+`POST /api/v1/invitations/accept-new` es pública: con `token` y `password` (de 8
+a 128 caracteres) crea la cuenta del correo invitado, con el rol de la
+invitación y sin iniciar sesión. Admite 5 solicitudes por minuto por dirección
+de cliente, así que detrás de un proxy también necesita `TRUSTED_PROXIES`.
+Quien ya tiene cuenta inicia sesión y usa `POST /api/v1/invitations/accept` con
+`token`. El token vence a las 24 horas y sirve una sola vez.
+
 `POST /api/v1/logout` termina la sesión de la solicitud y borra su cookie.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
 de la cuenta continúan.

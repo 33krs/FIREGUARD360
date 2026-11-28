@@ -8,6 +8,7 @@ import {
 } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { AccessGuard, PublicRoute } from "./access";
+import { InvitationAcceptanceModule } from "./invitation-acceptance-module";
 import { InvitationModule } from "./invitation-module";
 import { LoginModule } from "./login-module";
 import { createConfiguredOutboxCipher } from "./outbox-encryption";
@@ -75,7 +76,11 @@ function canIssueInvitations(): boolean {
 export async function createApp() {
   const proxies = readLoginProxies();
   const modules = proxies
-    ? [LoginModule, ...(canIssueInvitations() ? [InvitationModule] : [])]
+    ? [
+        LoginModule,
+        InvitationAcceptanceModule,
+        ...(canIssueInvitations() ? [InvitationModule] : []),
+      ]
     : [];
   const app = await NestFactory.create<INestApplication & ExpressSettings>({
     module: AppModule,

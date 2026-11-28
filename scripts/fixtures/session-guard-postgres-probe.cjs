@@ -23,7 +23,6 @@ const { createDatabaseClient } = require(path.join(root, "database.js"));
 const { AccessGuard, AuthenticatedRoute, SESSION_ACCOUNT } = require(
   path.join(root, "access.js"),
 );
-const { PublicRoute } = require(path.join(root, "access.js"));
 const { LoginController } = require(path.join(root, "login-controller.js"));
 const { InvitationAcceptanceController } = require(
   path.join(root, "invitation-acceptance-controller.js"),
@@ -179,17 +178,6 @@ Req()(ProtectedController.prototype, "get", 0);
         headers: { "content-type": type, origin },
         body: JSON.stringify({ token: newcomer.token, password }),
       });
-    // Without a public marker the guard keeps the route closed.
-    assert.equal((await join()).status, 403);
-    // Only this isolated test process marks the route public.
-    PublicRoute()(
-      InvitationAcceptanceController.prototype,
-      "acceptNew",
-      Object.getOwnPropertyDescriptor(
-        InvitationAcceptanceController.prototype,
-        "acceptNew",
-      ),
-    );
     const short = await join({ password: "1234567" });
     assert.equal(short.status, 400);
     assert.equal(
