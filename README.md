@@ -62,14 +62,13 @@ si `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` o `SMTP_FROM` no tienen una forma
 válida, la aplicación la nombra en un aviso y no envía nada. La conexión exige
 TLS con un certificado válido y siempre inicia sesión, así que el Mailpit del
 Compose, sin esa configuración, no sirve para probar el envío. La cola se revisa
-cada 5 segundos. Un envío fallido queda
-registrado sin direcciones ni tokens y se reintenta con una espera creciente de
-hasta una hora, mientras la invitación siga vigente. Un envío interrumpido se
-reintenta a los 5 minutos, de modo que el mismo enlace puede llegar repetido.
-Una invitación revocada mientras se está enviando llega con un enlace que ya no
-sirve. El correo enlaza a `invitacion#token=…` bajo `APP_PUBLIC_URL`; esa página
-todavía no existe, por lo que conviene no configurar SMTP en producción hasta
-que esté disponible.
+cada 5 segundos. Un envío fallido queda registrado sin direcciones ni tokens y
+se reintenta con una espera creciente de hasta una hora, mientras la invitación
+siga vigente. Un envío interrumpido se
+reintenta a los 5 minutos, de modo que el mismo enlace puede llegar repetido. Una
+invitación revocada mientras se está enviando llega con un enlace que ya no
+sirve. El correo enlaza a `invitacion#token=…` bajo `APP_PUBLIC_URL`, así que
+esa dirección debe ser la pública de la propia API.
 
 Con la misma sesión de administrador, `GET` sobre esa ruta lista las
 invitaciones vigentes (`id`, correo, rol y vencimiento) y
@@ -93,6 +92,13 @@ invitación y sin iniciar sesión. Admite 5 solicitudes por minuto por direcció
 de cliente, así que detrás de un proxy también necesita `TRUSTED_PROXIES`.
 Quien ya tiene cuenta inicia sesión y usa `POST /api/v1/invitations/accept` con
 `token`. El token vence a las 24 horas y sirve una sola vez.
+
+El enlace del correo abre `GET /invitacion`, una página pública que la API sirve
+cuando el login está habilitado. Lee el token que sigue a `#`, que el navegador
+no envía al servidor, y permite crear la cuenta o, con una cuenta existente,
+iniciar sesión, aceptar y cerrar esa sesión. Usa direcciones relativas, de modo
+que funciona también si `APP_PUBLIC_URL` incluye una ruta que el proxy quita
+antes de llegar a la API. No hay recuperación de contraseña.
 
 `POST /api/v1/logout` termina la sesión de la solicitud y borra su cookie.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
