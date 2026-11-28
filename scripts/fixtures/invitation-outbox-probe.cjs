@@ -28,8 +28,20 @@ const state = async () =>
     organizationId: org.id,
     email: " Concurrent+Alias@EXAMPLE.TEST ",
     role: "Consulta",
-    invitedByAccountId: randomUUID(),
+    invitedByAccountId: undefined,
   };
+  const inviter = await db.account.create({
+    data: { emailCanonical: `${randomUUID()}@example.test` },
+  });
+  for (const { id } of [org, org2])
+    await db.user.create({
+      data: {
+        organizationId: id,
+        accountId: inviter.id,
+        role: "Administrador",
+      },
+    });
+  input.invitedByAccountId = inviter.id;
   const attempts = await Promise.allSettled(
     Array.from({ length: 12 }, (_, i) =>
       queueInvitation(db, cipher, {

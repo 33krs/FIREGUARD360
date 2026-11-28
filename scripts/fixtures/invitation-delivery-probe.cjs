@@ -1,13 +1,19 @@
 const console = require("node:console");
 const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
 const path = process.env.RUNTIME_DIR + "/";
 const { createDatabaseClient } = require(path + "database.js");
 const { queueInvitation } = require(path + "invitation-outbox.js");
-const INVITER = "11111111-1111-4111-8111-111111111111";
 const { deliverInvitation } = require(path + "invitation-delivery.js");
 const db = createDatabaseClient(process.env.DATABASE_URL);
 (async () => {
   const org = await db.organization.create({ data: { name: "test" } });
+  const { id: INVITER } = await db.account.create({
+    data: { emailCanonical: `${randomUUID()}@example.test` },
+  });
+  await db.user.create({
+    data: { organizationId: org.id, accountId: INVITER, role: "Administrador" },
+  });
   const cipher = { encrypt: () => "encrypted", decrypt: () => "secret" };
   await queueInvitation(db, cipher, {
     organizationId: org.id,

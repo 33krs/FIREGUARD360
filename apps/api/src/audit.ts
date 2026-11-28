@@ -12,6 +12,11 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       after: { accountId: string; role: UserRole };
     }
   | {
+      action: "member.removed";
+      actorAccountId: string;
+      before: { accountId: string | null; role: UserRole };
+    }
+  | {
       action: "invitation.issued";
       actorAccountId: string;
       after: { role: UserRole; expiresAt: string };
@@ -32,6 +37,7 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
 
 const ENTITY_TYPES = {
   "administrator.bootstrapped": "User",
+  "member.removed": "User",
   "invitation.issued": "Invitation",
   "invitation.revoked": "Invitation",
   "invitation.accepted": "Invitation",

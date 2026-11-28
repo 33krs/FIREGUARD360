@@ -1,4 +1,4 @@
-import type { PrismaClient } from "./generated/prisma/client";
+import type { Prisma, PrismaClient } from "./generated/prisma/client";
 import { recordAudit } from "./audit";
 import { forOrganization } from "./organization-scope";
 
@@ -32,6 +32,28 @@ export function listPendingInvitations(
 }
 
 /**
+ * Expire an invitation the caller has locked and found pending, and record who
+ * did it.
+ */
+export async function expireInvitation(
+  tx: Prisma.TransactionClient,
+  input: RevocationInput & { expiresAt: Date; now: Date },
+): Promise<void> {
+  await tx.invitation.update({
+    where: { id: input.invitationId },
+    data: { expiresAt: input.now },
+  });
+  await recordAudit(tx, {
+    organizationId: input.organizationId,
+    actorAccountId: input.revokedByAccountId,
+    action: "invitation.revoked",
+    entityId: input.invitationId,
+    before: { expiresAt: input.expiresAt.toISOString() },
+    after: { expiresAt: input.now.toISOString() },
+  });
+}
+
+/**
  * Revoke by expiring now, which accepting, delivering and issuing already
  * honor. The caller must authorize the administrator.
  */
@@ -57,17 +79,10 @@ export async function revokeInvitation(
       { now: Date }[]
     >`SELECT clock_timestamp() AS now`;
     if (invitation.expiresAt <= now) throw new InvitationNotPending();
-    await tx.invitation.update({
-      where: { id: input.invitationId },
-      data: { expiresAt: now },
-    });
-    await recordAudit(tx, {
-      organizationId: input.organizationId,
-      actorAccountId: input.revokedByAccountId,
-      action: "invitation.revoked",
-      entityId: input.invitationId,
-      before: { expiresAt: invitation.expiresAt.toISOString() },
-      after: { expiresAt: now.toISOString() },
+    await expireInvitation(tx, {
+      ...input,
+      expiresAt: invitation.expiresAt,
+      now,
     });
   }, options);
 }

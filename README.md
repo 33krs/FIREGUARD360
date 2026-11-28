@@ -62,6 +62,13 @@ revoca una: vence en ese momento y su token deja de servir. Responde 409 si ya
 fue aceptada y 404 si no está vigente en la organización. No necesitan la clave
 anterior. Una invitación revocada sigue contando para el cupo de 24 horas.
 
+`GET /api/v1/organizations/:organizationId/members` lista a los miembros (`id`,
+correo y rol) y `DELETE .../members/:memberId`, desde ese mismo origen, quita a
+uno: pierde el acceso en su siguiente solicitud, su cuenta se conserva y se
+revocan las invitaciones vigentes que emitió o que van dirigidas a su correo.
+Nadie puede quitarse a sí mismo (409), así que la organización no queda sin
+administrador. Para volver hace falta una invitación nueva.
+
 Una invitación se acepta enviando JSON desde el origen de `APP_PUBLIC_URL`, y
 estas rutas existen con el login habilitado, sin necesitar la clave anterior.
 `POST /api/v1/invitations/accept-new` es pública: con `token` y `password` (de 8
