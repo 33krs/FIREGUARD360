@@ -13,6 +13,9 @@ const modules = path.join(root, "apps/api/node_modules");
 const PUBLIC = [
   "HealthController.health",
   "InvitationAcceptanceController.acceptNew",
+  "InvitationPageController.page",
+  "InvitationPageController.script",
+  "InvitationPageController.style",
   "LoginController.login",
 ];
 const CLOSED = [];

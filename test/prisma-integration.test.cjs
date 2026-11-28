@@ -36,8 +36,11 @@ const PROBES = [
   ["Acceptance exposure", "acceptance-exposure-probe.cjs"],
   ["Invitation revocation", "invitation-revocation-probe.cjs"],
   ["Member removal", "member-removal-probe.cjs"],
-  // Last: it empties the invitation outbox that earlier probes filled.
+  ["Invitation page", "invitation-page-probe.cjs"],
+  // Last: these empty the invitation outbox that earlier probes filled.
   ["Invitation sending", "invitation-sending-probe.cjs"],
+  // Waits out the shutdown limit.
+  ["Shutdown", "shutdown-probe.cjs", { limit: 120000 }],
 ];
 
 test(
@@ -236,6 +239,19 @@ test(
           env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
           ...options,
         }),
+      );
+    if (process.env.FIREGUARD_BROWSER_INTEGRATION === "1")
+      await check("Invitation page browser", () =>
+        runProbe(
+          "Invitation page browser",
+          path.join(
+            __dirname,
+            "../scripts/fixtures/invitation-page-browser-probe.cjs",
+          ),
+          {
+            env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+          },
+        ),
       );
     const diff = prisma([
       "migrate",
