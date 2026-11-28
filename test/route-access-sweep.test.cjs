@@ -21,7 +21,11 @@ const PUBLIC = [
 ];
 const CLOSED = [];
 // These run on load, so they are not required and must not declare routes.
-const ENTRY_POINTS = ["cli/bootstrap-administrator.ts", "main.ts"];
+const ENTRY_POINTS = [
+  "cli/bootstrap-administrator.ts",
+  "cli/create-organization.ts",
+  "main.ts",
+];
 const ORGANIZATION = "api/v1/organizations/:organizationId";
 
 function sourceModules(directory = source) {

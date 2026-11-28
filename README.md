@@ -143,11 +143,37 @@ Hay autenticación por sesión y un filtro de organización en la aplicación, q
 todavía ninguna ruta usa; no hay RLS. No debe utilizarse como garantía de
 aislamiento multiinquilino en producción.
 
-Para crear el primer administrador de una organización existente, un operador
-con acceso administrativo al servidor puede ejecutar `corepack pnpm --filter
+Las organizaciones se crean desde el servidor; no hay una ruta para hacerlo. Un
+operador con acceso administrativo ejecuta `corepack pnpm --filter
 @fireguard/api build` y luego `corepack pnpm --filter @fireguard/api
-bootstrap:administrator` en una terminal interactiva segura, con `DATABASE_URL`
-configurada en el entorno. El comando solicita el identificador de organización,
+create:organization` en una terminal interactiva, con `DATABASE_URL` y la misma
+`INVITATION_OUTBOX_ENCRYPTION_KEY` que la API. Con el identificador vacío, pide
+el nombre (de 1 a 100 caracteres, en una sola línea; puede repetirse) y el
+correo del administrador. En un solo paso crea la organización e invita a esa
+persona con el rol `Administrador`, sin crear su cuenta, y muestra el
+identificador. La API envía el correo si tiene SMTP configurado, y la persona
+acepta en `GET /invitacion` eligiendo su propia contraseña, que el operador
+nunca conoce.
+
+Antes de guardar, el comando muestra lo que va a hacer y pide escribir `yes`
+(sin distinguir mayúsculas); cualquier otra respuesta cancela sin guardar nada. Revise el correo: quien reciba
+la invitación puede quedar como administrador y el comando no puede cancelarla.
+Si no puede confirmar que se guardó (por ejemplo, la conexión se corta al final),
+lo dice y muestra el identificador; al ejecutarlo de nuevo con ese identificador,
+responde que la organización no existe (no se guardó) o que hay una invitación
+vigente (sí se guardó). Si la conexión se cortó mientras se guardaba, espere un
+momento antes de comprobarlo. Al reinvitar, si no se había guardado, esa segunda
+ejecución invita en el momento.
+
+Si la invitación vence, el mismo comando con el identificador de la
+organización invita de nuevo, mientras la organización no tenga administrador ni
+una invitación vigente para uno. La auditoría registra ambas acciones sin autor.
+
+Si no hay correo disponible, para crear el primer administrador de una
+organización existente, el operador puede ejecutar `corepack pnpm --filter
+@fireguard/api bootstrap:administrator` en una terminal interactiva segura, con
+`DATABASE_URL` configurada en el entorno. El comando solicita el identificador
+de organización,
 correo y contraseña sin mostrar esta última. No admite argumentos ni entrada
 redirigida. Si la cuenta ya existe, debe introducirse su contraseña actual; esta
 no se modifica. El comando rechaza cuentas sin contraseña y organizaciones que
