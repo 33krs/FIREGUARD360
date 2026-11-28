@@ -13,10 +13,12 @@ Branch: `feat/member-removal` from `main` (`a7cf0f8`) | Delivery: ask-on-risk | 
 - S7: Issuing an invitation checks again, under the organization lock, that the inviter is still an administrator: 403 otherwise.
 - S8: Accepting an invitation while its sender is removed does not deadlock: whichever happens first wins.
 - S9: Out of scope: changing roles, pagination. No migration.
+- S10: Removing someone takes the same number of statements however many invitations it revokes. Stored results and audit events are those of S5.
 
 ## Tasks
 
 - T1 [S1-S8] inline — complete — member routes and the inviter check; high-risk items 1 and 2
+- T2 [S10] inline — complete — revoke in bulk; high-risk item 1
 
 ## Log
 
@@ -29,3 +31,6 @@ Branch: `feat/member-removal` from `main` (`a7cf0f8`) | Delivery: ask-on-risk | 
 - Limit: removal runs two statements per revoked invitation within the 5 s transaction limit. With 50 pending it took 113 ms locally and 2.7 s with 20 ms of added latency; with 50 ms added it answers 500 and changes nothing. Revoking in bulk would remove this.
 - From before this change: with a server default stricter than read committed, an acceptance that loses to a removal answers 500.
 - Native review of `2341afb` (high, item 1; risk, resilience and reliability lenses; granted by the user): approved and acknowledged. Non-blocking: all three lenses flag the removal's per-invitation statements, since the person being removed controls how many invitations are pending (at most the 50 daily) and under high latency could not be removed; revoking in bulk is the suggested fix. Also: the probe's race cases rely on fixed waits; the unit test does not cover the 403 mapping, only the probe does. The note that the list could show a missing email does not apply today: nothing deletes or renames accounts.
+- L2: User: "si, arreglalo" (revoke in bulk before publishing, after the review finding that the person being removed controls how many invitations are pending).
+- T2 evidence: the new probe case failed first (500, the transaction expired with 6 invitations and slow statements), then passed.
+- Independent verification of T2: no blockers; stored rows and audit events match the previous code, injected failures roll back, and with 51 pending and 200 ms of added latency per write the removal takes 3.7 s (the previous code failed from 50 ms). Its note that looping only one of the two statements still passed was fixed with 8 invitations.

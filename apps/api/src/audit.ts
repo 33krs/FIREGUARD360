@@ -43,12 +43,22 @@ const ENTITY_TYPES = {
   "invitation.accepted": "Invitation",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
+function toRow(entry: AuditEntry) {
+  return { ...entry, entityType: ENTITY_TYPES[entry.action] };
+}
+
 /** Call inside the transaction that makes the change, so both happen or neither. */
 export async function recordAudit(
   tx: Prisma.TransactionClient,
   entry: AuditEntry,
 ): Promise<void> {
-  await tx.auditEvent.create({
-    data: { ...entry, entityType: ENTITY_TYPES[entry.action] },
-  });
+  await tx.auditEvent.create({ data: toRow(entry) });
+}
+
+/** Like `recordAudit`, in one statement however many entries there are. */
+export async function recordAudits(
+  tx: Prisma.TransactionClient,
+  entries: AuditEntry[],
+): Promise<void> {
+  await tx.auditEvent.createMany({ data: entries.map(toRow) });
 }

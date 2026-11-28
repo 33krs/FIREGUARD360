@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "./generated/prisma/client";
 import { assertStillAdministrator } from "./administrator";
 import { recordAudit } from "./audit";
 import { forOrganization } from "./organization-scope";
-import { expireInvitation } from "./pending-invitations";
+import { expireInvitations } from "./pending-invitations";
 
 /** The organization has no member with that identifier. */
 export class MemberNotFound extends Error {}
@@ -70,16 +70,12 @@ async function revokeInvitationsOf(
   const [{ now }] = await tx.$queryRaw<
     { now: Date }[]
   >`SELECT clock_timestamp() AS now`;
-  for (const { id, expiresAt } of invitations) {
-    if (expiresAt <= now) continue;
-    await expireInvitation(tx, {
-      organizationId: input.organizationId,
-      invitationId: id,
-      revokedByAccountId: input.removedByAccountId,
-      expiresAt,
-      now,
-    });
-  }
+  await expireInvitations(tx, {
+    organizationId: input.organizationId,
+    revokedByAccountId: input.removedByAccountId,
+    now,
+    invitations: invitations.filter(({ expiresAt }) => expiresAt > now),
+  });
 }
 
 /** Delete the membership, never the account. The caller must authorize first. */

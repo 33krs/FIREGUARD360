@@ -62,6 +62,28 @@ async function withTrigger(db, { event, table, body, deferred }, run) {
   }
 }
 
+/** Delay every statement that changes invitations or writes the audit log. */
+async function withSlowStatements(db, run) {
+  await db.$executeRawUnsafe(
+    `CREATE FUNCTION slow_statement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.6); RETURN NULL; END; $$`,
+  );
+  const targets = [
+    ["UPDATE", "Invitation"],
+    ["INSERT", "AuditEvent"],
+  ];
+  for (const [event, table] of targets)
+    await db.$executeRawUnsafe(
+      `CREATE TRIGGER slow_statement BEFORE ${event} ON "${table}" FOR EACH STATEMENT EXECUTE FUNCTION slow_statement()`,
+    );
+  try {
+    return await run();
+  } finally {
+    for (const [, table] of targets)
+      await db.$executeRawUnsafe(`DROP TRIGGER slow_statement ON "${table}"`);
+    await db.$executeRawUnsafe(`DROP FUNCTION slow_statement()`);
+  }
+}
+
 /** Send the second request while the first one is still inside its transaction. */
 const overlap = (db, table, delay, first, second) =>
   withTrigger(
@@ -350,6 +372,34 @@ async function answers(response, status, message) {
         accountId: null,
         role: "Consulta",
       });
+
+      // The person being removed controls how many invitations are pending, so
+      // removal must not take a round trip for each of them.
+      const prolific = await member("Administrador");
+      const many = [];
+      // Eight: looping either statement alone already passes the time limit.
+      for (let count = 0; count < 8; count += 1)
+        many.push(await addressed(prolific.emailCanonical, organization));
+      await withSlowStatements(db, async () =>
+        answers(await remove(call, prolific.memberId), 200),
+      );
+      for (const invitation of many)
+        assert.equal(await pending(invitation), false);
+      const closedAtOnce = await events(
+        "invitation.revoked",
+        many.map(({ id }) => id),
+      );
+      assert.equal(closedAtOnce.length, many.length);
+      for (const row of closedAtOnce) {
+        assert.equal(row.organizationId, organization);
+        assert.equal(row.actorAccountId, admin.id);
+        assert.equal(row.entityType, "Invitation");
+        assert.equal(
+          row.before.expiresAt,
+          many.find(({ id }) => id === row.entityId).expiresAt.toISOString(),
+        );
+        assert.ok(row.after.expiresAt < row.before.expiresAt);
+      }
     });
 
     // Two administrators who remove each other leave one of them.
