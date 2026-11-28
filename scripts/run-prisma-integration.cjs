@@ -25,13 +25,19 @@ try {
           : "0",
       },
       stdio: "inherit",
-      timeout: 120000,
+      // Safety net only: each step has its own limit. Reaching this one kills
+      // the test from outside, without its cleanup.
+      timeout: 300000,
     },
   );
   if (result.error) {
     process.stderr.write(
       `Integration test runner failed: ${result.error.message}\n`,
     );
+    if (result.error.code === "ETIMEDOUT")
+      process.stderr.write(
+        "A test database may still be running: docker ps -a --filter name=fireguard-i13-\n",
+      );
     process.exitCode = 1;
   } else {
     process.exitCode = result.status === null ? 1 : result.status;

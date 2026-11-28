@@ -5,10 +5,43 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { runProbe } = require("../scripts/run-probe.cjs");
+
+// Checks against the shared test database, in the order they run. Each gets its
+// own process and time limit (60 s unless stated).
+const PROBES = [
+  ["Invitation delivery", "invitation-delivery-probe.cjs"],
+  ["Login service", "login-service-probe.cjs"],
+  ["Session service", "session-service-probe.cjs"],
+  ["Session guard HTTP", "session-guard-postgres-probe.cjs"],
+  ["Role permission", "role-permission-probe.cjs"],
+  ["Organization scope", "organization-scope-probe.cjs"],
+  ["Audit", "audit-probe.cjs"],
+  ["Invitation outbox", "invitation-outbox-probe.cjs"],
+  ["Invitation acceptance", "invitation-acceptance-probe.cjs"],
+  // The output of these two has always been left out of failures.
+  [
+    "Administrator bootstrap",
+    "bootstrap-probe.cjs",
+    { limit: 30000, showOutput: false },
+  ],
+  [
+    "Administrator command",
+    "bootstrap-cli-integration.cjs",
+    { showOutput: false },
+  ],
+  ["Database time zone", "database-timezone-probe.cjs"],
+  ["Login exposure", "login-exposure-probe.cjs"],
+  ["Invitation issuance", "invitation-issuance-probe.cjs"],
+  ["Acceptance exposure", "acceptance-exposure-probe.cjs"],
+  ["Invitation revocation", "invitation-revocation-probe.cjs"],
+  ["Member removal", "member-removal-probe.cjs"],
+];
 
 test(
   "I-13: apply the initial migration to a clean PostgreSQL database",
-  { skip: process.env.FIREGUARD_DB_INTEGRATION !== "1", timeout: 90000 },
+  // No overall limit here: it cannot interrupt a blocking step. Each has its own.
+  { skip: process.env.FIREGUARD_DB_INTEGRATION !== "1" },
   async (t) => {
     assert.equal(
       process.env.FIREGUARD_TEST_ISOLATED,
@@ -185,293 +218,23 @@ test(
       0,
       "Runtime client could not query the isolated database",
     );
-    const deliveryProbe = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/invitation-delivery-probe.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(deliveryProbe.error);
-    assert.equal(
-      deliveryProbe.status,
-      0,
-      `Invitation delivery probe failed: ${deliveryProbe.stderr}`,
-    );
-    const loginProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/login-service-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(loginProbe.error);
-    assert.equal(
-      loginProbe.status,
-      0,
-      `Login service probe failed: ${loginProbe.stderr}`,
-    );
-    const sessionProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/session-service-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(sessionProbe.error);
-    assert.equal(
-      sessionProbe.status,
-      0,
-      `Session service probe failed: ${sessionProbe.stderr}`,
-    );
-    const guardProbe = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/session-guard-postgres-probe.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(guardProbe.error);
-    assert.equal(
-      guardProbe.status,
-      0,
-      `Session guard HTTP probe failed: ${guardProbe.stderr}`,
-    );
-    const roleProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/role-permission-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(roleProbe.error);
-    assert.equal(
-      roleProbe.status,
-      0,
-      `Role permission probe failed: ${roleProbe.stderr}`,
-    );
-    const scopeProbe = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/organization-scope-probe.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(scopeProbe.error);
-    assert.equal(
-      scopeProbe.status,
-      0,
-      `Organization scope probe failed: ${scopeProbe.stderr}`,
-    );
-    const auditProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/audit-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(auditProbe.error);
-    assert.equal(
-      auditProbe.status,
-      0,
-      `Audit probe failed: ${auditProbe.stderr}`,
-    );
-    const outboxProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/invitation-outbox-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(outboxProbe.error);
-    assert.equal(
-      outboxProbe.status,
-      0,
-      `Invitation outbox probe failed: ${outboxProbe.stderr}`,
-    );
-    const acceptanceProbe = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/invitation-acceptance-probe.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(acceptanceProbe.error);
-    assert.equal(
-      acceptanceProbe.status,
-      0,
-      `Invitation acceptance probe failed: ${acceptanceProbe.stderr}`,
-    );
-    const bootstrap = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/bootstrap-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 30000,
-      },
-    );
-    assert.ifError(bootstrap.error);
-    assert.equal(bootstrap.status, 0, "Administrator bootstrap probe failed");
-    const command = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/bootstrap-cli-integration.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(command.error);
-    assert.equal(command.status, 0, "Administrator command integration failed");
-    const timezoneProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/database-timezone-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(timezoneProbe.error);
-    assert.equal(
-      timezoneProbe.status,
-      0,
-      `Database time zone probe failed: ${timezoneProbe.stderr}`,
-    );
-    const exposureProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/login-exposure-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(exposureProbe.error);
-    assert.equal(
-      exposureProbe.status,
-      0,
-      `Login exposure probe failed: ${exposureProbe.stderr}`,
-    );
-    const issuanceProbe = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/invitation-issuance-probe.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(issuanceProbe.error);
-    assert.equal(
-      issuanceProbe.status,
-      0,
-      `Invitation issuance probe failed: ${issuanceProbe.stderr}`,
-    );
-    const acceptanceExposureProbe = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/acceptance-exposure-probe.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(acceptanceExposureProbe.error);
-    assert.equal(
-      acceptanceExposureProbe.status,
-      0,
-      `Acceptance exposure probe failed: ${acceptanceExposureProbe.stderr}`,
-    );
-    const revocationProbe = spawnSync(
-      process.execPath,
-      [
-        path.join(
-          __dirname,
-          "../scripts/fixtures/invitation-revocation-probe.cjs",
-        ),
-      ],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(revocationProbe.error);
-    assert.equal(
-      revocationProbe.status,
-      0,
-      `Invitation revocation probe failed: ${revocationProbe.stderr}`,
-    );
-    const memberProbe = spawnSync(
-      process.execPath,
-      [path.join(__dirname, "../scripts/fixtures/member-removal-probe.cjs")],
-      {
-        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
-        encoding: "utf8",
-        timeout: 60000,
-      },
-    );
-    assert.ifError(memberProbe.error);
-    assert.equal(
-      memberProbe.status,
-      0,
-      `Member removal probe failed: ${memberProbe.stderr}`,
-    );
+    // A named subtest per check. Stop at the first failure: later checks share
+    // the database it may have left half changed.
+    const check = async (title, body) => {
+      let passed = false;
+      await t.test(title, () => {
+        body();
+        passed = true;
+      });
+      assert.ok(passed, `Stopped after the failed check: ${title}`);
+    };
+    for (const [title, file, options] of PROBES)
+      await check(title, () =>
+        runProbe(title, path.join(__dirname, "../scripts/fixtures", file), {
+          env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+          ...options,
+        }),
+      );
     const diff = prisma([
       "migrate",
       "diff",
@@ -526,56 +289,56 @@ test(
           },
           encoding: "utf8",
           timeout: 60000,
+          killSignal: "SIGKILL",
         },
       );
     const beforeHttpProbe = fixtureCounts();
-    const successfulHttpProbe = runHttpProbe();
-    assert.ifError(successfulHttpProbe.error);
-    assert.equal(successfulHttpProbe.status, 0, successfulHttpProbe.stderr);
-    assert.equal(fixtureCounts(), beforeHttpProbe);
-    if (process.env.FIREGUARD_BROWSER_INTEGRATION === "1") {
-      const browserProbe = spawnSync(
-        process.execPath,
-        [
+    await check("Login HTTP", () => {
+      const successfulHttpProbe = runHttpProbe();
+      assert.ifError(successfulHttpProbe.error);
+      assert.equal(successfulHttpProbe.status, 0, successfulHttpProbe.stderr);
+      assert.equal(fixtureCounts(), beforeHttpProbe);
+    });
+    if (process.env.FIREGUARD_BROWSER_INTEGRATION === "1")
+      await check("Login browser", () => {
+        runProbe(
+          "Login browser",
           path.join(
             __dirname,
             "../scripts/fixtures/login-browser-postgres-probe.cjs",
           ),
-        ],
-        {
-          env: {
-            ...env,
-            FIREGUARD_TEST_ISOLATED: "1",
-            FIREGUARD_TEST_DATABASE_URL: databaseUrl,
-            RUNTIME_DIR: runtimeDir,
+          {
+            env: {
+              ...env,
+              FIREGUARD_TEST_ISOLATED: "1",
+              FIREGUARD_TEST_DATABASE_URL: databaseUrl,
+              RUNTIME_DIR: runtimeDir,
+            },
           },
-          encoding: "utf8",
-          timeout: 60000,
-        },
+        );
+        assert.equal(fixtureCounts(), beforeHttpProbe);
+      });
+    await check("Login failure leaves no session", () => {
+      const trigger = sql(
+        `CREATE SEQUENCE probe_trigger_hits; CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('probe_trigger_hits'); RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
       );
-      assert.ifError(browserProbe.error);
-      assert.equal(browserProbe.status, 0, browserProbe.stderr);
-      assert.equal(fixtureCounts(), beforeHttpProbe);
-    }
-    const trigger = sql(
-      `CREATE SEQUENCE probe_trigger_hits; CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('probe_trigger_hits'); RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
-    );
-    assert.equal(trigger.status, 0, trigger.stderr);
-    try {
-      const failedHttpProbe = runHttpProbe();
-      assert.ifError(failedHttpProbe.error);
-      assert.equal(failedHttpProbe.signal, null);
-      assert.equal(failedHttpProbe.status, 1);
-      const hit = sql(`SELECT is_called FROM probe_trigger_hits`);
-      assert.equal(hit.status, 0, hit.stderr);
-      assert.match(hit.stdout, /^\s*t\s*$/m);
-      assert.equal(fixtureCounts(), beforeHttpProbe);
-    } finally {
-      const dropTrigger = sql(
-        `DROP TRIGGER reject_probe_session ON "Session"; DROP FUNCTION reject_probe_session(); DROP SEQUENCE probe_trigger_hits`,
-      );
-      assert.equal(dropTrigger.status, 0, dropTrigger.stderr);
-    }
+      assert.equal(trigger.status, 0, trigger.stderr);
+      try {
+        const failedHttpProbe = runHttpProbe();
+        assert.ifError(failedHttpProbe.error);
+        assert.equal(failedHttpProbe.signal, null);
+        assert.equal(failedHttpProbe.status, 1);
+        const hit = sql(`SELECT is_called FROM probe_trigger_hits`);
+        assert.equal(hit.status, 0, hit.stderr);
+        assert.match(hit.stdout, /^\s*t\s*$/m);
+        assert.equal(fixtureCounts(), beforeHttpProbe);
+      } finally {
+        const dropTrigger = sql(
+          `DROP TRIGGER reject_probe_session ON "Session"; DROP FUNCTION reject_probe_session(); DROP SEQUENCE probe_trigger_hits`,
+        );
+        assert.equal(dropTrigger.status, 0, dropTrigger.stderr);
+      }
+    });
     const setup = sql(`
       INSERT INTO "Organization" ("id", "name") VALUES
         ('00000000-0000-4000-8000-000000000001', 'First'),
