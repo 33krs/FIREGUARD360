@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import type { PrismaClient } from "./generated/prisma/client";
-import { AuthenticatedRoute, SESSION_ACCOUNT } from "./access";
+import { AuthenticatedRoute, PublicRoute, SESSION_ACCOUNT } from "./access";
 import {
   acceptInvitation,
   acceptInvitationAsNewAccount,
@@ -25,7 +25,7 @@ interface AuthenticatedRequest {
   [SESSION_ACCOUNT]?: string;
 }
 
-/** Not registered in the application until the invitation flow is ready. */
+/** Each route states its own access: a new account cannot have a session. */
 @Controller("api/v1/invitations")
 export class InvitationAcceptanceController {
   constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
@@ -56,12 +56,12 @@ export class InvitationAcceptanceController {
   }
 
   /**
-   * Before exposure this needs a public route marker, ThrottlerModule in the
-   * registering module and trusted proxy settings for the client address. The
-   * limit below only overrides a throttler named "default".
+   * Public: the invitation token is the only proof of identity. Requests are
+   * limited per client address; the limit overrides the "default" throttler.
    */
   @Post("accept-new")
   @HttpCode(200)
+  @PublicRoute()
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async acceptNew(

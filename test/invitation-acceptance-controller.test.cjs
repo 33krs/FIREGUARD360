@@ -45,7 +45,11 @@ function loadController() {
       name === "@nestjs/common"
         ? nest
         : name === "./access"
-          ? { SESSION_ACCOUNT: session, AuthenticatedRoute: () => () => {} }
+          ? {
+              SESSION_ACCOUNT: session,
+              AuthenticatedRoute: () => () => {},
+              PublicRoute: () => () => {},
+            }
           : name === "@nestjs/throttler"
             ? { ThrottlerGuard: class {}, Throttle: () => () => {} }
             : name === "./json-request"
