@@ -457,6 +457,21 @@ test(
       0,
       `Invitation revocation probe failed: ${revocationProbe.stderr}`,
     );
+    const memberProbe = spawnSync(
+      process.execPath,
+      [path.join(__dirname, "../scripts/fixtures/member-removal-probe.cjs")],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(memberProbe.error);
+    assert.equal(
+      memberProbe.status,
+      0,
+      `Member removal probe failed: ${memberProbe.stderr}`,
+    );
     const diff = prisma([
       "migrate",
       "diff",

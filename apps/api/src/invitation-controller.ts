@@ -19,6 +19,7 @@ import {
   ROLE_PERMISSIONS,
   SESSION_ACCOUNT,
 } from "./access";
+import { NotAnAdministrator } from "./administrator";
 import { isMailbox, normalizeEmail } from "./email";
 import {
   InvitationConflict,
@@ -80,6 +81,7 @@ export class InvitationController {
         invitedByAccountId,
       });
     } catch (error) {
+      if (error instanceof NotAnAdministrator) throw new ForbiddenException();
       if (error instanceof InvitationConflict)
         throw new ConflictException(error.message);
       if (error instanceof InvitationLimitReached)

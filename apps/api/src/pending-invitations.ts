@@ -1,5 +1,5 @@
-import type { PrismaClient } from "./generated/prisma/client";
-import { recordAudit } from "./audit";
+import type { Prisma, PrismaClient } from "./generated/prisma/client";
+import { recordAudits } from "./audit";
 import { forOrganization } from "./organization-scope";
 
 /** The organization has no pending invitation with that identifier. */
@@ -32,6 +32,38 @@ export function listPendingInvitations(
 }
 
 /**
+ * Expire invitations the caller has locked and found pending, and record who did
+ * it. The number of statements does not grow with the number of invitations.
+ */
+export async function expireInvitations(
+  tx: Prisma.TransactionClient,
+  input: {
+    organizationId: string;
+    revokedByAccountId: string;
+    now: Date;
+    invitations: { id: string; expiresAt: Date }[];
+  },
+): Promise<void> {
+  const { organizationId, revokedByAccountId, now, invitations } = input;
+  if (invitations.length === 0) return;
+  await tx.invitation.updateMany({
+    where: { organizationId, id: { in: invitations.map(({ id }) => id) } },
+    data: { expiresAt: now },
+  });
+  await recordAudits(
+    tx,
+    invitations.map(({ id, expiresAt }) => ({
+      organizationId,
+      actorAccountId: revokedByAccountId,
+      action: "invitation.revoked",
+      entityId: id,
+      before: { expiresAt: expiresAt.toISOString() },
+      after: { expiresAt: now.toISOString() },
+    })),
+  );
+}
+
+/**
  * Revoke by expiring now, which accepting, delivering and issuing already
  * honor. The caller must authorize the administrator.
  */
@@ -57,17 +89,13 @@ export async function revokeInvitation(
       { now: Date }[]
     >`SELECT clock_timestamp() AS now`;
     if (invitation.expiresAt <= now) throw new InvitationNotPending();
-    await tx.invitation.update({
-      where: { id: input.invitationId },
-      data: { expiresAt: now },
-    });
-    await recordAudit(tx, {
+    await expireInvitations(tx, {
       organizationId: input.organizationId,
-      actorAccountId: input.revokedByAccountId,
-      action: "invitation.revoked",
-      entityId: input.invitationId,
-      before: { expiresAt: invitation.expiresAt.toISOString() },
-      after: { expiresAt: now.toISOString() },
+      revokedByAccountId: input.revokedByAccountId,
+      now,
+      invitations: [
+        { id: input.invitationId, expiresAt: invitation.expiresAt },
+      ],
     });
   }, options);
 }

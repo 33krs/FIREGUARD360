@@ -15,8 +15,14 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
   }).outputText;
   const exports = {};
   const events = [];
+  let administrator = true;
   const fakeRequire = (name) =>
     ({
+      "./administrator": {
+        assertStillAdministrator: async () => {
+          if (!administrator) throw new Error("Not an administrator");
+        },
+      },
       "./audit": { recordAudit: async (_tx, entry) => events.push(entry) },
       "node:crypto": { randomUUID: () => "invite-id" },
       "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
@@ -71,6 +77,20 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
     "encrypted:invite-id:6",
   );
   assert.equal(JSON.stringify(records).includes('"secret"'), false);
+  // Someone who stopped being an administrator queues nothing.
+  administrator = false;
+  await assert.rejects(
+    exports.queueInvitation(db, cipher, {
+      organizationId: "org",
+      email: "b@example.test",
+      role: "Consulta",
+      invitedByAccountId: "inviter",
+    }),
+    /Not an administrator/,
+  );
+  assert.equal(records.length, 1);
+  assert.equal(events.length, 1);
+  administrator = true;
   const again = () =>
     exports.queueInvitation(db, cipher, {
       organizationId: "org",

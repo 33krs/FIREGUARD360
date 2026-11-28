@@ -11,6 +11,7 @@ import { AccessGuard, PublicRoute } from "./access";
 import { InvitationAcceptanceModule } from "./invitation-acceptance-module";
 import { InvitationModule } from "./invitation-module";
 import { LoginModule } from "./login-module";
+import { MemberModule } from "./member-module";
 import { createConfiguredOutboxCipher } from "./outbox-encryption";
 import { PendingInvitationModule } from "./pending-invitation-module";
 import { readPublicUrl } from "./public-url";
@@ -81,6 +82,7 @@ export async function createApp() {
         LoginModule,
         InvitationAcceptanceModule,
         PendingInvitationModule,
+        MemberModule,
         ...(canIssueInvitations() ? [InvitationModule] : []),
       ]
     : [];

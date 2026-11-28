@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient, UserRole } from "./generated/prisma/client";
+import { assertStillAdministrator } from "./administrator";
 import { recordAudit } from "./audit";
 import { normalizeEmail } from "./email";
 import { issueInvitationToken } from "./invitation-token";
@@ -41,6 +42,11 @@ export async function queueInvitation(
       SELECT id FROM "Organization" WHERE id = ${input.organizationId}::uuid FOR UPDATE
     `;
     if (organizations.length !== 1) throw new Error("Invitation failed");
+    await assertStillAdministrator(
+      tx,
+      input.organizationId,
+      input.invitedByAccountId,
+    );
     // Acceptance refuses members, so this invitation could never be used.
     const member = await tx.user.findFirst({
       where: {
