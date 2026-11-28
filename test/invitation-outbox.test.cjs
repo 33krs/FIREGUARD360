@@ -32,8 +32,12 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
   const records = [];
   let active = false;
   let member = false;
+  let queued = 0;
   const tx = {
-    $queryRaw: async () => [{ id: "org" }],
+    $queryRaw: async (strings) =>
+      strings.join("?").includes('"AuditEvent"')
+        ? [{ queued }]
+        : [{ id: "org" }],
     user: { findFirst: async () => (member ? { id: "member" } : null) },
     invitation: {
       findFirst: async () => (active ? { id: "existing" } : null),
@@ -94,4 +98,23 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
   );
   assert.equal(records.length, 1);
   assert.equal(events.length, 1);
+
+  // The daily limit: the 50th invitation fits, the 51st writes nothing.
+  queued = 49;
+  await again();
+  queued = 50;
+  await assert.rejects(
+    again(),
+    (error) =>
+      error instanceof exports.InvitationLimitReached &&
+      error.message === "Invitation limit reached",
+  );
+  // A conflict is still reported as such once the limit is reached.
+  member = true;
+  await assert.rejects(
+    again(),
+    conflict("That email already belongs to a member"),
+  );
+  assert.equal(records.length, 2);
+  assert.equal(events.length, 2);
 });

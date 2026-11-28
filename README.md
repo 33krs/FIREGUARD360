@@ -49,9 +49,11 @@ debe terminar TLS.
 con `email` y `role`. Requiere una sesión con el rol `Administrador` en esa
 organización, JSON y el origen de `APP_PUBLIC_URL`. Responde 202 sin devolver el
 token, 400 si el correo o el rol no son válidos y 409 si ya hay una invitación
-vigente o la persona ya es miembro. Todavía no se envía ningún correo. La ruta
-solo existe con el login habilitado y `INVITATION_OUTBOX_ENCRYPTION_KEY`
-configurada con 32 bytes en base64 (por ejemplo, `openssl rand -base64 32`).
+vigente o la persona ya es miembro. Cada organización puede encolar hasta 50
+invitaciones en 24 horas; al superar ese cupo responde 429. Todavía no se envía
+ningún correo. La ruta solo existe con el login habilitado y
+`INVITATION_OUTBOX_ENCRYPTION_KEY` configurada con 32 bytes en base64 (por
+ejemplo, `openssl rand -base64 32`).
 
 `POST /api/v1/logout` termina la sesión de la solicitud y borra su cookie.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones

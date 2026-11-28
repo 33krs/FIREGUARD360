@@ -6,6 +6,8 @@ import {
   ForbiddenException,
   Headers,
   HttpCode,
+  HttpException,
+  HttpStatus,
   Inject,
   Post,
   Req,
@@ -18,7 +20,11 @@ import {
   SESSION_ACCOUNT,
 } from "./access";
 import { isMailbox, normalizeEmail } from "./email";
-import { InvitationConflict, queueInvitation } from "./invitation-outbox";
+import {
+  InvitationConflict,
+  InvitationLimitReached,
+  queueInvitation,
+} from "./invitation-outbox";
 import { assertTrustedOrigin, readJsonObject } from "./json-request";
 import type { createOutboxCipher } from "./outbox-encryption";
 
@@ -76,6 +82,8 @@ export class InvitationController {
     } catch (error) {
       if (error instanceof InvitationConflict)
         throw new ConflictException(error.message);
+      if (error instanceof InvitationLimitReached)
+        throw new HttpException(error.message, HttpStatus.TOO_MANY_REQUESTS);
       throw error;
     }
     return { queued: true };

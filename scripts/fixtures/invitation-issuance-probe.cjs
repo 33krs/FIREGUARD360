@@ -32,6 +32,22 @@ async function withApp(key, use) {
 
 const newEmail = () => `${randomUUID()}@example.test`;
 
+/** A slow insert makes five requests overlap, so only the lock can hold a cap. */
+async function overlapping(db, send) {
+  await db.$executeRawUnsafe(
+    `CREATE FUNCTION slow_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END; $$`,
+  );
+  await db.$executeRawUnsafe(
+    `CREATE TRIGGER slow_audit BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION slow_audit()`,
+  );
+  try {
+    return await Promise.all(Array.from({ length: 5 }, send));
+  } finally {
+    await db.$executeRawUnsafe(`DROP TRIGGER slow_audit ON "AuditEvent"`);
+    await db.$executeRawUnsafe(`DROP FUNCTION slow_audit()`);
+  }
+}
+
 (async () => {
   const db = createDatabaseClient(process.env.DATABASE_URL);
   try {
@@ -221,7 +237,88 @@ const newEmail = () => `${randomUUID()}@example.test`;
         { cookie: stranger.cookie },
       );
       assert.equal(reader.status, 403);
+
+      // The daily limit is per organization and counts queued invitations only.
+      const busy = await db.organization.create({ data: { name: "busy" } });
+      const chief = await member("Administrador", busy.id);
+      const record = (count, hoursAgo, action = "invitation.issued") =>
+        db.auditEvent.createMany({
+          data: Array.from({ length: count }, () => ({
+            organizationId: busy.id,
+            actorAccountId: chief.account.id,
+            action,
+            entityType: "Invitation",
+            entityId: randomUUID(),
+            createdAt: new Date(Date.now() - hoursAgo * 60 * 60 * 1000),
+          })),
+        });
+      await record(60, 24.1);
+      await record(60, 1, "invitation.accepted");
+      await record(48, 23.9);
+      const asChief = (body) =>
+        invite(body, { cookie: chief.cookie, organizationId: busy.id });
+      const anyone = () => ({ email: newEmail(), role: "Consulta" });
+      const fortyNinth = anyone();
+      assert.equal((await asChief(fortyNinth)).status, 202);
+      assert.equal((await asChief(fortyNinth)).status, 409);
+      // Simultaneous requests cannot share the last place.
+      const rush = await overlapping(db, () => asChief(anyone()));
+      assert.deepEqual(
+        rush.map((result) => result.status).sort(),
+        [202, 429, 429, 429, 429],
+      );
+      const full = await state();
+      const over = await asChief(anyone());
+      assert.equal(over.status, 429);
+      assert.equal((await over.json()).message, "Invitation limit reached");
+      assert.equal((await asChief(fortyNinth)).status, 409);
+      // S1: the allowance belongs to the organization, not to each administrator.
+      const deputy = await member("Administrador", busy.id);
+      const shared = await invite(anyone(), {
+        cookie: deputy.cookie,
+        organizationId: busy.id,
+      });
+      assert.equal(shared.status, 429);
+      assert.deepEqual(await state(), full);
+      // Another organization keeps its own allowance.
+      assert.equal((await invite(anyone())).status, 202);
     });
+
+    // The cap holds whatever isolation level the server defaults to. One session
+    // each: simultaneous requests of a single session conflict before the cap.
+    const strict = await db.organization.create({ data: { name: "strict" } });
+    const officers = [];
+    for (let i = 0; i < 5; i += 1)
+      officers.push(await member("Administrador", strict.id));
+    await db.auditEvent.createMany({
+      data: Array.from({ length: 49 }, () => ({
+        organizationId: strict.id,
+        action: "invitation.issued",
+        entityType: "Invitation",
+        entityId: randomUUID(),
+      })),
+    });
+    process.env.PGOPTIONS =
+      "-c default_transaction_isolation=repeatable\\ read";
+    await withApp(KEY, async (api) => {
+      const rush = await overlapping(db, (_, i) =>
+        globalThis.fetch(`${api}/organizations/${strict.id}/invitations`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: ORIGIN,
+            cookie: officers[i].cookie,
+          },
+          body: JSON.stringify({ email: newEmail(), role: "Consulta" }),
+        }),
+      );
+      assert.deepEqual(
+        rush.map((result) => result.status).sort(),
+        [202, 429, 429, 429, 429],
+        "default isolation: repeatable read",
+      );
+    });
+    delete process.env.PGOPTIONS;
 
     // Without a usable key the route does not exist, and login keeps working.
     for (const key of [undefined, "not-a-key"]) {
