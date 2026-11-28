@@ -4,6 +4,9 @@ import { recordAudit } from "./audit";
 import { normalizeEmail } from "./email";
 import { issueInvitationToken } from "./invitation-token";
 
+/** Caps the mail one organization can cause in any 24 hours. */
+const INVITATIONS_PER_DAY = 50;
+
 interface InvitationInput {
   organizationId: string;
   email: string;
@@ -15,6 +18,13 @@ interface InvitationInput {
 /** The organization already has what this invitation would create. */
 export class InvitationConflict extends Error {}
 
+/** The organization already queued as many invitations as it may for now. */
+export class InvitationLimitReached extends Error {
+  constructor() {
+    super("Invitation limit reached");
+  }
+}
+
 /** Queue an invitation; the caller must authorize the administrator and validate the recipient. */
 export async function queueInvitation(
   db: PrismaClient,
@@ -23,6 +33,9 @@ export async function queueInvitation(
 ): Promise<void> {
   const email = normalizeEmail(input.email);
   if (!email || !input.invitedByAccountId) throw new Error("Invitation failed");
+  // Read committed, whatever the server defaults to: each check made after the
+  // lock must see what the previous holder committed.
+  const options = { isolationLevel: "ReadCommitted" as const };
   await db.$transaction(async (tx) => {
     const organizations = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "Organization" WHERE id = ${input.organizationId}::uuid FOR UPDATE
@@ -48,6 +61,15 @@ export async function queueInvitation(
     });
     if (active)
       throw new InvitationConflict("An invitation is already pending");
+    // Counted in the audit log: it keeps database time and cannot be edited.
+    // The organization lock makes this count and the insert a single step.
+    const [{ queued }] = await tx.$queryRaw<{ queued: number }[]>`
+      SELECT count(*)::int AS queued FROM "AuditEvent"
+      WHERE "organizationId" = ${input.organizationId}::uuid
+        AND action = 'invitation.issued'
+        AND "createdAt" > statement_timestamp() - interval '24 hours'
+    `;
+    if (queued >= INVITATIONS_PER_DAY) throw new InvitationLimitReached();
     const id = randomUUID();
     const token = issueInvitationToken();
     const encryptedToken = cipher.encrypt(token.token, id);
@@ -69,5 +91,5 @@ export async function queueInvitation(
       entityId: id,
       after: { role: input.role, expiresAt: token.expiresAt.toISOString() },
     });
-  });
+  }, options);
 }
