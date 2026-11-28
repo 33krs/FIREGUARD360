@@ -17,6 +17,12 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       after: { role: UserRole; expiresAt: string };
     }
   | {
+      action: "invitation.revoked";
+      actorAccountId: string;
+      before: { expiresAt: string };
+      after: { expiresAt: string };
+    }
+  | {
       action: "invitation.accepted";
       actorAccountId: string;
       before: { consumedAt: null };
@@ -27,6 +33,7 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
 const ENTITY_TYPES = {
   "administrator.bootstrapped": "User",
   "invitation.issued": "Invitation",
+  "invitation.revoked": "Invitation",
   "invitation.accepted": "Invitation",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 

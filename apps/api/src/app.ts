@@ -12,6 +12,7 @@ import { InvitationAcceptanceModule } from "./invitation-acceptance-module";
 import { InvitationModule } from "./invitation-module";
 import { LoginModule } from "./login-module";
 import { createConfiguredOutboxCipher } from "./outbox-encryption";
+import { PendingInvitationModule } from "./pending-invitation-module";
 import { readPublicUrl } from "./public-url";
 import { readTrustedProxies } from "./trusted-proxies";
 
@@ -79,6 +80,7 @@ export async function createApp() {
     ? [
         LoginModule,
         InvitationAcceptanceModule,
+        PendingInvitationModule,
         ...(canIssueInvitations() ? [InvitationModule] : []),
       ]
     : [];

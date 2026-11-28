@@ -437,6 +437,26 @@ test(
       0,
       `Acceptance exposure probe failed: ${acceptanceExposureProbe.stderr}`,
     );
+    const revocationProbe = spawnSync(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          "../scripts/fixtures/invitation-revocation-probe.cjs",
+        ),
+      ],
+      {
+        env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.ifError(revocationProbe.error);
+    assert.equal(
+      revocationProbe.status,
+      0,
+      `Invitation revocation probe failed: ${revocationProbe.stderr}`,
+    );
     const diff = prisma([
       "migrate",
       "diff",
