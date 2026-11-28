@@ -19,13 +19,10 @@ export const INVITATION_PAGE = `<!doctype html>
 <label><input type="radio" name="mode" value="new" checked> Crear mi cuenta</label>
 <label><input type="radio" name="mode" value="existing"> Ya tengo cuenta</label>
 </fieldset>
-<div id="email-row" hidden>
-<label for="email">Correo al que llegó la invitación</label>
-<input id="email" type="email" autocomplete="username">
-</div>
 <div>
 <label for="password">Contraseña</label>
 <input id="password" type="password" autocomplete="new-password">
+<p id="existing-hint" class="hint" hidden>Es la contraseña de la cuenta del correo al que llegó la invitación.</p>
 </div>
 <div id="repeat-row">
 <label for="repeat">Repetir contraseña</label>
@@ -51,7 +48,7 @@ main { max-width: 26rem; margin: 0 auto; }
 h1 { font-size: 1.4rem; }
 form, fieldset { display: grid; gap: 1rem; }
 fieldset { gap: 0.25rem; }
-input[type="email"], input[type="password"] {
+input[type="password"] {
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -68,7 +65,6 @@ export const INVITATION_SCRIPT = String.raw`"use strict";
   const element = (id) => document.getElementById(id);
   const form = element("form");
   const message = element("message");
-  const email = element("email");
   const password = element("password");
   const repeat = element("repeat");
   const button = form.querySelector("button");
@@ -91,7 +87,7 @@ export const INVITATION_SCRIPT = String.raw`"use strict";
   const UNEXPECTED = "Ocurrió un error. Inténtelo de nuevo más tarde.";
   const existing = () => form.elements.mode.value === "existing";
   const showMode = () => {
-    element("email-row").hidden = !existing();
+    element("existing-hint").hidden = !existing();
     element("repeat-row").hidden = existing();
     password.autocomplete = existing() ? "current-password" : "new-password";
     say("");
@@ -122,25 +118,18 @@ export const INVITATION_SCRIPT = String.raw`"use strict";
   }
 
   async function useAccount() {
-    const login = await send("login", {
-      email: email.value.trim(),
+    const response = await send("invitations/accept-existing", {
+      token,
       password: password.value,
     });
-    if (login.status === 401)
-      return say("El correo o la contraseña no son correctos.");
-    if (login.status === 429) return say(WAIT);
-    if (!login.ok) return say(UNEXPECTED);
-    let response;
-    try {
-      response = await send("invitations/accept", { token });
-    } finally {
-      // There is nothing else to use the session for yet: end it before
-      // reporting the result.
-      await send("logout", {}).catch(() => {});
-    }
     if (response.ok) return finish();
+    if (response.status === 401)
+      return say(
+        "La contraseña no es correcta. Si todavía no tiene una cuenta, elija «Crear mi cuenta».",
+      );
+    if (response.status === 429) return say(WAIT);
     if (response.status !== 400) return say(UNEXPECTED);
-    say(FAILED + " También puede ser para otro correo, o que usted ya sea miembro.");
+    say(FAILED + " También puede que usted ya sea miembro.");
   }
 
   form.addEventListener("change", (event) => {
@@ -149,8 +138,7 @@ export const INVITATION_SCRIPT = String.raw`"use strict";
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (existing()) {
-      if (!email.value.trim() || !password.value)
-        return say("Escriba su correo y su contraseña.");
+      if (!password.value) return say("Escriba su contraseña.");
     } else {
       // Count characters as the server does.
       const length = Array.from(password.value).length;

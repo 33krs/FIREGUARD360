@@ -17,6 +17,7 @@ const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
 const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
 const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
+const { createSession } = require(path.join(root, "session-service.js"));
 const { readMail, startSmtpServer } = require("./smtp-test-server.cjs");
 
 const KEY = randomBytes(32).toString("base64");
@@ -165,9 +166,8 @@ async function startFront(credentials) {
       await repeat(page).fill(again);
       await submit(page);
     };
-    const logIn = async (page, address, value) => {
+    const useAccount = async (page, value) => {
       await page.getByRole("radio", { name: "Ya tengo cuenta" }).check();
-      await mailbox(page).fill(address);
       await password(page).fill(value);
       await submit(page);
     };
@@ -185,7 +185,7 @@ async function startFront(credentials) {
     let page = await open(links.create);
     await password(page).waitFor();
     assert.equal(page.url(), `${publicUrl}invitacion`);
-    assert.equal(await mailbox(page).isVisible(), false);
+    assert.equal(await mailbox(page).count(), 0);
     await create(page, "corta");
     await says(page, /de 8 a 128 caracteres/);
     await create(page, PASSWORD, `${PASSWORD} distinta`);
@@ -210,48 +210,53 @@ async function startFront(credentials) {
     await says(page, /enlace no es válido/);
     assert.equal(await password(page).isVisible(), false);
 
-    // Someone with an account logs in, accepts and is left without a session.
+    // Someone with an account accepts with its password. No session is created,
+    // and one already open in this browser stays as it was.
+    await context.addCookies([
+      {
+        name: "session",
+        value: await createSession(db, admin.id),
+        url: front.origin,
+      },
+    ]);
+    const cookies = await context.cookies();
+    const ACCEPT = "invitations/accept-existing";
     page = await open(links.existing);
     await page.getByRole("radio", { name: "Ya tengo cuenta" }).check();
-    assert.equal(await mailbox(page).isVisible(), true);
     assert.equal(await repeat(page).isVisible(), false);
+    assert.equal(await mailbox(page).count(), 0);
+    await page.getByText(/del correo al que llegó la invitación/).waitFor();
     await submit(page);
-    await says(page, /correo y su contraseña/);
-    assert.equal(calls("login"), 0);
-    await logIn(page, email, "no es esta");
-    await says(page, /no son correctos/);
-    await logIn(page, email, PASSWORD);
+    await says(page, /Escriba su contraseña/);
+    assert.equal(calls(ACCEPT), 0);
+    await useAccount(page, "no es esta");
+    await says(page, /contraseña no es correcta.*«Crear mi cuenta»/s);
+    await useAccount(page, PASSWORD);
     await says(page, /quedó aceptada/);
     assert.equal(await memberships(email), 2);
     assert.equal(await sessions(), 0);
-    assert.deepEqual(await context.cookies(), []);
+    assert.deepEqual(await context.cookies(), cookies);
+    assert.equal(await db.session.count({ where: { accountId: admin.id } }), 1);
 
-    // An invitation for someone else is refused, and the session still ends.
+    // Without an account for the invited email, no password works.
     page = await open(links.other);
-    await logIn(page, email, PASSWORD);
-    await says(page, /otro correo/);
+    await useAccount(page, PASSWORD);
+    await says(page, /contraseña no es correcta/);
     assert.equal(await memberships(other), 0);
-    assert.equal(await sessions(), 0);
-    assert.deepEqual(await context.cookies(), []);
 
-    // The session ends before the result is reported, one request at a time.
+    // One request at a time.
     page = await open(links.other);
     let release;
     const held = new Promise((resolve) => (release = resolve));
-    await page.route("**/api/v1/logout", async (route) => {
+    await page.route(`**/api/v1/${ACCEPT}`, async (route) => {
       await held;
       await route.continue();
     });
-    await logIn(page, email, PASSWORD);
-    await delay(500);
-    assert.doesNotMatch(
-      await page.getByRole("status").textContent(),
-      /otro correo/,
-    );
+    await useAccount(page, PASSWORD);
+    await says(page, /Enviando/);
     assert.equal(await page.getByRole("button").isDisabled(), true);
     release();
-    await says(page, /otro correo/);
-    assert.equal(await sessions(), 0);
+    await says(page, /contraseña no es correcta/);
 
     // Passwords are counted in code points, as the server does.
     for (const value of ["\u{1F525}".repeat(7), "a".repeat(129)]) {
@@ -260,13 +265,18 @@ async function startFront(credentials) {
       await says(page, /de 8 a 128 caracteres/);
     }
 
-    // The login limit is explained.
-    page = await open(links.other);
-    await page.route("**/api/v1/login", (route) =>
-      route.fulfill({ status: 429 }),
-    );
-    await logIn(page, email, PASSWORD);
-    await says(page, /Demasiados intentos/);
+    // Too many attempts and an unusable link are explained.
+    for (const [status, message] of [
+      [429, /Demasiados intentos/],
+      [400, /usted ya sea miembro/],
+    ]) {
+      page = await open(links.other);
+      await page.route(`**/api/v1/${ACCEPT}`, (route) =>
+        route.fulfill({ status }),
+      );
+      await useAccount(page, PASSWORD);
+      await says(page, message);
+    }
 
     // Failures that are not about the invitation.
     page = await open(links.other);
@@ -289,6 +299,9 @@ async function startFront(credentials) {
     assert.equal(await memberships(other), 0);
 
     assert.deepEqual(problems, []);
+    // The page never logs in or out.
+    assert.equal(calls("login"), 0);
+    assert.equal(calls("logout"), 0);
     // No request carried a token in its address or headers.
     for (const token of tokens) {
       assert.ok(!front.seen.some((line) => line.includes(token)));

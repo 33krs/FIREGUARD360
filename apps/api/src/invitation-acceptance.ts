@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient, UserRole } from "./generated/prisma/client";
 import { recordAudit } from "./audit";
 import { digestInvitationToken } from "./invitation-token";
+import { checkPassword } from "./login-service";
 import { hashPassword } from "./password";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -118,7 +119,32 @@ export async function acceptInvitationAsNewAccount(
   });
 }
 
-/** The caller must supply an account ID obtained from an authenticated session. */
+/**
+ * Accept for the existing account of the invited email, proven by its password;
+ * no session is created. The invitation is checked first, so passwords can only
+ * be tried with a usable link.
+ */
+export async function acceptInvitationWithPassword(
+  db: PrismaClient,
+  token: string,
+  password: string,
+): Promise<"accepted" | "wrong_password" | "rate_limited"> {
+  const tokenHash = digestOrReject(token);
+  const { invitation } = await db.$transaction((tx) =>
+    lockPendingInvitation(tx, tokenHash),
+  );
+  const accountId = await checkPassword(
+    db,
+    invitation.emailCanonical,
+    password,
+  );
+  if (accountId === null) return "wrong_password";
+  if (accountId === "rate_limited") return "rate_limited";
+  await acceptInvitation(db, token, accountId);
+  return "accepted";
+}
+
+/** The caller must supply an account ID that proved who it is. */
 export async function acceptInvitation(
   db: PrismaClient,
   token: string,

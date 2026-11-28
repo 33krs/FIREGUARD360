@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { PrismaClient } from "./generated/prisma/client";
+import type { Prisma, PrismaClient } from "./generated/prisma/client";
 import { normalizeEmail } from "./email";
 import { isLocked, nextFailure } from "./login-lockout";
 import { verifyPassword } from "./password";
@@ -8,11 +8,15 @@ import { createSession } from "./session-service";
 const DUMMY_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$AQEBAQEBAQEBAQEBAQEBAQ$aUXzGivoPCvcj2pkiAGHtFDW0gsvUJq609SG/LmNpH8";
 
-/** Internal only; HTTP callers must translate the rate-limited result to 429. */
-export async function login(
+/**
+ * Checks a password under the lockout of its email and, when it is right, runs
+ * onValid in the same transaction. Null means wrong credentials.
+ */
+async function withPassword(
   db: PrismaClient,
   email: string,
   password: string,
+  onValid: (tx: Prisma.TransactionClient, accountId: string) => Promise<string>,
 ): Promise<string | null | "rate_limited"> {
   const canonicalEmail = normalizeEmail(email);
   const identityHash = createHash("sha256")
@@ -53,8 +57,26 @@ export async function login(
       await tx.$executeRaw`UPDATE "LoginAttempt" SET "failures" = ${next.failures}, "blockedUntil" = ${next.blockedUntil === null ? null : new Date(next.blockedUntil)} WHERE "identityHash" = ${identityHash}`;
       return null;
     }
-    const token = await createSession(tx, account.id);
+    const result = await onValid(tx, account.id);
     await tx.$executeRaw`UPDATE "LoginAttempt" SET "failures" = 0, "blockedUntil" = NULL WHERE "identityHash" = ${identityHash}`;
-    return token;
+    return result;
   });
+}
+
+/** Internal only; HTTP callers must translate the rate-limited result to 429. */
+export function login(
+  db: PrismaClient,
+  email: string,
+  password: string,
+): Promise<string | null | "rate_limited"> {
+  return withPassword(db, email, password, createSession);
+}
+
+/** Like login, but only identifies the account: no session is created. */
+export function checkPassword(
+  db: PrismaClient,
+  email: string,
+  password: string,
+): Promise<string | null | "rate_limited"> {
+  return withPassword(db, email, password, async (_tx, accountId) => accountId);
 }

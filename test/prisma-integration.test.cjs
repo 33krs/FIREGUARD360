@@ -34,6 +34,7 @@ const PROBES = [
   ["Login exposure", "login-exposure-probe.cjs"],
   ["Invitation issuance", "invitation-issuance-probe.cjs"],
   ["Acceptance exposure", "acceptance-exposure-probe.cjs"],
+  ["Password acceptance", "invitation-password-probe.cjs"],
   ["Invitation revocation", "invitation-revocation-probe.cjs"],
   ["Member removal", "member-removal-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],
