@@ -55,6 +55,13 @@ ningún correo. La ruta solo existe con el login habilitado y
 `INVITATION_OUTBOX_ENCRYPTION_KEY` configurada con 32 bytes en base64 (por
 ejemplo, `openssl rand -base64 32`).
 
+Con la misma sesión de administrador, `GET` sobre esa ruta lista las
+invitaciones vigentes (`id`, correo, rol y vencimiento) y
+`DELETE .../invitations/:invitationId`, desde el origen de `APP_PUBLIC_URL`,
+revoca una: vence en ese momento y su token deja de servir. Responde 409 si ya
+fue aceptada y 404 si no está vigente en la organización. No necesitan la clave
+anterior. Una invitación revocada sigue contando para el cupo de 24 horas.
+
 Una invitación se acepta enviando JSON desde el origen de `APP_PUBLIC_URL`, y
 estas rutas existen con el login habilitado, sin necesitar la clave anterior.
 `POST /api/v1/invitations/accept-new` es pública: con `token` y `password` (de 8
