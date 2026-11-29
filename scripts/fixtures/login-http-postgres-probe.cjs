@@ -1,20 +1,15 @@
 if (
   process.env.FIREGUARD_TEST_ISOLATED !== "1" ||
-  !process.env.FIREGUARD_TEST_DATABASE_URL
+  !process.env.FIREGUARD_TEST_DATABASE_URL ||
+  !process.env.APP_DATABASE_URL
 ) {
   throw new Error("An explicitly isolated test database is required");
 }
-require("../../apps/api/node_modules/reflect-metadata");
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
 const path = require("node:path");
-const { Module } = require("../../apps/api/node_modules/@nestjs/common");
-const { NestFactory } = require("../../apps/api/node_modules/@nestjs/core");
-const {
-  ThrottlerModule,
-} = require("../../apps/api/node_modules/@nestjs/throttler");
 const root = process.env.RUNTIME_DIR;
-const { LoginController } = require(path.join(root, "login-controller.js"));
+const { createApp } = require(path.join(root, "app.js"));
 const { hashPassword } = require(path.join(root, "password.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
 const { authenticateSession } = require(path.join(root, "session-service.js"));
@@ -29,13 +24,10 @@ const identityHash = createHash("sha256").update(email).digest("hex");
     },
   });
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
-  class TestModule {}
-  Module({
-    imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }])],
-    controllers: [LoginController],
-    providers: [{ provide: "LOGIN_DATABASE", useValue: db }],
-  })(TestModule);
-  const app = await NestFactory.create(TestModule, { logger: false });
+  const [{ started }] =
+    await db.$queryRaw`SELECT clock_timestamp()::text AS started`;
+  // The real application: its own wiring, request limit and database user.
+  const app = await createApp();
   await app.listen(0, "127.0.0.1");
   try {
     const url = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1/login`;
@@ -61,6 +53,14 @@ const identityHash = createHash("sha256").update(email).digest("hex");
     );
     for (const response of results)
       assert.equal(response.headers.get("set-cookie"), null);
+    // The application signs in as its own user, which row-level security
+    // restricts, and never as the owner this probe prepares with.
+    const apiUser = new globalThis.URL(process.env.APP_DATABASE_URL).username;
+    const [{ connections }] = await db.$queryRaw`
+      SELECT count(*)::int AS connections FROM pg_stat_activity
+      WHERE datname = current_database() AND usename = ${apiUser}
+        AND backend_start > ${started}::timestamptz`;
+    assert.ok(connections > 0, "the API did not use its restricted user");
     assert.equal((await login("correct-password")).status, 429);
     assert.equal(
       await db.session.count({ where: { accountId: account.id } }),

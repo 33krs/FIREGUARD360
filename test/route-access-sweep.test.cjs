@@ -9,7 +9,8 @@ const root = path.resolve(__dirname, "..");
 const source = path.join(root, "apps/api/src");
 const modules = path.join(root, "apps/api/node_modules");
 
-// Every public route and every route deliberately left closed is listed here.
+// Every route is listed here with the access it asks for, so adding, removing
+// or changing one means editing these tables on purpose.
 const PUBLIC = [
   "HealthController.health",
   "InvitationAcceptanceController.acceptExisting",
@@ -18,6 +19,19 @@ const PUBLIC = [
   "InvitationPageController.script",
   "InvitationPageController.style",
   "LoginController.login",
+];
+const SESSION_ONLY = [
+  "InvitationAcceptanceController.accept",
+  "LogoutController.logout",
+];
+// A list, not a map: two controllers sharing a name cannot hide one another.
+const PERMISSIONS = [
+  "InvitationController.issue: users:manage",
+  "MemberController.changeRole: users:manage",
+  "MemberController.list: users:manage",
+  "MemberController.remove: users:manage",
+  "PendingInvitationController.list: users:manage",
+  "PendingInvitationController.revoke: users:manage",
 ];
 const CLOSED = [];
 // These run on load, so they are not required and must not declare routes.
@@ -37,7 +51,7 @@ function sourceModules(directory = source) {
   });
 }
 
-test("every route declares its access or is deliberately closed", (t) => {
+test("I-02: every route asks for the access listed for it", (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-routes-"));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const compile = spawnSync(
@@ -89,7 +103,13 @@ test("every route declares its access or is deliberately closed", (t) => {
   const scoped = (route) =>
     route === ORGANIZATION || route.startsWith(`${ORGANIZATION}/`);
   function sweep(controllers) {
-    const result = { public: [], closed: [], invalid: [] };
+    const result = {
+      public: [],
+      sessionOnly: [],
+      permissions: [],
+      closed: [],
+      invalid: [],
+    };
     const scanner = new MetadataScanner();
     for (const controller of controllers) {
       const classMarked = [
@@ -127,12 +147,13 @@ test("every route declares its access or is deliberately closed", (t) => {
         )
           reject("organization route without a permission");
         else if (isPublic) result.public.push(route);
-        else if (!markers.some(Boolean)) result.closed.push(route);
+        else if (authenticated) result.sessionOnly.push(route);
+        else if (permission !== undefined)
+          result.permissions.push(`${route}: ${permission}`);
+        else result.closed.push(route);
       }
     }
-    result.public.sort();
-    result.closed.sort();
-    result.invalid.sort();
+    for (const list of Object.values(result)) list.sort();
     return result;
   }
 
@@ -144,6 +165,8 @@ test("every route declares its access or is deliberately closed", (t) => {
   }
   assert.deepEqual(sweep([...declared]), {
     public: PUBLIC,
+    sessionOnly: SESSION_ONLY,
+    permissions: PERMISSIONS,
     closed: CLOSED,
     invalid: [],
   });
@@ -163,6 +186,7 @@ test("every route declares its access or is deliberately closed", (t) => {
   assert.ok(declared.has(plain), "composed decorators are recorded");
   add(plain, "forgotten", Get("forgotten"));
   add(plain, "open", Get("open"), PublicRoute());
+  add(plain, "signedIn", Get("signed-in"), AuthenticatedRoute());
   add(plain, "unscoped", Post("unscoped"), RequirePermission("read"));
   add(
     plain,
@@ -193,6 +217,8 @@ test("every route declares its access or is deliberately closed", (t) => {
   RequirePermission("users:manage")(classwide);
   assert.deepEqual(sweep([plain, organization, legacy, classwide]), {
     public: ["Careless.open"],
+    sessionOnly: ["Careless.signedIn"],
+    permissions: ["Careless.scoped: read"],
     closed: ["Careless.forgotten"],
     invalid: [
       "Careless.elsewhere: permission outside the organization path",

@@ -18,12 +18,15 @@ test("PostgreSQL login probe rejects ambient database credentials", () => {
   assert.match(result.stderr, /isolated test database/i);
 });
 
-test("PostgreSQL login probe requires both isolation flag and test URL", () => {
+test("PostgreSQL login probe requires the isolation flag and both URLs", () => {
+  const url = "postgresql://example.invalid/test";
   for (const variables of [
-    { FIREGUARD_TEST_ISOLATED: "1" },
-    { FIREGUARD_TEST_DATABASE_URL: "postgresql://example.invalid/test" },
+    { FIREGUARD_TEST_ISOLATED: "1", APP_DATABASE_URL: url },
+    { FIREGUARD_TEST_DATABASE_URL: url, APP_DATABASE_URL: url },
+    { FIREGUARD_TEST_ISOLATED: "1", FIREGUARD_TEST_DATABASE_URL: url },
   ]) {
     const env = { ...process.env };
+    delete env.APP_DATABASE_URL;
     delete env.FIREGUARD_TEST_ISOLATED;
     delete env.FIREGUARD_TEST_DATABASE_URL;
     Object.assign(env, variables);
@@ -56,6 +59,7 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
         loginAttempt: { deleteMany: async () => { throw new Error("cleanup failure"); }, findUniqueOrThrow: async () => ({ failures: 0, blockedUntil: null }) },
         session: { count: async () => counts++ === 0 ? 0 : 1 },
         $executeRaw: async () => 1,
+        $queryRaw: async () => [{ started: "2026-01-01 00:00:00+00", connections: 1 }],
         $disconnect: async () => {},
       };
       globalThis.fetch = async () => {
@@ -67,11 +71,8 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
       Module._load = function (name, parent, main) {
         if (name.endsWith("/database.js")) return { createDatabaseClient: () => db };
         if (name.endsWith("/password.js")) return { hashPassword: async () => "hash" };
-        if (name.endsWith("/login-controller.js")) return { LoginController: class {} };
+        if (name.endsWith("/app.js")) return { createApp: async () => app };
         if (name.endsWith("/session-service.js")) return { authenticateSession: async () => "account" };
-        if (name.endsWith("/@nestjs/common")) return { Module: () => () => {} };
-        if (name.endsWith("/@nestjs/throttler")) return { ThrottlerModule: { forRoot: () => ({}) } };
-        if (name.endsWith("/@nestjs/core")) return { NestFactory: { create: async () => app } };
         return original.apply(this, arguments);
       };
     `,
@@ -90,6 +91,7 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
           ...process.env,
           FIREGUARD_TEST_ISOLATED: "1",
           FIREGUARD_TEST_DATABASE_URL: "postgresql://example.invalid/test",
+          APP_DATABASE_URL: "postgresql://api@example.invalid/test",
           RUNTIME_DIR: dir,
         },
       },
@@ -97,6 +99,8 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
     assert.ifError(result.error);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /cleanup failure/);
+    // The checks themselves passed, so cleanup alone caused the exit code.
+    assert.doesNotMatch(result.stderr, /AssertionError/);
     const bothFailed = spawnSync(
       process.execPath,
       [
@@ -111,6 +115,7 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
           ...process.env,
           FIREGUARD_TEST_ISOLATED: "1",
           FIREGUARD_TEST_DATABASE_URL: "postgresql://example.invalid/test",
+          APP_DATABASE_URL: "postgresql://api@example.invalid/test",
           RUNTIME_DIR: dir,
           FAIL_SETUP: "1",
         },
