@@ -164,6 +164,8 @@ rechaza los ciclos, las importaciones de archivos internos de otro módulo y las
 dependencias de `common/` hacia un módulo, de `identidad` hacia `organizaciones`
 y de `auditoria` hacia cualquier otro módulo. `dominio` solo puede importar
 otros archivos de `dominio`, `common/email` y los módulos propios de Node.
+ESLint rechaza además que `dominio` lea el reloj (`new Date()`, `Date()` o
+`Date.now`): la hora se recibe como argumento.
 `main.ts`, `app.ts` y `cli/` son los puntos de entrada. La separación es de
 ubicación y de dependencias: `aplicacion` todavía usa Prisma directamente.
 
