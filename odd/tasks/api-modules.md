@@ -15,8 +15,8 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Befor
 ## Tasks
 
 - T1 [S1, S2] inline — complete (ec36d6d)
-- T2 [S3, S4, S6] inline — complete — `refactor(api)` commit on `refactor/api-modules`
-- T3 [S5] inline — complete — boundary commit on `refactor/api-modules`
+- T2 [S3, S4, S6] inline — complete (b293b90)
+- T3 [S5] inline — complete (becb4e8)
 
 ## Log
 
@@ -40,3 +40,4 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Befor
   - Known cost: operator commands now load whole module indexes (about 60 ms to 235 ms, 69 MB to 112 MB).
   - Known theoretical gaps: `createRequire`, `declare module` augmentation, and files or modules added outside the layout.
   - Checks: `test:integration --browser` 31/31; `test` 75 (74 pass, 1 skipped); architecture, `tsc`, `typecheck`, eslint and prettier clean.
+- L7 (2026-11-29, review): from `a9c6105` the slice is high risk. Native review was unavailable: `review start` stopped with `lens_context_budget_exceeded` and created no authority (the assessor counted 7444 changed lines; with rename detection `b293b90` has 850). `becb4e8` assessed alone is medium, `under_budget`. The user chose to continue without reporting it upstream. The independent verification in L6 stands for the move.
