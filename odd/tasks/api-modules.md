@@ -15,8 +15,8 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Befor
 ## Tasks
 
 - T1 [S1, S2] inline — complete (ec36d6d)
-- T2 [S3, S4, S6] inline — in progress
-- T3 [S5] inline — pending
+- T2 [S3, S4, S6] inline — complete — `refactor(api)` commit on `refactor/api-modules`
+- T3 [S5] inline — complete — boundary commit on `refactor/api-modules`
 
 ## Log
 
@@ -31,3 +31,12 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Befor
   - The unit test that fakes the probe was updated, and the probe now also requires `APP_DATABASE_URL` (failed first, then passed).
   - Checks: `test:integration --browser` 31/31; `test` 74 (73 pass, 1 skipped); eslint, prettier, architecture and `tsc` clean.
 - L5 (2026-11-29): `ec36d6d` assessed from `a9c6105`: medium, `under_budget`; no native review, the boundary stays at `a9c6105`.
+- L6 (2026-11-29, T2 and T3, `Risk: item 2`: guard, login, session and invitation files move):
+  - 44 files moved; only import lines changed; three `index.ts` added. Tests and probes were repointed, and every unit-test stub matches a real import.
+  - The boundary test failed before the rules existed. A file loose in a module root could still be imported; closed test first.
+  - Independent verification: all compiled files of the baseline were identical once imports were resolved, application boot was identical in six configurations and 14 terminal runs of the operator commands matched.
+  - Blocker B1: `dominio` could reach Nest and outer layers through a module `index.ts`. Fixed test first with a list of what is allowed; the recheck closed it.
+  - S5 as built: `organizaciones` also uses `auditoria`; `identidad` may use `auditoria` (unused today); `dominio` imports only `dominio`, `common/email` and Node built-ins.
+  - Known cost: operator commands now load whole module indexes (about 60 ms to 235 ms, 69 MB to 112 MB).
+  - Known theoretical gaps: `createRequire`, `declare module` augmentation, and files or modules added outside the layout.
+  - Checks: `test:integration --browser` 31/31; `test` 75 (74 pass, 1 skipped); architecture, `tsc`, `typecheck`, eslint and prettier clean.
