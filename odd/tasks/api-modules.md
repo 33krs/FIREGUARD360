@@ -41,3 +41,4 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Befor
   - Known theoretical gaps: `createRequire`, `declare module` augmentation, and files or modules added outside the layout.
   - Checks: `test:integration --browser` 31/31; `test` 75 (74 pass, 1 skipped); architecture, `tsc`, `typecheck`, eslint and prettier clean.
 - L7 (2026-11-29, review): from `a9c6105` the slice is high risk. Native review was unavailable: `review start` stopped with `lens_context_budget_exceeded` and created no authority (the assessor counted 7444 changed lines; with rename detection `b293b90` has 850). `becb4e8` assessed alone is medium, `under_budget`. The user chose to continue without reporting it upstream. The independent verification in L6 stands for the move.
+- L8 (2026-11-29, delivery): PR #74 (T1: `ec36d6d`, `5b6cfff`) merged as `3067be4`; PR #75 (T2, T3: `b293b90`, `becb4e8`, `700936d`; size exception) merged as `05cf2e3`. CI on `main` passed for both.

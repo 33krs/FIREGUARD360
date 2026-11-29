@@ -20,12 +20,15 @@ export function digestInvitationToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
-/** Generate a bearer token; callers must protect the raw token and enforce expiry. */
-export function issueInvitationToken(): InvitationToken {
+/**
+ * Generate a bearer token that expires a day after `now`; callers must protect
+ * the raw token and enforce expiry.
+ */
+export function issueInvitationToken(now: Date): InvitationToken {
   const token = randomBytes(32).toString("base64url");
   return {
     token,
     tokenHash: digestInvitationToken(token),
-    expiresAt: new Date(Date.now() + INVITATION_LIFETIME_MS),
+    expiresAt: new Date(now.getTime() + INVITATION_LIFETIME_MS),
   };
 }

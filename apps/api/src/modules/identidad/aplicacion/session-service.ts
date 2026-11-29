@@ -1,3 +1,4 @@
+import { systemClock, type Clock } from "../../../common/clock";
 import type { PrismaClient } from "../../../generated/prisma/client";
 import { sessionIsValid } from "../dominio/session-lifetime";
 import {
@@ -19,6 +20,7 @@ export async function createSession(
 export async function authenticateSession(
   db: PrismaClient,
   token: string,
+  clock: Clock = systemClock,
 ): Promise<string | null> {
   let tokenHash: string;
   try {
@@ -34,7 +36,7 @@ export async function authenticateSession(
       FROM "Session" WHERE "tokenHash" = ${tokenHash} FOR UPDATE
     `;
     const session = rows[0];
-    const now = new Date();
+    const now = clock();
     if (
       !session ||
       !sessionIsValid(session.createdAt, session.lastActiveAt, now)

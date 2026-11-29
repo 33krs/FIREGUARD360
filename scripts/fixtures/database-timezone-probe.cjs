@@ -31,7 +31,7 @@ async function check(db, appDb) {
   const email = `${randomUUID()}@example.test`;
   const account = await db.account.create({ data: { emailCanonical: email } });
   const invite = async (expiresInMinutes) => {
-    const { token, tokenHash } = issueInvitationToken();
+    const { token, tokenHash } = issueInvitationToken(new Date());
     await db.invitation.create({
       data: {
         organizationId: organization.id,

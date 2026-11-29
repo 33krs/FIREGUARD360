@@ -32,7 +32,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     data: { emailCanonical: `${randomUUID()}@example.test` },
   });
   const makeInvite = async (overrides = {}) => {
-    const token = issueInvitationToken();
+    const token = issueInvitationToken(new Date());
     const invitation = await db.invitation.create({
       data: {
         organizationId: organization.id,

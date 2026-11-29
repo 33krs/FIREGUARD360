@@ -95,6 +95,7 @@ test("an unconfirmed commit reports the ID the change used, on both paths", asyn
   let next = 0;
   const { createOrganization, inviteFirstAdministrator, CommitUnconfirmed } =
     load({
+      "../../../common/clock": { systemClock: () => new Date() },
       "node:crypto": { randomUUID: () => `org-${++next}` },
       "../../auditoria": { recordAudit: async () => {} },
       "../../../common/email": {
@@ -137,4 +138,50 @@ test("an unconfirmed commit reports the ID the change used, on both paths", asyn
       error instanceof CommitUnconfirmed &&
       error.organizationId === organizationId,
   );
+});
+
+test("provisioning decides with the injected clock and hands it on", async () => {
+  const handed = [];
+  const systemTime = new Date("2026-03-01T00:00:00.000Z");
+  const systemClock = () => systemTime;
+  const { createOrganization, inviteFirstAdministrator } = load({
+    "../../../common/clock": { systemClock },
+    "node:crypto": { randomUUID: () => "org-id" },
+    "../../auditoria": { recordAudit: async () => {} },
+    "../../../common/email": {
+      isInvitableEmail: () => true,
+      normalizeEmail: (v) => v,
+    },
+    "./invitation-outbox": {
+      queueLockedInvitation: async (_tx, _cipher, _input, clock) =>
+        handed.push(clock),
+    },
+  });
+  const at = new Date("2026-01-15T12:00:00.000Z");
+  const clock = () => at;
+  let pendingSince;
+  const tx = {
+    organization: { create: async () => {} },
+    $queryRaw: async () => [{}],
+    user: { findFirst: async () => null },
+    invitation: {
+      findFirst: async ({ where }) => {
+        pendingSince = where.expiresAt.gt;
+        return null;
+      },
+    },
+  };
+  const db = { $transaction: async (work) => work(tx) };
+  const email = "a@example.test";
+  await createOrganization(db, {}, { name: "Brigada", email }, clock);
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  await inviteFirstAdministrator(db, {}, { organizationId, email }, clock);
+  assert.equal(pendingSince, at);
+  assert.deepEqual(handed, [clock, clock]);
+  // Without one, both use the system clock.
+  handed.length = 0;
+  await createOrganization(db, {}, { name: "Brigada", email });
+  await inviteFirstAdministrator(db, {}, { organizationId, email });
+  assert.equal(pendingSince, systemTime);
+  assert.deepEqual(handed, [systemClock, systemClock]);
 });

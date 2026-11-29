@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient, UserRole } from "../../../generated/prisma/client";
 import { assertStillAdministrator } from "./administrator";
 import { recordAudit } from "../../auditoria";
+import { systemClock, type Clock } from "../../../common/clock";
 import { normalizeEmail } from "../../../common/email";
 import { issueInvitationToken } from "../dominio/invitation-token";
 import {
@@ -35,6 +36,7 @@ export async function queueInvitation(
   db: PrismaClient,
   cipher: { encrypt(token: string, invitationId: string): string },
   input: InvitationInput,
+  clock: Clock = systemClock,
 ): Promise<void> {
   const email = normalizeEmail(input.email);
   if (!email || !input.invitedByAccountId) throw new Error("Invitation failed");
@@ -54,12 +56,17 @@ export async function queueInvitation(
         input.organizationId,
         input.invitedByAccountId,
       );
-      await queueLockedInvitation(tx, cipher, {
-        organizationId: input.organizationId,
-        email,
-        role: input.role,
-        actorAccountId: input.invitedByAccountId,
-      });
+      await queueLockedInvitation(
+        tx,
+        cipher,
+        {
+          organizationId: input.organizationId,
+          email,
+          role: input.role,
+          actorAccountId: input.invitedByAccountId,
+        },
+        clock,
+      );
     },
     options,
   );
@@ -80,6 +87,7 @@ export async function queueLockedInvitation(
     /** Null for a server operator. */
     actorAccountId: string | null;
   },
+  clock: Clock,
 ): Promise<void> {
   const { organizationId, email, role } = input;
   // Acceptance refuses members, so this invitation could never be used.
@@ -101,7 +109,7 @@ export async function queueLockedInvitation(
       organizationId,
       emailCanonical: email,
       consumedAt: null,
-      expiresAt: { gt: new Date() },
+      expiresAt: { gt: clock() },
     },
   });
   if (active) throw new InvitationConflict("An invitation is already pending");
@@ -116,7 +124,7 @@ export async function queueLockedInvitation(
   `;
   if (queued >= INVITATIONS_PER_DAY) throw new InvitationLimitReached();
   const id = randomUUID();
-  const token = issueInvitationToken();
+  const token = issueInvitationToken(clock());
   const encryptedToken = cipher.encrypt(token.token, id);
   await tx.invitation.create({
     data: {
