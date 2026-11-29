@@ -349,7 +349,7 @@ test(
         },
       );
     const beforeHttpProbe = fixtureCounts();
-    await check("Login HTTP", () => {
+    await check("I-03: Login HTTP", () => {
       const successfulHttpProbe = runHttpProbe();
       assert.ifError(successfulHttpProbe.error);
       assert.equal(successfulHttpProbe.status, 0, successfulHttpProbe.stderr);
@@ -377,7 +377,7 @@ test(
       });
     await check("Login failure leaves no session", () => {
       const trigger = sql(
-        `CREATE SEQUENCE probe_trigger_hits; CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('probe_trigger_hits'); RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
+        `CREATE SEQUENCE probe_trigger_hits; GRANT USAGE ON SEQUENCE probe_trigger_hits TO fireguard_app; CREATE FUNCTION reject_probe_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('probe_trigger_hits'); RAISE EXCEPTION 'forced session failure'; END; $$; CREATE TRIGGER reject_probe_session BEFORE INSERT ON "Session" FOR EACH ROW EXECUTE FUNCTION reject_probe_session()`,
       );
       assert.equal(trigger.status, 0, trigger.stderr);
       try {
