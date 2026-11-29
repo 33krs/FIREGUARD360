@@ -1,4 +1,5 @@
 import type { Prisma, UserRole } from "./generated/prisma/client";
+import type { OrganizationTransaction } from "./organization-scope";
 
 /**
  * What each event keeps. Records cannot be changed or removed, so they hold
@@ -63,7 +64,7 @@ function toRow(entry: AuditEntry) {
 
 /** Call inside the transaction that makes the change, so both happen or neither. */
 export async function recordAudit(
-  tx: Prisma.TransactionClient,
+  tx: Pick<OrganizationTransaction, "auditEvent">,
   entry: AuditEntry,
 ): Promise<void> {
   await tx.auditEvent.create({ data: toRow(entry) });
@@ -71,7 +72,7 @@ export async function recordAudit(
 
 /** Like `recordAudit`, in one statement however many entries there are. */
 export async function recordAudits(
-  tx: Prisma.TransactionClient,
+  tx: Pick<OrganizationTransaction, "auditEvent">,
   entries: AuditEntry[],
 ): Promise<void> {
   await tx.auditEvent.createMany({ data: entries.map(toRow) });

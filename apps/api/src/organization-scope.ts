@@ -1,15 +1,40 @@
 import { Prisma, type PrismaClient } from "./generated/prisma/client";
 
-/** Models that carry `organizationId`, with their compound unique keys. */
+/**
+ * The models an organization transaction reaches, with their compound unique
+ * keys. Those not owned have no `organizationId`: they are not filtered, but
+ * their relations are closed too.
+ */
 const MODELS = {
+  Account: {
+    fields: Prisma.AccountScalarFieldEnum,
+    compound: [],
+    owned: false,
+  },
   Asset: {
     fields: Prisma.AssetScalarFieldEnum,
     compound: ["organizationId_code"],
+    owned: true,
   },
-  Invitation: { fields: Prisma.InvitationScalarFieldEnum, compound: [] },
+  AuditEvent: {
+    fields: Prisma.AuditEventScalarFieldEnum,
+    compound: [],
+    owned: true,
+  },
+  Invitation: {
+    fields: Prisma.InvitationScalarFieldEnum,
+    compound: [],
+    owned: true,
+  },
+  InvitationOutbox: {
+    fields: Prisma.InvitationOutboxScalarFieldEnum,
+    compound: [],
+    owned: false,
+  },
   User: {
     fields: Prisma.UserScalarFieldEnum,
     compound: ["organizationId_accountId"],
+    owned: true,
   },
 } as const;
 
@@ -78,6 +103,7 @@ function scopeArguments(
   const compound: readonly string[] = model.compound;
   const isField = (name: string) => Object.hasOwn(model.fields, name);
   const isIn = (group: readonly string[]) => group.includes(operation);
+  if (!isIn(OPERATIONS)) reject(`operation ${operation}`);
 
   function names(value: unknown, what: string, alsoAll = false): void {
     for (const [name] of entries(value, what))
@@ -138,6 +164,13 @@ function scopeArguments(
       reject(`argument ${name}`);
   }
 
+  if (!model.owned) {
+    // No column to filter by: only the shape is limited.
+    if (isIn(CREATES)) list(input.data).forEach((item) => names(item, "data"));
+    if (operation === "upsert") names(input.create, "data");
+    return input;
+  }
+
   const own = { organizationId };
   if (isIn(FILTERED))
     return {
@@ -169,17 +202,18 @@ function scopeArguments(
 }
 
 /** Only the operations: a Prisma delegate also exposes the whole client. */
-function operationsOf<Delegate extends Record<Operation, unknown>>(
-  delegate: Delegate,
-): Pick<Delegate, Operation> {
+function operationsOf(
+  delegate: Record<Operation, unknown>,
+  operations: readonly Operation[],
+) {
   return Object.freeze(
     Object.fromEntries(
-      OPERATIONS.map((operation) => [
+      operations.map((operation) => [
         operation,
         (delegate[operation] as (...args: unknown[]) => unknown).bind(delegate),
       ]),
     ),
-  ) as Pick<Delegate, Operation>;
+  );
 }
 
 export function canonicalOrganizationId(value: unknown): string | null {
@@ -188,14 +222,57 @@ export function canonicalOrganizationId(value: unknown): string | null {
     : null;
 }
 
+/** What each delegate offers inside an organization. */
+const DELEGATES = {
+  // No organization column to filter by: only what the application needs.
+  account: [
+    "createManyAndReturn",
+    "findMany",
+    "findUnique",
+    "findUniqueOrThrow",
+  ],
+  invitationOutbox: ["create"],
+  asset: OPERATIONS,
+  auditEvent: OPERATIONS,
+  invitation: OPERATIONS,
+  user: OPERATIONS,
+} as const satisfies Record<string, readonly Operation[]>;
+
+type Delegates = {
+  [Name in keyof typeof DELEGATES]: Pick<
+    Prisma.TransactionClient[Name],
+    (typeof DELEGATES)[Name][number]
+  >;
+};
+
+/** What organization work may use; a plain transaction offers it too. */
+export type OrganizationTransaction = Delegates &
+  Pick<Prisma.TransactionClient, "$queryRaw">;
+
+interface TransactionOptions {
+  isolationLevel?: Prisma.TransactionIsolationLevel;
+  maxWait?: number;
+  timeout?: number;
+}
+
 /**
- * Data access limited to one organization, which must already be verified.
- * It guards against badly written queries; it is not a database boundary.
+ * For reads that were plain queries: they keep waiting for a connection or a
+ * lock instead of failing after Prisma's 2 s to start and 5 s to finish.
  */
-export function forOrganization(
+export const READ_LIMITS = { maxWait: 60_000, timeout: 60_000 };
+
+/**
+ * Run work in one transaction that names the organization, which the caller must
+ * already have verified, and limits what Prisma reads and writes there. Raw
+ * queries are not filtered. It guards against badly written code; it is not a
+ * database boundary.
+ */
+export async function inOrganization<Result>(
   db: PrismaClient,
   organizationId: string | undefined,
-) {
+  work: (tx: OrganizationTransaction) => Promise<Result>,
+  options?: TransactionOptions,
+): Promise<Result> {
   const id = canonicalOrganizationId(organizationId);
   if (!id) reject("invalid organization identifier");
   const scoped = db.$extends({
@@ -209,9 +286,20 @@ export function forOrganization(
       },
     },
   });
-  return Object.freeze({
-    asset: operationsOf(scoped.asset),
-    invitation: operationsOf(scoped.invitation),
-    user: operationsOf(scoped.user),
-  });
+  return scoped.$transaction(async (tx) => {
+    // `true`: the setting ends with the transaction.
+    await tx.$executeRaw`SELECT set_config('app.organization_id', ${id}, true)`;
+    const delegates = Object.fromEntries(
+      Object.entries(DELEGATES).map(([name, operations]) => [
+        name,
+        operationsOf(tx[name as keyof Delegates], operations),
+      ]),
+    ) as unknown as Delegates;
+    return work(
+      Object.freeze({
+        ...delegates,
+        $queryRaw: tx.$queryRaw.bind(tx),
+      }) as OrganizationTransaction,
+    );
+  }, options);
 }

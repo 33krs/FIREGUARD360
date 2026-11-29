@@ -1,4 +1,4 @@
-import type { Prisma } from "./generated/prisma/client";
+import type { OrganizationTransaction } from "./organization-scope";
 
 /** The caller stopped being an administrator after being authorized. */
 export class NotAnAdministrator extends Error {}
@@ -8,7 +8,7 @@ export class NotAnAdministrator extends Error {}
  * locking it, so someone removed meanwhile cannot finish the change.
  */
 export async function assertStillAdministrator(
-  tx: Prisma.TransactionClient,
+  tx: Pick<OrganizationTransaction, "user">,
   organizationId: string,
   accountId: string,
 ): Promise<void> {

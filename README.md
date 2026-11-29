@@ -147,9 +147,13 @@ La restricción a loopback utiliza la configuración interna de la versión fija
 de Testcontainers y falla de forma segura si cambia su estructura; revise esta
 protección al actualizar esa dependencia.
 
-Hay autenticación por sesión y un filtro de organización en la aplicación, que
-todavía ninguna ruta usa; no hay RLS. No debe utilizarse como garantía de
-aislamiento multiinquilino en producción.
+Hay autenticación por sesión. La API lee y modifica los datos de cada
+organización dentro de una transacción que declara cuál es
+(`app.organization_id`) y donde una extensión de Prisma filtra miembros,
+invitaciones, activos y auditoría. Las consultas SQL directas filtran por su
+cuenta, y el envío de correos y los comandos de operador no usan ese filtro.
+Todavía no hay seguridad a nivel de fila (RLS) en PostgreSQL, así que no debe
+utilizarse como garantía de aislamiento multiinquilino en producción.
 
 Las organizaciones se crean desde el servidor; no hay una ruta para hacerlo. Un
 operador con acceso administrativo ejecuta `corepack pnpm --filter

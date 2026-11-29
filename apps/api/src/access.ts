@@ -10,7 +10,11 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { PrismaClient, UserRole } from "./generated/prisma/client";
-import { canonicalOrganizationId } from "./organization-scope";
+import {
+  canonicalOrganizationId,
+  inOrganization,
+  READ_LIMITS,
+} from "./organization-scope";
 import { readSessionToken } from "./session-cookie";
 import { authenticateSession } from "./session-service";
 
@@ -32,7 +36,7 @@ export const REQUIRED_PERMISSION = "fireguard:permission";
 export const RequirePermission = (permission: Permission) =>
   SetMetadata(REQUIRED_PERMISSION, permission);
 export const SESSION_ACCOUNT = Symbol("sessionAccount");
-/** Set only after membership and permission; pass it to `forOrganization`. */
+/** Set only after membership and permission; pass it to `inOrganization`. */
 export const REQUEST_ORGANIZATION = Symbol("requestOrganization");
 
 interface SessionRequest {
@@ -88,12 +92,21 @@ async function authorizeMember(
   if (!canonicalId) throw new NotFoundException();
   let membership;
   try {
-    membership = await db.user.findUnique({
-      where: {
-        organizationId_accountId: { organizationId: canonicalId, accountId },
-      },
-      select: { role: true },
-    });
+    membership = await inOrganization(
+      db,
+      canonicalId,
+      (tx) =>
+        tx.user.findUnique({
+          where: {
+            organizationId_accountId: {
+              organizationId: canonicalId,
+              accountId,
+            },
+          },
+          select: { role: true },
+        }),
+      READ_LIMITS,
+    );
   } catch {
     Logger.error("Membership lookup failed", "AccessGuard");
     return false;

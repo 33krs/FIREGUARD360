@@ -26,6 +26,9 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
       "./audit": { recordAudit: async (_tx, entry) => events.push(entry) },
       "node:crypto": { randomUUID: () => "invite-id" },
       "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
+      "./organization-scope": {
+        inOrganization: (db, _organizationId, work) => db.$transaction(work),
+      },
       "./invitation-token": {
         issueInvitationToken: () => ({
           token: "secret",
@@ -36,6 +39,7 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
     })[name];
   vm.runInNewContext(code, { exports, require: fakeRequire, Date });
   const records = [];
+  const deliveries = [];
   let active = false;
   let member = false;
   let queued = 0;
@@ -44,7 +48,13 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
       strings.join("?").includes('"AuditEvent"')
         ? [{ queued }]
         : [{ id: "org" }],
+    account: { findUnique: async () => ({ id: "account" }) },
     user: { findFirst: async () => (member ? { id: "member" } : null) },
+    invitationOutbox: {
+      create: async (v) => {
+        deliveries.push(v.data);
+      },
+    },
     invitation: {
       findFirst: async () => (active ? { id: "existing" } : null),
       create: async (v) => {
@@ -72,11 +82,13 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
   assert.equal(records.length, 1);
   assert.equal(records[0].emailCanonical, "a@example.test");
   assert.equal(records[0].tokenHash, "digest");
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].invitationId, "invite-id");
+  assert.equal(deliveries[0].encryptedToken, "encrypted:invite-id:6");
   assert.equal(
-    records[0].outbox.create.encryptedToken,
-    "encrypted:invite-id:6",
+    JSON.stringify([records, deliveries]).includes('"secret"'),
+    false,
   );
-  assert.equal(JSON.stringify(records).includes('"secret"'), false);
   // Someone who stopped being an administrator queues nothing.
   administrator = false;
   await assert.rejects(

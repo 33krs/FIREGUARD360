@@ -1,7 +1,11 @@
-import type { Prisma, PrismaClient, UserRole } from "./generated/prisma/client";
+import type { PrismaClient, UserRole } from "./generated/prisma/client";
 import { recordAudit } from "./audit";
 import { digestInvitationToken } from "./invitation-token";
 import { checkPassword } from "./login-service";
+import {
+  inOrganization,
+  type OrganizationTransaction,
+} from "./organization-scope";
 import { hashPassword } from "./password";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -38,14 +42,33 @@ function digestOrReject(token: string): string {
   }
 }
 
+/**
+ * The token alone says whose data to work in. Everything else is read again,
+ * locked, inside that organization.
+ */
+async function organizationOfToken(
+  db: PrismaClient,
+  tokenHash: string,
+): Promise<string> {
+  const rows = await db.$queryRaw<{ organizationId: string }[]>`
+    SELECT "organizationId" FROM "Invitation" WHERE "tokenHash" = ${tokenHash}
+  `;
+  if (!rows[0]) throw new InvitationRejected();
+  return rows[0].organizationId;
+}
+
 /** Lock a pending invitation and check expiry against the database clock. */
 async function lockPendingInvitation(
-  tx: Prisma.TransactionClient,
+  tx: OrganizationTransaction,
+  organizationId: string,
   tokenHash: string,
 ) {
   const rows = await tx.$queryRaw<LockedInvitation[]>`
     SELECT id, "organizationId", "emailCanonical", role, "expiresAt", "consumedAt"
-    FROM "Invitation" WHERE "tokenHash" = ${tokenHash} FOR UPDATE
+    FROM "Invitation"
+    WHERE "tokenHash" = ${tokenHash}
+      AND "organizationId" = ${organizationId}::uuid
+    FOR UPDATE
   `;
   const invitation = rows[0];
   if (!invitation || invitation.consumedAt) throw new InvitationRejected();
@@ -57,7 +80,7 @@ async function lockPendingInvitation(
 }
 
 async function grantMembership(
-  tx: Prisma.TransactionClient,
+  tx: OrganizationTransaction,
   invitation: LockedInvitation,
   accountId: string,
   now: Date,
@@ -96,9 +119,14 @@ export async function acceptInvitationAsNewAccount(
   if (length < MIN_PASSWORD_LENGTH || length > MAX_PASSWORD_LENGTH)
     throw new PasswordRejected();
   const tokenHash = digestOrReject(token);
+  const organizationId = await organizationOfToken(db, tokenHash);
   // Reject unusable invitations before paying for the password hash.
-  await db.$transaction(async (tx) => {
-    const { invitation } = await lockPendingInvitation(tx, tokenHash);
+  await inOrganization(db, organizationId, async (tx) => {
+    const { invitation } = await lockPendingInvitation(
+      tx,
+      organizationId,
+      tokenHash,
+    );
     const existing = await tx.account.findUnique({
       where: { emailCanonical: invitation.emailCanonical },
       select: { id: true },
@@ -106,8 +134,12 @@ export async function acceptInvitationAsNewAccount(
     if (existing) throw new InvitationRejected();
   });
   const passwordHash = await hashPassword(password, MIN_PASSWORD_LENGTH);
-  await db.$transaction(async (tx) => {
-    const { invitation, now } = await lockPendingInvitation(tx, tokenHash);
+  await inOrganization(db, organizationId, async (tx) => {
+    const { invitation, now } = await lockPendingInvitation(
+      tx,
+      organizationId,
+      tokenHash,
+    );
     // A concurrent creation of the same email inserts nothing instead of failing.
     const [account] = await tx.account.createManyAndReturn({
       data: [{ emailCanonical: invitation.emailCanonical, passwordHash }],
@@ -130,8 +162,9 @@ export async function acceptInvitationWithPassword(
   password: string,
 ): Promise<"accepted" | "wrong_password" | "rate_limited"> {
   const tokenHash = digestOrReject(token);
-  const { invitation } = await db.$transaction((tx) =>
-    lockPendingInvitation(tx, tokenHash),
+  const organizationId = await organizationOfToken(db, tokenHash);
+  const { invitation } = await inOrganization(db, organizationId, (tx) =>
+    lockPendingInvitation(tx, organizationId, tokenHash),
   );
   const accountId = await checkPassword(
     db,
@@ -151,8 +184,13 @@ export async function acceptInvitation(
   authenticatedAccountId: string,
 ): Promise<void> {
   const tokenHash = digestOrReject(token);
-  await db.$transaction(async (tx) => {
-    const { invitation, now } = await lockPendingInvitation(tx, tokenHash);
+  const organizationId = await organizationOfToken(db, tokenHash);
+  await inOrganization(db, organizationId, async (tx) => {
+    const { invitation, now } = await lockPendingInvitation(
+      tx,
+      organizationId,
+      tokenHash,
+    );
     const account = await tx.account.findUnique({
       where: { id: authenticatedAccountId },
       select: { emailCanonical: true },

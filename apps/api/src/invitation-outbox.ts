@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma, PrismaClient, UserRole } from "./generated/prisma/client";
+import type { PrismaClient, UserRole } from "./generated/prisma/client";
 import { assertStillAdministrator } from "./administrator";
 import { recordAudit } from "./audit";
 import { normalizeEmail } from "./email";
 import { issueInvitationToken } from "./invitation-token";
+import {
+  inOrganization,
+  type OrganizationTransaction,
+} from "./organization-scope";
 
 /** Caps the mail one organization can cause in any 24 hours. */
 const INVITATIONS_PER_DAY = 50;
@@ -37,23 +41,28 @@ export async function queueInvitation(
   // Read committed, whatever the server defaults to: each check made after the
   // lock must see what the previous holder committed.
   const options = { isolationLevel: "ReadCommitted" as const };
-  await db.$transaction(async (tx) => {
-    const organizations = await tx.$queryRaw<{ id: string }[]>`
+  await inOrganization(
+    db,
+    input.organizationId,
+    async (tx) => {
+      const organizations = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "Organization" WHERE id = ${input.organizationId}::uuid FOR UPDATE
     `;
-    if (organizations.length !== 1) throw new Error("Invitation failed");
-    await assertStillAdministrator(
-      tx,
-      input.organizationId,
-      input.invitedByAccountId,
-    );
-    await queueLockedInvitation(tx, cipher, {
-      organizationId: input.organizationId,
-      email,
-      role: input.role,
-      actorAccountId: input.invitedByAccountId,
-    });
-  }, options);
+      if (organizations.length !== 1) throw new Error("Invitation failed");
+      await assertStillAdministrator(
+        tx,
+        input.organizationId,
+        input.invitedByAccountId,
+      );
+      await queueLockedInvitation(tx, cipher, {
+        organizationId: input.organizationId,
+        email,
+        role: input.role,
+        actorAccountId: input.invitedByAccountId,
+      });
+    },
+    options,
+  );
 }
 
 /**
@@ -62,7 +71,7 @@ export async function queueInvitation(
  * actor and pass a normalized email.
  */
 export async function queueLockedInvitation(
-  tx: Prisma.TransactionClient,
+  tx: OrganizationTransaction,
   cipher: { encrypt(token: string, invitationId: string): string },
   input: {
     organizationId: string;
@@ -74,10 +83,17 @@ export async function queueLockedInvitation(
 ): Promise<void> {
   const { organizationId, email, role } = input;
   // Acceptance refuses members, so this invitation could never be used.
-  const member = await tx.user.findFirst({
-    where: { organizationId, account: { emailCanonical: email } },
+  // Two reads: an organization transaction does not follow relations.
+  const account = await tx.account.findUnique({
+    where: { emailCanonical: email },
     select: { id: true },
   });
+  const member =
+    account &&
+    (await tx.user.findFirst({
+      where: { organizationId, accountId: account.id },
+      select: { id: true },
+    }));
   if (member)
     throw new InvitationConflict("That email already belongs to a member");
   const active = await tx.invitation.findFirst({
@@ -110,9 +126,11 @@ export async function queueLockedInvitation(
       role,
       tokenHash: token.tokenHash,
       expiresAt: token.expiresAt,
-      // Delivery compares with database time, so the first attempt uses it.
-      outbox: { create: { encryptedToken, nextAttemptAt: now } },
     },
+  });
+  await tx.invitationOutbox.create({
+    // Delivery compares with database time, so the first attempt uses it.
+    data: { invitationId: id, encryptedToken, nextAttemptAt: now },
   });
   await recordAudit(tx, {
     organizationId,
