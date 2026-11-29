@@ -19,8 +19,12 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
   const exports = {};
   const events = [];
   let administrator = true;
+  const issuedAt = [];
+  const systemTime = new Date("2026-03-01T00:00:00.000Z");
+  const activeSince = [];
   const fakeRequire = (name) =>
     ({
+      "../../../common/clock": { systemClock: () => systemTime },
       "./administrator": {
         assertStillAdministrator: async () => {
           if (!administrator) throw new Error("Not an administrator");
@@ -37,11 +41,14 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
         inOrganization: (db, _organizationId, work) => db.$transaction(work),
       },
       "../dominio/invitation-token": {
-        issueInvitationToken: () => ({
-          token: "secret",
-          tokenHash: "digest",
-          expiresAt: new Date("2030-01-02"),
-        }),
+        issueInvitationToken: (now) => {
+          issuedAt.push(now);
+          return {
+            token: "secret",
+            tokenHash: "digest",
+            expiresAt: new Date("2030-01-02"),
+          };
+        },
       },
     })[name];
   vm.runInNewContext(code, { exports, require: fakeRequire, Date });
@@ -63,7 +70,10 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
       },
     },
     invitation: {
-      findFirst: async () => (active ? { id: "existing" } : null),
+      findFirst: async ({ where }) => {
+        activeSince.push(where.expiresAt.gt);
+        return active ? { id: "existing" } : null;
+      },
       create: async (v) => {
         records.push(v.data);
       },
@@ -86,6 +96,8 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
       after: { role: "Consulta", expiresAt: "2030-01-02T00:00:00.000Z" },
     },
   ]);
+  assert.equal(issuedAt[0], systemTime);
+  assert.equal(activeSince[0], systemTime);
   assert.equal(records.length, 1);
   assert.equal(records[0].emailCanonical, "a@example.test");
   assert.equal(records[0].tokenHash, "digest");
@@ -156,4 +168,27 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
   );
   assert.equal(records.length, 2);
   assert.equal(events.length, 2);
+
+  // An injected clock decides which invitations still count, and a second
+  // reading of it, made later, dates the new one.
+  member = false;
+  queued = 0;
+  const reads = [
+    new Date("2026-01-15T12:00:00.000Z"),
+    new Date("2026-01-15T12:00:01.000Z"),
+  ];
+  let read = 0;
+  await exports.queueInvitation(
+    db,
+    cipher,
+    {
+      organizationId: "org",
+      email: "a@example.test",
+      role: "Consulta",
+      invitedByAccountId: "inviter",
+    },
+    () => reads[read++],
+  );
+  assert.equal(activeSince.at(-1), reads[0]);
+  assert.equal(issuedAt.at(-1), reads[1]);
 });

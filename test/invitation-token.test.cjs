@@ -28,10 +28,9 @@ test("invitation tokens are random, canonical, hashed and expire after 24 hours"
   const modulePath = path.join(scratch, "invitation-token.cjs");
   fs.writeFileSync(modulePath, output);
   const { issueInvitationToken, digestInvitationToken } = require(modulePath);
-  const before = Date.now();
-  const first = issueInvitationToken();
-  const after = Date.now();
-  const second = issueInvitationToken();
+  const now = new Date("2026-01-15T12:00:00.000Z");
+  const first = issueInvitationToken(now);
+  const second = issueInvitationToken(now);
   assert.match(first.token, /^[A-Za-z0-9_-]{43}$/);
   assert.equal(Buffer.from(first.token, "base64url").length, 32);
   assert.notEqual(first.token, second.token);
@@ -41,8 +40,8 @@ test("invitation tokens are random, canonical, hashed and expire after 24 hours"
   );
   assert.equal(digestInvitationToken(first.token), first.tokenHash);
   assert.notEqual(first.tokenHash, first.token);
-  assert.ok(first.expiresAt.getTime() >= before + 86400000);
-  assert.ok(first.expiresAt.getTime() <= after + 86400000);
+  assert.equal(first.expiresAt.toISOString(), "2026-01-16T12:00:00.000Z");
+  assert.equal(now.toISOString(), "2026-01-15T12:00:00.000Z");
   for (const invalid of [
     "",
     first.token + "=",

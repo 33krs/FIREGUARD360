@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { recordAudit } from "../../auditoria";
+import { systemClock, type Clock } from "../../../common/clock";
 import { isInvitableEmail, normalizeEmail } from "../../../common/email";
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { queueLockedInvitation } from "./invitation-outbox";
@@ -74,6 +75,7 @@ export async function createOrganization(
   db: PrismaClient,
   cipher: Cipher,
   input: { name: string; email: string },
+  clock: Clock = systemClock,
 ): Promise<string> {
   const name = organizationName(input.name);
   const email = invitableEmail(input.email);
@@ -88,12 +90,17 @@ export async function createOrganization(
       action: "organization.created",
       entityId: id,
     });
-    await queueLockedInvitation(tx, cipher, {
-      organizationId: id,
-      email,
-      role: "Administrador",
-      actorAccountId: null,
-    });
+    await queueLockedInvitation(
+      tx,
+      cipher,
+      {
+        organizationId: id,
+        email,
+        role: "Administrador",
+        actorAccountId: null,
+      },
+      clock,
+    );
   });
   return id;
 }
@@ -106,6 +113,7 @@ export async function inviteFirstAdministrator(
   db: PrismaClient,
   cipher: Cipher,
   input: { organizationId: string; email: string },
+  clock: Clock = systemClock,
 ): Promise<void> {
   const email = invitableEmail(input.email);
   const { organizationId } = input;
@@ -129,7 +137,7 @@ export async function inviteFirstAdministrator(
         organizationId,
         role: "Administrador",
         consumedAt: null,
-        expiresAt: { gt: new Date() },
+        expiresAt: { gt: clock() },
       },
       select: { id: true },
     });
@@ -137,11 +145,16 @@ export async function inviteFirstAdministrator(
       throw new ProvisioningRejected(
         "An administrator invitation is still pending.",
       );
-    await queueLockedInvitation(tx, cipher, {
-      organizationId,
-      email,
-      role: "Administrador",
-      actorAccountId: null,
-    });
+    await queueLockedInvitation(
+      tx,
+      cipher,
+      {
+        organizationId,
+        email,
+        role: "Administrador",
+        actorAccountId: null,
+      },
+      clock,
+    );
   });
 }

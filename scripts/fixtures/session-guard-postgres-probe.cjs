@@ -118,7 +118,7 @@ Req()(ProtectedController.prototype, "get", 0);
     const org = await db.organization.create({
       data: { name: "acceptance http probe" },
     });
-    const invitationToken = issueInvitationToken();
+    const invitationToken = issueInvitationToken(new Date());
     const invitation = await db.invitation.create({
       data: {
         organizationId: org.id,
@@ -171,7 +171,7 @@ Req()(ProtectedController.prototype, "get", 0);
     assert.equal((await replay.json()).message, "Invitation failed");
     assert.deepEqual(await readAcceptance(), accepted);
 
-    const newcomer = issueInvitationToken();
+    const newcomer = issueInvitationToken(new Date());
     const newcomerEmail = `${randomUUID()}@example.test`;
     await db.invitation.create({
       data: {

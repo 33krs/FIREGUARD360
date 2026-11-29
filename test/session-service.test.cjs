@@ -21,6 +21,7 @@ function load() {
         return "digest";
       },
     },
+    "../../../common/clock": { systemClock: () => new Date() },
     "../dominio/session-lifetime": {
       sessionIsValid: (created, active, now) =>
         +now - +active < 30 * 86400000 && +now - +created < 90 * 86400000,
@@ -60,4 +61,39 @@ test("session service stores digest and validates under a row lock", async () =>
   ];
   assert.equal(await authenticateSession(db, "secret"), null);
   assert.equal(saved.length, 2);
+});
+
+test("session validation reads the injected clock after the row lock", async () => {
+  const { authenticateSession } = load();
+  const started = new Date("2026-01-15T12:00:00.000Z");
+  const events = [];
+  const row = {
+    id: "session",
+    accountId: "account",
+    createdAt: started,
+    lastActiveAt: started,
+  };
+  const tx = {
+    $queryRaw: async () => {
+      events.push("lock");
+      return [row];
+    },
+    session: { update: async ({ data }) => events.push(data.lastActiveAt) },
+  };
+  const db = { $transaction: async (work) => work(tx) };
+  const clockAt = (at) => () => {
+    events.push("clock");
+    return at;
+  };
+  const soon = new Date("2026-01-16T12:00:00.000Z");
+  assert.equal(
+    await authenticateSession(db, "secret", clockAt(soon)),
+    "account",
+  );
+  assert.deepEqual(events, ["lock", "clock", soon]);
+  // Idle for 30 days by that clock: refused, and nothing is written.
+  events.length = 0;
+  const late = new Date("2026-02-14T12:00:00.000Z");
+  assert.equal(await authenticateSession(db, "secret", clockAt(late)), null);
+  assert.deepEqual(events, ["lock", "clock"]);
 });

@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../../../generated/prisma/client";
 import { recordAudits } from "../../auditoria";
+import { systemClock, type Clock } from "../../../common/clock";
 import {
   inOrganization,
   WAIT_LIMITS,
@@ -27,13 +28,14 @@ interface RevocationInput {
 export function listPendingInvitations(
   db: PrismaClient,
   organizationId: string,
+  clock: Clock = systemClock,
 ) {
   return inOrganization(
     db,
     organizationId,
     (tx) =>
       tx.invitation.findMany({
-        where: { consumedAt: null, expiresAt: { gt: new Date() } },
+        where: { consumedAt: null, expiresAt: { gt: clock() } },
         select: { id: true, emailCanonical: true, role: true, expiresAt: true },
         orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
       }),
