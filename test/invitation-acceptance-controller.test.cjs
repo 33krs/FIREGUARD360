@@ -16,7 +16,7 @@ const compile = (file) =>
 /** The real request checks, with a simulated trusted origin. */
 function loadRequestChecks() {
   const exports = {};
-  vm.runInNewContext(compile("apps/api/src/json-request.ts"), {
+  vm.runInNewContext(compile("apps/api/src/common/json-request.ts"), {
     exports,
     process: { env: {} },
     require: (name) =>
@@ -31,7 +31,9 @@ function loadRequestChecks() {
 }
 
 function loadController() {
-  const js = compile("apps/api/src/invitation-acceptance-controller.ts");
+  const js = compile(
+    "apps/api/src/modules/organizaciones/http/invitation-acceptance-controller.ts",
+  );
   const exports = {};
   const session = Symbol("session");
   const calls = [];
@@ -44,7 +46,7 @@ function loadController() {
     require: (name) =>
       name === "@nestjs/common"
         ? nest
-        : name === "./access"
+        : name === "../../identidad"
           ? {
               SESSION_ACCOUNT: session,
               AuthenticatedRoute: () => () => {},
@@ -52,7 +54,7 @@ function loadController() {
             }
           : name === "@nestjs/throttler"
             ? { ThrottlerGuard: class {}, Throttle: () => () => {} }
-            : name === "./json-request"
+            : name === "../../../common/json-request"
               ? loadRequestChecks()
               : {
                   InvitationRejected: Rejected,

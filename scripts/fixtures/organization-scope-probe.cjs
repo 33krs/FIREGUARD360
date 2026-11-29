@@ -17,15 +17,19 @@ const {
   NestFactory,
 } = require("../../apps/api/node_modules/@nestjs/core");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
-const { inOrganization } = require(path.join(root, "organization-scope.js"));
-const { AccessGuard, REQUEST_ORGANIZATION, RequirePermission } = require(
-  path.join(root, "access.js"),
+const { inOrganization } = require(
+  path.join(root, "common/organization-scope.js"),
 );
-const { createSession } = require(path.join(root, "session-service.js"));
+const { AccessGuard, REQUEST_ORGANIZATION, RequirePermission } = require(
+  path.join(root, "modules/identidad/http/access.js"),
+);
+const { createSession } = require(
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
+);
 
 const OUTSIDE = /organization scope/;
 const MISSING = { code: "P2025" };

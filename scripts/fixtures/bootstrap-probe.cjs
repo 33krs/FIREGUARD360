@@ -1,11 +1,13 @@
 const assert = require("node:assert/strict");
 const { createDatabaseClient } = require(
-  process.env.RUNTIME_DIR + "/database.js",
+  process.env.RUNTIME_DIR + "/common/database.js",
 );
 const { bootstrapAdministrator } = require(
-  process.env.RUNTIME_DIR + "/bootstrap.js",
+  process.env.RUNTIME_DIR + "/modules/organizaciones/aplicacion/bootstrap.js",
 );
-const { hashPassword } = require(process.env.RUNTIME_DIR + "/password.js");
+const { hashPassword } = require(
+  process.env.RUNTIME_DIR + "/modules/identidad/infraestructura/password.js",
+);
 
 (async () => {
   const db = createDatabaseClient(process.env.DATABASE_URL);

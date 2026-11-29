@@ -22,7 +22,7 @@ test("email identity normalization trims and lowercases without changing dots or
   );
   assert.ifError(compile.error);
   assert.equal(compile.status, 0, compile.stdout + compile.stderr);
-  const { normalizeEmail } = require(path.join(scratch, "email.js"));
+  const { normalizeEmail } = require(path.join(scratch, "common/email.js"));
 
   assert.equal(
     normalizeEmail(" \tUser.Name+Tag@EXAMPLE.COM\n"),

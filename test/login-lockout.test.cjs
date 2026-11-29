@@ -5,7 +5,10 @@ const vm = require("node:vm");
 const ts = require("typescript");
 
 function load() {
-  const source = fs.readFileSync("apps/api/src/login-lockout.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/modules/identidad/dominio/login-lockout.ts",
+    "utf8",
+  );
   const output = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;

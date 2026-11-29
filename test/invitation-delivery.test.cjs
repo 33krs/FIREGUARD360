@@ -5,7 +5,10 @@ const ts = require("typescript");
 const vm = require("node:vm");
 
 function load() {
-  const source = fs.readFileSync("apps/api/src/invitation-delivery.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/modules/organizaciones/aplicacion/invitation-delivery.ts",
+    "utf8",
+  );
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
@@ -13,7 +16,7 @@ function load() {
   // Organization transactions are checked elsewhere; here they record which
   // organization the work ran in.
   const fakeRequire = (name) =>
-    name === "./organization-scope"
+    name === "../../../common/organization-scope"
       ? {
           enterOrganization: async (tx, organizationId) =>
             tx.enter(organizationId),

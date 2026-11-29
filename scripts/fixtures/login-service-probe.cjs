@@ -3,10 +3,16 @@ const { randomUUID } = require("node:crypto");
 const { setTimeout } = require("node:timers");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
-const { hashPassword } = require(path.join(root, "password.js"));
-const { login } = require(path.join(root, "login-service.js"));
-const { digestSessionToken } = require(path.join(root, "session-token.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
+const { hashPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
+const { login } = require(
+  path.join(root, "modules/identidad/aplicacion/login-service.js"),
+);
+const { digestSessionToken } = require(
+  path.join(root, "modules/identidad/dominio/session-token.js"),
+);
 const db = createDatabaseClient(process.env.DATABASE_URL);
 (async () => {
   const email = `${randomUUID()}@example.test`;

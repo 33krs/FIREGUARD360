@@ -235,7 +235,7 @@ test(
       process.execPath,
       [
         "-e",
-        `const { createDatabaseClient } = require('./database.js'); const client = createDatabaseClient(process.env.DATABASE_URL); client.$queryRaw\`SELECT 1\`.then((rows) => { if (rows.length !== 1) process.exitCode = 1; }).catch(() => { process.exitCode = 1; }).finally(() => client.$disconnect());`,
+        `const { createDatabaseClient } = require('./common/database.js'); const client = createDatabaseClient(process.env.DATABASE_URL); client.$queryRaw\`SELECT 1\`.then((rows) => { if (rows.length !== 1) process.exitCode = 1; }).catch(() => { process.exitCode = 1; }).finally(() => client.$disconnect());`,
       ],
       {
         cwd: runtimeDir,

@@ -1,0 +1,82 @@
+import { createHash } from "node:crypto";
+import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import { normalizeEmail } from "../../../common/email";
+import { isLocked, nextFailure } from "../dominio/login-lockout";
+import { verifyPassword } from "../infraestructura/password";
+import { createSession } from "./session-service";
+
+const DUMMY_HASH =
+  "$argon2id$v=19$m=19456,t=2,p=1$AQEBAQEBAQEBAQEBAQEBAQ$aUXzGivoPCvcj2pkiAGHtFDW0gsvUJq609SG/LmNpH8";
+
+/**
+ * Checks a password under the lockout of its email and, when it is right, runs
+ * onValid in the same transaction. Null means wrong credentials.
+ */
+async function withPassword(
+  db: PrismaClient,
+  email: string,
+  password: string,
+  onValid: (tx: Prisma.TransactionClient, accountId: string) => Promise<string>,
+): Promise<string | null | "rate_limited"> {
+  const canonicalEmail = normalizeEmail(email);
+  const identityHash = createHash("sha256")
+    .update(canonicalEmail)
+    .digest("hex");
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      INSERT INTO "LoginAttempt" ("identityHash") VALUES (${identityHash})
+      ON CONFLICT ("identityHash") DO NOTHING
+    `;
+    const attempts = await tx.$queryRaw<
+      { failures: number; blockedUntil: Date | null }[]
+    >`SELECT "failures", "blockedUntil" FROM "LoginAttempt" WHERE "identityHash" = ${identityHash} FOR UPDATE`;
+    // Read the clock after acquiring the lock, not while waiting for it.
+    const [{ now }] = await tx.$queryRaw<
+      { now: Date }[]
+    >`SELECT clock_timestamp() AS now`;
+    const state = {
+      failures: attempts[0].failures,
+      blockedUntil: attempts[0].blockedUntil?.getTime() ?? null,
+    };
+    if (isLocked(state, now.getTime())) return "rate_limited";
+    const rows = await tx.$queryRaw<
+      { id: string; passwordHash: string | null }[]
+    >`
+      SELECT id, "passwordHash" FROM "Account" WHERE "emailCanonical" = ${canonicalEmail} FOR UPDATE
+    `;
+    const account = rows[0];
+    const valid = await verifyPassword(
+      account?.passwordHash ?? DUMMY_HASH,
+      password,
+    );
+    if (!account || !account.passwordHash || !valid) {
+      const [{ now: failedAt }] = await tx.$queryRaw<
+        { now: Date }[]
+      >`SELECT clock_timestamp() AS now`;
+      const next = nextFailure(state, failedAt.getTime());
+      await tx.$executeRaw`UPDATE "LoginAttempt" SET "failures" = ${next.failures}, "blockedUntil" = ${next.blockedUntil === null ? null : new Date(next.blockedUntil)} WHERE "identityHash" = ${identityHash}`;
+      return null;
+    }
+    const result = await onValid(tx, account.id);
+    await tx.$executeRaw`UPDATE "LoginAttempt" SET "failures" = 0, "blockedUntil" = NULL WHERE "identityHash" = ${identityHash}`;
+    return result;
+  });
+}
+
+/** Internal only; HTTP callers must translate the rate-limited result to 429. */
+export function login(
+  db: PrismaClient,
+  email: string,
+  password: string,
+): Promise<string | null | "rate_limited"> {
+  return withPassword(db, email, password, createSession);
+}
+
+/** Like login, but only identifies the account: no session is created. */
+export function checkPassword(
+  db: PrismaClient,
+  email: string,
+  password: string,
+): Promise<string | null | "rate_limited"> {
+  return withPassword(db, email, password, async (_tx, accountId) => accountId);
+}

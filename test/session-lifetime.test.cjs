@@ -5,7 +5,10 @@ const ts = require("typescript");
 const vm = require("node:vm");
 
 const code = ts.transpileModule(
-  fs.readFileSync("apps/api/src/session-lifetime.ts", "utf8"),
+  fs.readFileSync(
+    "apps/api/src/modules/identidad/dominio/session-lifetime.ts",
+    "utf8",
+  ),
   { compilerOptions: { module: ts.ModuleKind.CommonJS } },
 ).outputText;
 const exportsObject = {};

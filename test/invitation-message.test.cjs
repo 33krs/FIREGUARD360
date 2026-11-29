@@ -5,7 +5,10 @@ const ts = require("typescript");
 const vm = require("node:vm");
 
 function load() {
-  const source = fs.readFileSync("apps/api/src/invitation-message.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/modules/organizaciones/aplicacion/invitation-message.ts",
+    "utf8",
+  );
   const exports = {};
   vm.runInNewContext(
     ts.transpileModule(source, {

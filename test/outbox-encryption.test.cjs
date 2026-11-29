@@ -8,7 +8,10 @@ const vm = require("node:vm");
 
 function load() {
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/outbox-encryption.ts"),
+    path.join(
+      __dirname,
+      "../apps/api/src/modules/organizaciones/infraestructura/outbox-encryption.ts",
+    ),
     "utf8",
   );
   const code = ts.transpileModule(source, {

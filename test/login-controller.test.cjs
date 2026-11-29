@@ -24,7 +24,7 @@ test("login controller sets a secure session cookie and keeps credentials out of
   let result = "token";
   let invoked = 0;
   const exports = load(
-    "apps/api/src/login-controller.ts",
+    "apps/api/src/modules/identidad/http/login-controller.ts",
     {
       "@nestjs/common": nest,
       "@nestjs/throttler": {
@@ -32,10 +32,13 @@ test("login controller sets a secure session cookie and keeps credentials out of
         Throttle: () => () => {},
       },
       "./access": { PublicRoute: () => () => {} },
-      "./login-origin": {
+      "../../../common/login-origin": {
         isTrustedLoginOrigin: (origin) => origin === "https://app.example.test",
       },
-      "./session-cookie": load("apps/api/src/session-cookie.ts", {}),
+      "./session-cookie": load(
+        "apps/api/src/modules/identidad/http/session-cookie.ts",
+        {},
+      ),
       "./login-http": {
         loginHttp: async () => {
           invoked++;

@@ -10,9 +10,13 @@ const { randomUUID, createHash } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
-const { hashPassword } = require(path.join(root, "password.js"));
-const { createDatabaseClient } = require(path.join(root, "database.js"));
-const { authenticateSession } = require(path.join(root, "session-service.js"));
+const { hashPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
+const { authenticateSession } = require(
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
+);
 const db = createDatabaseClient(process.env.FIREGUARD_TEST_DATABASE_URL);
 const email = `${randomUUID()}@example.test`;
 const identityHash = createHash("sha256").update(email).digest("hex");

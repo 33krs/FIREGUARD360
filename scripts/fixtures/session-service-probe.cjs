@@ -3,13 +3,19 @@ const { randomUUID } = require("node:crypto");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { createDatabaseClient } = require(
-  path.join(process.env.RUNTIME_DIR, "database.js"),
+  path.join(process.env.RUNTIME_DIR, "common/database.js"),
 );
 const { createSession, authenticateSession } = require(
-  path.join(process.env.RUNTIME_DIR, "session-service.js"),
+  path.join(
+    process.env.RUNTIME_DIR,
+    "modules/identidad/aplicacion/session-service.js",
+  ),
 );
 const { digestSessionToken } = require(
-  path.join(process.env.RUNTIME_DIR, "session-token.js"),
+  path.join(
+    process.env.RUNTIME_DIR,
+    "modules/identidad/dominio/session-token.js",
+  ),
 );
 const db = createDatabaseClient(process.env.DATABASE_URL);
 (async () => {

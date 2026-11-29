@@ -6,7 +6,7 @@ const ts = require("typescript");
 
 function load(modules = {}) {
   const source = fs.readFileSync(
-    "apps/api/src/organization-provisioning.ts",
+    "apps/api/src/modules/organizaciones/aplicacion/organization-provisioning.ts",
     "utf8",
   );
   const code = ts.transpileModule(source, {
@@ -50,8 +50,11 @@ test("an organization name is one trimmed line of 1 to 100 characters", () => {
 test("only a failure after the change was sent to commit is unconfirmed", async () => {
   const { createOrganization, CommitUnconfirmed } = load({
     "node:crypto": { randomUUID: () => "org-id" },
-    "./audit": { recordAudit: async () => {} },
-    "./email": { isInvitableEmail: () => true, normalizeEmail: (v) => v },
+    "../../auditoria": { recordAudit: async () => {} },
+    "../../../common/email": {
+      isInvitableEmail: () => true,
+      normalizeEmail: (v) => v,
+    },
     "./invitation-outbox": { queueLockedInvitation: async () => {} },
   });
   const lost = new Error("connection lost");
@@ -93,8 +96,11 @@ test("an unconfirmed commit reports the ID the change used, on both paths", asyn
   const { createOrganization, inviteFirstAdministrator, CommitUnconfirmed } =
     load({
       "node:crypto": { randomUUID: () => `org-${++next}` },
-      "./audit": { recordAudit: async () => {} },
-      "./email": { isInvitableEmail: () => true, normalizeEmail: (v) => v },
+      "../../auditoria": { recordAudit: async () => {} },
+      "../../../common/email": {
+        isInvitableEmail: () => true,
+        normalizeEmail: (v) => v,
+      },
       "./invitation-outbox": { queueLockedInvitation: async () => {} },
     });
   const lost = new Error("connection lost");

@@ -10,14 +10,27 @@ const { randomBytes, randomUUID } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
-const { createDatabaseClient } = require(path.join(root, "database.js"));
-const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
-const { createSession } = require(path.join(root, "session-service.js"));
-const { hashPassword } = require(path.join(root, "password.js"));
-const { inOrganization } = require(path.join(root, "organization-scope.js"));
-const { listMembers } = require(path.join(root, "members.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
+const { createOutboxCipher } = require(
+  path.join(
+    root,
+    "modules/organizaciones/infraestructura/outbox-encryption.js",
+  ),
+);
+const { createSession } = require(
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
+);
+const { hashPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
+const { inOrganization } = require(
+  path.join(root, "common/organization-scope.js"),
+);
+const { listMembers } = require(
+  path.join(root, "modules/organizaciones/aplicacion/members.js"),
+);
 const { listPendingInvitations } = require(
-  path.join(root, "pending-invitations.js"),
+  path.join(root, "modules/organizaciones/aplicacion/pending-invitations.js"),
 );
 
 const ORIGIN = "https://app.example.test";

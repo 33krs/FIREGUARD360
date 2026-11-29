@@ -6,7 +6,7 @@ const ts = require("typescript");
 
 test("existing membership is rejected without changing role or consuming invitation", async () => {
   const source = fs.readFileSync(
-    "apps/api/src/invitation-acceptance.ts",
+    "apps/api/src/modules/organizaciones/aplicacion/invitation-acceptance.ts",
     "utf8",
   );
   const output = ts.transpileModule(source, {

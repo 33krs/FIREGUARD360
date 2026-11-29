@@ -11,9 +11,9 @@ const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const console = require("node:console");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const { deliverInvitation } = require(
-  path.join(root, "invitation-delivery.js"),
+  path.join(root, "modules/organizaciones/aplicacion/invitation-delivery.js"),
 );
 
 const db = createDatabaseClient(process.env.DATABASE_URL);

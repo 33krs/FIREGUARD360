@@ -3,14 +3,21 @@ const assert = require("node:assert/strict");
 const { randomBytes, randomUUID, createHash } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
-const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
-const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
+const { queueInvitation } = require(
+  path.join(root, "modules/organizaciones/aplicacion/invitation-outbox.js"),
+);
+const { createOutboxCipher } = require(
+  path.join(
+    root,
+    "modules/organizaciones/infraestructura/outbox-encryption.js",
+  ),
+);
 const { digestInvitationToken } = require(
-  path.join(root, "invitation-token.js"),
+  path.join(root, "modules/organizaciones/dominio/invitation-token.js"),
 );
 const db = createDatabaseClient(process.env.DATABASE_URL);
 const cipher = createOutboxCipher(randomBytes(32).toString("base64"));

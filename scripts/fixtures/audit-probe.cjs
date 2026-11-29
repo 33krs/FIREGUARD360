@@ -5,15 +5,21 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
-const { recordAudit } = require(path.join(root, "audit.js"));
-const { bootstrapAdministrator } = require(path.join(root, "bootstrap.js"));
-const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
+const { recordAudit } = require(
+  path.join(root, "modules/auditoria/infraestructura/audit.js"),
+);
+const { bootstrapAdministrator } = require(
+  path.join(root, "modules/organizaciones/aplicacion/bootstrap.js"),
+);
+const { queueInvitation } = require(
+  path.join(root, "modules/organizaciones/aplicacion/invitation-outbox.js"),
+);
 const { acceptInvitation, acceptInvitationAsNewAccount } = require(
-  path.join(root, "invitation-acceptance.js"),
+  path.join(root, "modules/organizaciones/aplicacion/invitation-acceptance.js"),
 );
 
 const APPEND_ONLY = /AuditEvent is append-only/;

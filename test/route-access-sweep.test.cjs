@@ -80,7 +80,7 @@ test("I-02: every route asks for the access listed for it", (t) => {
     PublicRoute,
     REQUIRED_PERMISSION,
     RequirePermission,
-  } = require(path.join(scratch, "access.js"));
+  } = require(path.join(scratch, "modules/identidad/http/access.js"));
 
   // Record controllers and repeated permissions while decorators run, so
   // exports, import aliases and composed decorators cannot hide a route.

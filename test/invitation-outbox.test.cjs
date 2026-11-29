@@ -7,7 +7,10 @@ const ts = require("typescript");
 
 test("issuance persists digest and encrypted delivery atomically, rejecting active duplicates", async () => {
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/invitation-outbox.ts"),
+    path.join(
+      __dirname,
+      "../apps/api/src/modules/organizaciones/aplicacion/invitation-outbox.ts",
+    ),
     "utf8",
   );
   const code = ts.transpileModule(source, {
@@ -23,13 +26,17 @@ test("issuance persists digest and encrypted delivery atomically, rejecting acti
           if (!administrator) throw new Error("Not an administrator");
         },
       },
-      "./audit": { recordAudit: async (_tx, entry) => events.push(entry) },
+      "../../auditoria": {
+        recordAudit: async (_tx, entry) => events.push(entry),
+      },
       "node:crypto": { randomUUID: () => "invite-id" },
-      "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
-      "./organization-scope": {
+      "../../../common/email": {
+        normalizeEmail: (v) => v.trim().toLowerCase(),
+      },
+      "../../../common/organization-scope": {
         inOrganization: (db, _organizationId, work) => db.$transaction(work),
       },
-      "./invitation-token": {
+      "../dominio/invitation-token": {
         issueInvitationToken: () => ({
           token: "secret",
           tokenHash: "digest",

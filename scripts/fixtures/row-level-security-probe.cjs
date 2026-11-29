@@ -13,8 +13,10 @@ const path = require("node:path");
 const console = require("node:console");
 const { URL } = require("node:url");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
-const { inOrganization } = require(path.join(root, "organization-scope.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
+const { inOrganization } = require(
+  path.join(root, "common/organization-scope.js"),
+);
 
 const db = createDatabaseClient(process.env.DATABASE_URL);
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);

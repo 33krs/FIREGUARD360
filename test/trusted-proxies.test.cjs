@@ -4,7 +4,10 @@ const fs = require("node:fs");
 const ts = require("typescript");
 
 function load() {
-  const source = fs.readFileSync("apps/api/src/trusted-proxies.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/common/trusted-proxies.ts",
+    "utf8",
+  );
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
