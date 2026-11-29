@@ -6,6 +6,9 @@ const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { recordAudit } = require(path.join(root, "audit.js"));
 const { bootstrapAdministrator } = require(path.join(root, "bootstrap.js"));
 const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
@@ -58,7 +61,7 @@ async function checkOperations(db) {
     where: { emailCanonical: adminEmail },
   });
   const invite = (email, role) =>
-    queueInvitation(db, cipher, {
+    queueInvitation(appDb, cipher, {
       organizationId,
       email,
       role,
@@ -71,7 +74,7 @@ async function checkOperations(db) {
   await assert.rejects(invite(freshEmail, "Operador"));
   const joined = await Promise.allSettled(
     Array.from({ length: 4 }, () =>
-      acceptInvitationAsNewAccount(db, tokens[0], PASSWORD),
+      acceptInvitationAsNewAccount(appDb, tokens[0], PASSWORD),
     ),
   );
   assert.equal(joined.filter((x) => x.status === "fulfilled").length, 1);
@@ -84,7 +87,7 @@ async function checkOperations(db) {
   });
   await invite(existing.emailCanonical, "Consulta");
   const second = await invitationFor(existing.emailCanonical);
-  await acceptInvitation(db, tokens[1], existing.id);
+  await acceptInvitation(appDb, tokens[1], existing.id);
 
   const issued = (invitation) => ({
     actorAccountId: admin.id,
@@ -169,8 +172,8 @@ async function checkOperations(db) {
           password: PASSWORD,
         }),
       () => invite(newEmail(), "Consulta"),
-      () => acceptInvitation(db, tokens[2], invited.id),
-      () => acceptInvitationAsNewAccount(db, tokens[3], PASSWORD),
+      () => acceptInvitation(appDb, tokens[2], invited.id),
+      () => acceptInvitationAsNewAccount(appDb, tokens[3], PASSWORD),
     ]) {
       await assert.rejects(change(), /forced audit failure/, String(change));
       assert.deepEqual(await snapshot(), before, String(change));
@@ -257,6 +260,7 @@ async function checkOperations(db) {
     await checkOperations(db);
   } finally {
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   require("node:console").error(error);

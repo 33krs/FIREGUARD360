@@ -30,15 +30,15 @@ test("GET /api/v1/salud responds successfully", async (t) => {
     "dir",
   );
   const { createApp } = require(path.join(scratch, "app.js"));
-  const previousDb = process.env.DATABASE_URL;
+  const previousDb = process.env.APP_DATABASE_URL;
   const previousUrl = process.env.APP_PUBLIC_URL;
   t.after(() => {
-    if (previousDb === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = previousDb;
+    if (previousDb === undefined) delete process.env.APP_DATABASE_URL;
+    else process.env.APP_DATABASE_URL = previousDb;
     if (previousUrl === undefined) delete process.env.APP_PUBLIC_URL;
     else process.env.APP_PUBLIC_URL = previousUrl;
   });
-  delete process.env.DATABASE_URL;
+  delete process.env.APP_DATABASE_URL;
   delete process.env.APP_PUBLIC_URL;
   const unconfigured = await createApp();
   t.after(() => unconfigured.close());
@@ -96,7 +96,7 @@ test("GET /api/v1/salud responds successfully", async (t) => {
         encoding: "utf8",
         env: {
           ...process.env,
-          DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
+          APP_DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
           ...settings,
         },
       },
@@ -108,6 +108,32 @@ test("GET /api/v1/salud responds successfully", async (t) => {
     );
     assert.doesNotMatch(invalid.stdout + invalid.stderr, /do-not-log/);
   }
+  // The owner's connection alone never enables login.
+  const ownerOnly = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    const { createApp } = require(${JSON.stringify(path.join(scratch, "app.js"))});
+    (async () => { await (await createApp()).close(); })().catch(() => { process.exitCode = 1; });
+  `,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        APP_DATABASE_URL: "",
+        DATABASE_URL: "postgresql://owner:do-not-log@127.0.0.1:1/unused",
+        APP_PUBLIC_URL: "https://app.example.test/",
+      },
+    },
+  );
+  assert.equal(ownerOnly.status, 0, ownerOnly.stdout + ownerOnly.stderr);
+  assert.match(
+    ownerOnly.stdout + ownerOnly.stderr,
+    /Login disabled: APP_DATABASE_URL is not set/,
+  );
+  assert.doesNotMatch(ownerOnly.stdout + ownerOnly.stderr, /do-not-log/);
   const withoutKey = spawnSync(
     process.execPath,
     [
@@ -121,7 +147,7 @@ test("GET /api/v1/salud responds successfully", async (t) => {
       encoding: "utf8",
       env: {
         ...process.env,
-        DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
+        APP_DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
         APP_PUBLIC_URL: "https://app.example.test/",
         INVITATION_OUTBOX_ENCRYPTION_KEY: "do-not-log",
       },
@@ -133,7 +159,8 @@ test("GET /api/v1/salud responds successfully", async (t) => {
     /Invitations disabled: missing or invalid INVITATION_OUTBOX_ENCRYPTION_KEY/,
   );
   assert.doesNotMatch(withoutKey.stdout + withoutKey.stderr, /do-not-log/);
-  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
+  process.env.APP_DATABASE_URL =
+    "postgresql://unused:unused@127.0.0.1:1/unused";
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();
   t.after(() => app.close());
@@ -213,13 +240,14 @@ test("login module needs a public URL and rejects a request without its origin",
   } = require("../apps/api/node_modules/@nestjs/core");
   const { AccessGuard } = require(path.join(scratch, "access.js"));
   const { LoginModule } = require(path.join(scratch, "login-module.js"));
-  const previous = process.env.DATABASE_URL;
+  const previous = process.env.APP_DATABASE_URL;
   const previousPublicUrl = process.env.APP_PUBLIC_URL;
   delete process.env.APP_PUBLIC_URL;
-  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/unused";
+  process.env.APP_DATABASE_URL =
+    "postgresql://unused:unused@127.0.0.1:1/unused";
   t.after(() => {
-    if (previous === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = previous;
+    if (previous === undefined) delete process.env.APP_DATABASE_URL;
+    else process.env.APP_DATABASE_URL = previous;
     if (previousPublicUrl === undefined) delete process.env.APP_PUBLIC_URL;
     else process.env.APP_PUBLIC_URL = previousPublicUrl;
   });

@@ -4,6 +4,9 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { issueInvitationToken } = require(
   path.join(root, "invitation-token.js"),
 );
@@ -39,8 +42,8 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     return { token: token.token, invitation };
   };
   const first = await makeInvite();
-  await assert.rejects(acceptInvitation(db, first.token, other.id));
-  await assert.rejects(acceptInvitation(db, "invalid", account.id));
+  await assert.rejects(acceptInvitation(appDb, first.token, other.id));
+  await assert.rejects(acceptInvitation(appDb, "invalid", account.id));
   assert.equal(
     (
       await db.invitation.findUniqueOrThrow({
@@ -52,7 +55,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   assert.equal(await db.user.count({ where: { accountId: account.id } }), 0);
   const outcomes = await Promise.allSettled(
     Array.from({ length: 8 }, () =>
-      acceptInvitation(db, first.token, account.id),
+      acceptInvitation(appDb, first.token, account.id),
     ),
   );
   assert.equal(outcomes.filter((x) => x.status === "fulfilled").length, 1);
@@ -73,7 +76,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     ).consumedAt,
   );
   const again = await makeInvite({ role: "Administrador" });
-  await assert.rejects(acceptInvitation(db, again.token, account.id));
+  await assert.rejects(acceptInvitation(appDb, again.token, account.id));
   assert.equal(
     (
       await db.invitation.findUniqueOrThrow({
@@ -90,7 +93,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     expiresAt: new Date(0),
     emailCanonical: other.emailCanonical,
   });
-  await assert.rejects(acceptInvitation(db, expired.token, other.id));
+  await assert.rejects(acceptInvitation(appDb, expired.token, other.id));
   assert.equal(
     (
       await db.invitation.findUniqueOrThrow({
@@ -108,7 +111,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     `CREATE TRIGGER reject_acceptance_update BEFORE UPDATE ON "Invitation" FOR EACH ROW EXECUTE FUNCTION reject_acceptance_update()`,
   );
   try {
-    await assert.rejects(acceptInvitation(db, rollback.token, other.id));
+    await assert.rejects(acceptInvitation(appDb, rollback.token, other.id));
     assert.equal(await db.user.count({ where: { accountId: other.id } }), 0);
     assert.equal(
       (
@@ -136,14 +139,14 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     (await db.invitation.findUniqueOrThrow({ where: { id: invitation.id } }))
       .consumedAt;
   const join = (invite, password = "12345678") =>
-    acceptInvitationAsNewAccount(db, invite.token, password);
+    acceptInvitationAsNewAccount(appDb, invite.token, password);
 
   const fresh = await makeInvite({ emailCanonical: newEmail() });
   for (const password of ["1234567", "x".repeat(129)]) {
     await assert.rejects(join(fresh, password), PasswordRejected);
   }
   await assert.rejects(
-    acceptInvitationAsNewAccount(db, "invalid", "12345678"),
+    acceptInvitationAsNewAccount(appDb, "invalid", "12345678"),
     InvitationRejected,
   );
   assert.deepEqual(await accountsFor(fresh.invitation.emailCanonical), []);
@@ -244,7 +247,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     const taken = await makeInvite();
     for (const token of ["invalid", stale.token, fresh.token, taken.token]) {
       await assert.rejects(
-        acceptInvitationAsNewAccount(db, token, "12345678"),
+        acceptInvitationAsNewAccount(appDb, token, "12345678"),
         InvitationRejected,
       );
     }
@@ -266,4 +269,4 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     console.error(error);
     process.exitCode = 1;
   })
-  .finally(() => db.$disconnect());
+  .finally(() => Promise.all([db.$disconnect(), appDb.$disconnect()]));

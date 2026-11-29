@@ -1,4 +1,10 @@
 import type { PrismaClient, UserRole } from "./generated/prisma/client";
+import {
+  enterOrganization,
+  inOrganization,
+  type OrganizationTransaction,
+  WAIT_LIMITS,
+} from "./organization-scope";
 import type { MailMessage, MailSender } from "./smtp-mailer";
 
 /** What the invitation email is written from. */
@@ -16,38 +22,42 @@ export interface DeliveryFailure {
   reason: string;
 }
 
+interface ClaimedRow {
+  encryptedToken: string;
+  attempts: number;
+  emailCanonical: string;
+  role: UserRole;
+  expiresAt: Date;
+  organizationName: string;
+}
+
+// Whatever the database defaults to: concurrent senders must not fail to claim.
+const OPTIONS = { isolationLevel: "ReadCommitted" as const };
+
 /**
- * Take one due invitation and mark it as being sent. The database clock is read
- * inside the query, so a revocation it can see is always in its past. A claim
- * older than five minutes belongs to a send that was interrupted.
+ * Take one due invitation and mark it as being sent. The database function is
+ * the only read across organizations: it says which one to enter to read the
+ * rest. One transaction, so a failed read leaves the delivery unclaimed.
  */
 function claimDueInvitation(db: PrismaClient) {
-  const options = { isolationLevel: "ReadCommitted" as const };
   return db.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<{ invitationId: string; now: Date }[]>`
-      SELECT o."invitationId", clock_timestamp() AS now
+    const [claim] = await tx.$queryRaw<
+      { invitationId: string; organizationId: string; claimedAt: Date }[]
+    >`SELECT * FROM claim_due_invitation()`;
+    if (!claim) return null;
+    const { invitationId, organizationId } = claim;
+    await enterOrganization(tx, organizationId);
+    const [row] = await tx.$queryRaw<ClaimedRow[]>`
+      SELECT o."encryptedToken", o.attempts, i."emailCanonical", i.role,
+        i."expiresAt", g.name AS "organizationName"
       FROM "InvitationOutbox" o
       JOIN "Invitation" i ON i.id = o."invitationId"
-      WHERE o."sentAt" IS NULL
-        AND (o."claimedAt" IS NULL
-          OR o."claimedAt" <= clock_timestamp() - interval '5 minutes')
-        AND o."nextAttemptAt" <= clock_timestamp()
-        AND i."consumedAt" IS NULL AND i."expiresAt" > clock_timestamp()
-      ORDER BY o."nextAttemptAt", o."invitationId"
-      FOR UPDATE OF o SKIP LOCKED LIMIT 1
+      JOIN "Organization" g ON g.id = i."organizationId"
+      WHERE o."invitationId" = ${invitationId}::uuid
     `;
-    if (!rows.length) return null;
-    const [{ invitationId, now }] = rows;
-    const row = await tx.invitationOutbox.findUniqueOrThrow({
-      where: { invitationId },
-      include: { invitation: { include: { organization: true } } },
-    });
-    await tx.invitationOutbox.update({
-      where: { invitationId },
-      data: { claimedAt: now },
-    });
-    return { ...row, claimedAt: now };
-  }, options);
+    if (!row) throw new Error("Claimed invitation not found");
+    return { ...row, ...claim };
+  }, OPTIONS);
 }
 
 /** Send one due invitation. False when none is due. */
@@ -60,17 +70,28 @@ export async function deliverInvitation(
 ): Promise<boolean> {
   const claimed = await claimDueInvitation(db);
   if (!claimed) return false;
-  const { invitationId, claimedAt, invitation } = claimed;
+  const { invitationId, organizationId, claimedAt } = claimed;
+  // The result is written inside the invitation's organization. It waits for a
+  // busy database: an unrecorded send goes out again.
+  const record = (
+    work: (
+      outbox: OrganizationTransaction["invitationOutbox"],
+    ) => Promise<unknown>,
+  ) =>
+    inOrganization(db, organizationId, (tx) => work(tx.invitationOutbox), {
+      ...OPTIONS,
+      ...WAIT_LIMITS,
+    });
   let token: string | undefined;
   try {
     token = cipher.decrypt(claimed.encryptedToken, invitationId);
     await mailer.send(
       buildMessage({
-        email: invitation.emailCanonical,
+        email: claimed.emailCanonical,
         token,
-        role: invitation.role,
-        organizationName: invitation.organization.name,
-        expiresAt: invitation.expiresAt,
+        role: claimed.role,
+        organizationName: claimed.organizationName,
+        expiresAt: claimed.expiresAt,
       }),
     );
   } catch (error) {
@@ -89,19 +110,23 @@ export async function deliverInvitation(
       60_000 * 2 ** Math.min(claimed.attempts, 6),
     );
     // Only while the claim is still this one: a slow send may have been retried.
-    await db.invitationOutbox.updateMany({
-      where: { invitationId, claimedAt, sentAt: null },
-      data: {
-        claimedAt: null,
-        attempts: { increment: 1 },
-        nextAttemptAt: new Date(claimedAt.getTime() + delay),
-      },
-    });
+    await record((outbox) =>
+      outbox.updateMany({
+        where: { invitationId, claimedAt, sentAt: null },
+        data: {
+          claimedAt: null,
+          attempts: { increment: 1 },
+          nextAttemptAt: new Date(claimedAt.getTime() + delay),
+        },
+      }),
+    );
     return true;
   }
-  await db.invitationOutbox.update({
-    where: { invitationId },
-    data: { attempts: { increment: 1 }, sentAt: claimedAt, claimedAt: null },
-  });
+  await record((outbox) =>
+    outbox.update({
+      where: { invitationId },
+      data: { attempts: { increment: 1 }, sentAt: claimedAt, claimedAt: null },
+    }),
+  );
   return true;
 }

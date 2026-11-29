@@ -3,7 +3,7 @@ import { assertStillAdministrator } from "./administrator";
 import { recordAudit } from "./audit";
 import {
   inOrganization,
-  READ_LIMITS,
+  WAIT_LIMITS,
   type OrganizationTransaction,
 } from "./organization-scope";
 import { expireInvitations } from "./pending-invitations";
@@ -48,7 +48,7 @@ export function listMembers(db: PrismaClient, organizationId: string) {
         role,
       }));
     },
-    READ_LIMITS,
+    WAIT_LIMITS,
   );
 }
 

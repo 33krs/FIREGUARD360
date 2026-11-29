@@ -8,7 +8,6 @@ const console = require("node:console");
 const assert = require("node:assert/strict");
 const { randomBytes, randomUUID } = require("node:crypto");
 const path = require("node:path");
-const { URL } = require("node:url");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
@@ -24,57 +23,14 @@ const { listPendingInvitations } = require(
 const ORIGIN = "https://app.example.test";
 const KEY = randomBytes(32).toString("base64");
 const PASSWORD = "a long enough password";
-const ROLE = "fg_context_probe";
-const CONTEXT = `NULLIF(current_setting('app.organization_id', true), '')::uuid`;
-// The tables with an organization's data, and the column that says whose.
-const TABLES = {
-  Organization: "id",
-  User: "organizationId",
-  Asset: "organizationId",
-  Invitation: "organizationId",
-  AuditEvent: "organizationId",
-};
 const newEmail = () => `${randomUUID()}@example.test`;
 
-/** A database user that only sees the organization its transaction declared. */
-async function restrict(db, password) {
-  const run = (sql) => db.$executeRawUnsafe(sql);
-  await run(`CREATE ROLE ${ROLE} LOGIN PASSWORD '${password}'`);
-  await run(
-    `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${ROLE}`,
-  );
-  for (const [table, column] of Object.entries(TABLES)) {
-    await run(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`);
-    await run(
-      `CREATE POLICY probe_context ON "${table}" TO ${ROLE}
-       USING ("${column}" = ${CONTEXT}) WITH CHECK ("${column}" = ${CONTEXT})`,
-    );
-  }
-  // Before an organization is known only the token's lookup may read.
-  await run(
-    `CREATE POLICY probe_lookup ON "Invitation" FOR SELECT TO ${ROLE}
-     USING (${CONTEXT} IS NULL AND current_query() ~ '^\\s*SELECT "organizationId" FROM "Invitation" WHERE "tokenHash"')`,
-  );
-}
-
-async function unrestrict(db) {
-  const run = (sql) => db.$executeRawUnsafe(sql);
-  for (const table of Object.keys(TABLES)) {
-    await run(`DROP POLICY IF EXISTS probe_context ON "${table}"`);
-    await run(`DROP POLICY IF EXISTS probe_lookup ON "${table}"`);
-    await run(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
-  }
-  await run(`DROP OWNED BY ${ROLE}`);
-  await run(`DROP ROLE ${ROLE}`);
-}
-
 (async () => {
-  const databaseUrl = process.env.DATABASE_URL;
-  // The owner sets up and checks; the application connects as the restricted one.
-  const db = createDatabaseClient(databaseUrl);
-  const password = randomBytes(16).toString("hex");
+  // The owner sets up and checks; the API connects as the user row-level
+  // security restricts, and so does organization code called here.
+  const db = createDatabaseClient(process.env.DATABASE_URL);
+  const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
   let app;
-  let restricted = false;
   try {
     // Earlier probes leave queued rows encrypted with their own keys.
     await db.invitationOutbox.deleteMany({});
@@ -103,13 +59,7 @@ async function unrestrict(db) {
     const signedIn = await account(null);
     const signedInCookie = `session=${await createSession(db, signedIn.id)}`;
 
-    await restrict(db, password);
-    restricted = true;
-    const url = new URL(databaseUrl);
-    url.username = ROLE;
-    url.password = password;
     Object.assign(process.env, {
-      DATABASE_URL: url.toString(),
       APP_PUBLIC_URL: `${ORIGIN}/`,
       TRUSTED_PROXIES: "127.0.0.1",
       INVITATION_OUTBOX_ENCRYPTION_KEY: KEY,
@@ -232,19 +182,22 @@ async function unrestrict(db) {
     await Promise.race([taken, lock]);
     await Promise.all([
       lock,
-      listMembers(db, organization),
-      listPendingInvitations(db, organization),
+      listMembers(appDb, organization),
+      listPendingInvitations(appDb, organization),
       call("GET", `${base}/members`, 200, as),
     ]);
     // Every connection of the pool is taken.
     const busy = Promise.all(
-      Array.from({ length: 10 }, () => db.$queryRaw`SELECT pg_sleep(3)::text`),
+      Array.from(
+        { length: 10 },
+        () => appDb.$queryRaw`SELECT pg_sleep(3)::text`,
+      ),
     );
     await new Promise((resolve) => globalThis.setTimeout(resolve, 500));
     await Promise.all([
       busy,
-      listMembers(db, organization),
-      listPendingInvitations(db, organization),
+      listMembers(appDb, organization),
+      listPendingInvitations(appDb, organization),
     ]);
 
     const actions = await db.auditEvent.groupBy({
@@ -265,11 +218,46 @@ async function unrestrict(db) {
     );
     await app.close();
     app = undefined;
-    await unrestrict(db);
-    restricted = false;
 
-    // As the owner, so that only the extension limits what follows.
-    await inOrganization(db, organization, async (tx) => {
+    // The database itself keeps organizations apart.
+    assert.equal(await appDb.user.count(), 0, "no organization, no rows");
+    assert.deepEqual(await appDb.$queryRaw`SELECT id FROM "Invitation"`, []);
+    const raw = (work) => inOrganization(appDb, organization, work);
+    assert.deepEqual(
+      await raw(
+        (tx) => tx.$queryRaw`SELECT DISTINCT "organizationId" FROM "User"`,
+      ),
+      [{ organizationId: organization }],
+    );
+    await assert.rejects(
+      raw(
+        (tx) => tx.$queryRaw`
+          INSERT INTO "AuditEvent" (id, "organizationId", action, "entityType", "entityId")
+          VALUES (${randomUUID()}::uuid, ${other}::uuid, 'x', 'User', ${randomUUID()}::uuid)
+          RETURNING id
+        `,
+      ),
+      /row-level security/,
+    );
+    // Audit records can only be added, and the trigger cannot be turned off.
+    await assert.rejects(
+      raw(
+        (tx) =>
+          tx.$queryRaw`UPDATE "AuditEvent" SET action = action RETURNING id`,
+      ),
+      /permission denied/,
+    );
+    await assert.rejects(
+      appDb.$executeRawUnsafe('ALTER TABLE "AuditEvent" DISABLE TRIGGER ALL'),
+      /owner/,
+    );
+    // A user that row-level security does not restrict is refused.
+    await assert.rejects(
+      inOrganization(db, organization, async () => {}),
+      /row-level security/,
+    );
+
+    await inOrganization(appDb, organization, async (tx) => {
       const [{ setting }] = await tx.$queryRaw`
         SELECT current_setting('app.organization_id') AS setting
       `;
@@ -285,7 +273,7 @@ async function unrestrict(db) {
       // Models that belong to no organization are not filtered.
       assert.ok(await tx.account.findUnique({ where: { id: outsider.id } }));
     });
-    const scoped = (work) => inOrganization(db, organization, work);
+    const scoped = (work) => inOrganization(appDb, organization, work);
     const outside = /organization scope/;
     await assert.rejects(
       scoped((tx) => tx.user.findMany({ include: { account: true } })),
@@ -317,7 +305,7 @@ async function unrestrict(db) {
     );
     assert.ok(await db.user.findUnique({ where: { id: admin.memberId } }));
     await assert.rejects(
-      async () => inOrganization(db, "not-an-id", async () => {}),
+      async () => inOrganization(appDb, "not-an-id", async () => {}),
       /organization/,
     );
     // Concurrent lookups in one transaction stay filtered (S2).
@@ -347,7 +335,7 @@ async function unrestrict(db) {
     const left = await Promise.all(
       Array.from(
         { length: 20 },
-        () => db.$queryRaw`
+        () => appDb.$queryRaw`
           SELECT COALESCE(current_setting('app.organization_id', true), '') AS setting
           FROM (SELECT pg_sleep(0.05)) AS held
         `,
@@ -358,8 +346,8 @@ async function unrestrict(db) {
     process.exitCode = 0;
   } finally {
     await app?.close();
-    if (restricted) await unrestrict(db);
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   console.error(error);

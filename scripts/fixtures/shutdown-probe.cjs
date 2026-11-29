@@ -15,6 +15,9 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
 const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
 const { startSmtpServer } = require("./smtp-test-server.cjs");
@@ -127,7 +130,7 @@ const CLEAN_EXIT = { code: 0, signal: null };
       // Earlier probes leave queued rows encrypted with their own keys.
       await db.invitationOutbox.deleteMany({});
       const email = newEmail();
-      await queueInvitation(db, createOutboxCipher(KEY), {
+      await queueInvitation(appDb, createOutboxCipher(KEY), {
         organizationId: organization.id,
         email,
         role: "Consulta",
@@ -157,7 +160,7 @@ const CLEAN_EXIT = { code: 0, signal: null };
     await new Promise((resolve) => mute.listen(0, "127.0.0.1", resolve));
     const waiting = await startServer({
       ...sending,
-      DATABASE_URL: `postgresql://u:p@127.0.0.1:${mute.address().port}/db`,
+      APP_DATABASE_URL: `postgresql://u:p@127.0.0.1:${mute.address().port}/db`,
     });
     waiting.server.kill("SIGTERM");
     assert.equal(await waiting.exitWithin(1000), "still running");
@@ -179,6 +182,7 @@ const CLEAN_EXIT = { code: 0, signal: null };
     smtp.server.close();
     fs.rmSync(scratch, { recursive: true, force: true });
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   console.error(error);

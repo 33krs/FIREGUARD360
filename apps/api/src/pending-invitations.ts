@@ -2,7 +2,7 @@ import type { PrismaClient } from "./generated/prisma/client";
 import { recordAudits } from "./audit";
 import {
   inOrganization,
-  READ_LIMITS,
+  WAIT_LIMITS,
   type OrganizationTransaction,
 } from "./organization-scope";
 
@@ -37,7 +37,7 @@ export function listPendingInvitations(
         select: { id: true, emailCanonical: true, role: true, expiresAt: true },
         orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
       }),
-    READ_LIMITS,
+    WAIT_LIMITS,
   );
 }
 

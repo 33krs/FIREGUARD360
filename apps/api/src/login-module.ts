@@ -33,7 +33,8 @@ export class LoginDatabaseLifecycle implements OnApplicationShutdown {
       provide: "LOGIN_DATABASE",
       useFactory: () => {
         readPublicUrl(process.env);
-        return createDatabaseClient(process.env.DATABASE_URL ?? "");
+        // A user that row-level security restricts, never the tables' owner.
+        return createDatabaseClient(process.env.APP_DATABASE_URL ?? "");
       },
     },
     LoginDatabaseLifecycle,

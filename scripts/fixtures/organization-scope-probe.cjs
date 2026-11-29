@@ -18,6 +18,9 @@ const {
 } = require("../../apps/api/node_modules/@nestjs/core");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { inOrganization } = require(path.join(root, "organization-scope.js"));
 const { AccessGuard, REQUEST_ORGANIZATION, RequirePermission } = require(
   path.join(root, "access.js"),
@@ -27,12 +30,14 @@ const { createSession } = require(path.join(root, "session-service.js"));
 const OUTSIDE = /organization scope/;
 const MISSING = { code: "P2025" };
 /** Each call in its own organization transaction. */
-const calls = (db, organizationId, model) =>
+const calls = (client, organizationId, model) =>
   new Proxy(
     {},
     {
       get: (_, operation) => (args) =>
-        inOrganization(db, organizationId, (tx) => tx[model][operation](args)),
+        inOrganization(client, organizationId, (tx) =>
+          tx[model][operation](args),
+        ),
     },
   );
 
@@ -40,7 +45,7 @@ const calls = (db, organizationId, model) =>
 async function checkRoutes(db, mine, other, dualAccountId) {
   class AssetController {
     async get(request) {
-      const asset = calls(db, request[REQUEST_ORGANIZATION], "asset");
+      const asset = calls(appDb, request[REQUEST_ORGANIZATION], "asset");
       const found = await asset.findUnique({
         where: { id: request.params.assetId },
       });
@@ -60,7 +65,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
   Module({
     controllers: [AssetController],
     providers: [
-      { provide: "LOGIN_DATABASE", useValue: db },
+      { provide: "LOGIN_DATABASE", useValue: appDb },
       AccessGuard,
       { provide: APP_GUARD, useExisting: AccessGuard },
     ],
@@ -142,9 +147,9 @@ async function checkRoutes(db, mine, other, dualAccountId) {
     };
     await checkRoutes(db, mine, other, account.id);
     const before = await snapshot();
-    const asset = calls(db, mine.id, "asset");
-    const invitation = calls(db, mine.id, "invitation");
-    const user = calls(db, mine.id, "user");
+    const asset = calls(appDb, mine.id, "asset");
+    const invitation = calls(appDb, mine.id, "invitation");
+    const user = calls(appDb, mine.id, "user");
     const foreign = { id: other.asset.id };
 
     // Reads never leave the organization.
@@ -293,7 +298,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       (tx) => tx.invitation.findFirst().outbox(),
       (tx) => tx.account.findUnique({ where: { id: account.id } }).users(),
     ]) {
-      await assert.rejects(inOrganization(db, mine.id, follow), OUTSIDE);
+      await assert.rejects(inOrganization(appDb, mine.id, follow), OUTSIDE);
     }
     await assert.rejects(
       user.findMany({
@@ -301,7 +306,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       }),
       OUTSIDE,
     );
-    await inOrganization(db, mine.id, async (tx) => {
+    await inOrganization(appDb, mine.id, async (tx) => {
       assert.equal(tx.user.$parent, undefined);
       assert.equal(tx.$transaction, undefined);
       assert.equal(tx.$executeRawUnsafe, undefined);
@@ -309,11 +314,12 @@ async function checkRoutes(db, mine, other, dualAccountId) {
     assert.equal((await asset.deleteMany()).count, 5);
     assert.deepEqual(await snapshot(), before);
     await assert.rejects(
-      inOrganization(db, undefined, async () => {}),
+      inOrganization(appDb, undefined, async () => {}),
       OUTSIDE,
     );
   } finally {
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   require("node:console").error(error);

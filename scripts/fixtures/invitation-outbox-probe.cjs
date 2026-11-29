@@ -4,6 +4,9 @@ const { randomBytes, randomUUID, createHash } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
 const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
 const { digestInvitationToken } = require(
@@ -44,7 +47,7 @@ const state = async () =>
   input.invitedByAccountId = inviter.id;
   const attempts = await Promise.allSettled(
     Array.from({ length: 12 }, (_, i) =>
-      queueInvitation(db, cipher, {
+      queueInvitation(appDb, cipher, {
         ...input,
         email: i % 2 ? input.email : "concurrent+alias@example.test",
       }),
@@ -65,11 +68,11 @@ const state = async () =>
   assert.ok(invitation.expiresAt.getTime() - Date.now() > 86400000 - 15000);
   assert.ok(invitation.expiresAt.getTime() - Date.now() <= 86400000);
   let before = await state();
-  await assert.rejects(queueInvitation(db, cipher, input));
+  await assert.rejects(queueInvitation(appDb, cipher, input));
   assert.equal(await state(), before);
   await assert.rejects(
     queueInvitation(
-      db,
+      appDb,
       {
         encrypt() {
           throw Error("forced cipher failure");
@@ -87,7 +90,10 @@ const state = async () =>
   );
   try {
     await assert.rejects(
-      queueInvitation(db, cipher, { ...input, email: "rollback@example.test" }),
+      queueInvitation(appDb, cipher, {
+        ...input,
+        email: "rollback@example.test",
+      }),
     );
     assert.equal(await state(), before);
   } finally {
@@ -96,12 +102,12 @@ const state = async () =>
     );
     await db.$executeRawUnsafe(`DROP FUNCTION reject_outbox()`);
   }
-  await queueInvitation(db, cipher, { ...input, organizationId: org2.id });
+  await queueInvitation(appDb, cipher, { ...input, organizationId: org2.id });
   await db.invitation.update({
     where: { id: invitation.id },
     data: { expiresAt: new Date(Date.now() - 1000) },
   });
-  await queueInvitation(db, cipher, input);
+  await queueInvitation(appDb, cipher, input);
   const active = await db.invitation.findFirstOrThrow({
     where: { organizationId: org.id, expiresAt: { gt: new Date() } },
   });
@@ -109,28 +115,28 @@ const state = async () =>
     where: { id: active.id },
     data: { consumedAt: new Date() },
   });
-  await queueInvitation(db, cipher, input);
+  await queueInvitation(appDb, cipher, input);
   assert.equal(
     await db.invitation.count({ where: { organizationId: org.id } }),
     3,
   );
   before = await state();
   await assert.rejects(
-    queueInvitation(db, cipher, {
+    queueInvitation(appDb, cipher, {
       ...input,
       email: "nobody-invites@example.test",
       invitedByAccountId: undefined,
     }),
   );
   await assert.rejects(
-    queueInvitation(db, cipher, { ...input, organizationId: randomUUID() }),
+    queueInvitation(appDb, cipher, { ...input, organizationId: randomUUID() }),
   );
   await assert.rejects(
-    queueInvitation(db, cipher, { ...input, email: " \t " }),
+    queueInvitation(appDb, cipher, { ...input, email: " \t " }),
   );
   assert.equal(await state(), before);
 })()
-  .finally(() => db.$disconnect())
+  .finally(() => Promise.all([db.$disconnect(), appDb.$disconnect()]))
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

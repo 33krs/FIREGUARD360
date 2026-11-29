@@ -13,7 +13,7 @@ import type { PrismaClient, UserRole } from "./generated/prisma/client";
 import {
   canonicalOrganizationId,
   inOrganization,
-  READ_LIMITS,
+  WAIT_LIMITS,
 } from "./organization-scope";
 import { readSessionToken } from "./session-cookie";
 import { authenticateSession } from "./session-service";
@@ -105,7 +105,7 @@ async function authorizeMember(
           },
           select: { role: true },
         }),
-      READ_LIMITS,
+      WAIT_LIMITS,
     );
   } catch {
     Logger.error("Membership lookup failed", "AccessGuard");

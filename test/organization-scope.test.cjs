@@ -129,10 +129,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     options,
   );
   assert.deepEqual(transactions, [options]);
-  assert.match(
-    settings[0][0],
-    /set_config\('app\.organization_id', \?, true\)/,
-  );
+  assert.match(settings[0][0], /enter_organization\(\?::uuid\)/);
   assert.deepEqual(settings[0][1], [OWN]);
   assert.equal(Object.isFrozen(scope), true);
   const models = [
@@ -152,7 +149,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
       "findUnique",
       "findUniqueOrThrow",
     ],
-    invitationOutbox: ["create"],
+    invitationOutbox: ["create", "update", "updateMany"],
   };
   for (const name of models) {
     assert.deepEqual(

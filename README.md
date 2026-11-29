@@ -25,7 +25,33 @@ Para generar el cliente local, ejecute
 `corepack pnpm --filter @fireguard/api exec prisma generate`. Los archivos
 generados no se incluyen en Git.
 
-El módulo de login se carga cuando están configuradas `DATABASE_URL` y una
+Hay dos conexiones. `DATABASE_URL` usa el usuario dueño de las tablas y es solo
+para las migraciones y los comandos de operador. La API usa `APP_DATABASE_URL`,
+con un usuario que pertenece al rol `fireguard_app`. Ese rol lo crea la
+migración si todavía no existe en el servidor; en ese caso, quien la ejecute
+necesita `CREATEROLE`. Si la migración falla por no tenerlo, otórguelo y márquela
+como revertida antes de reintentar, con `corepack pnpm --filter @fireguard/api
+exec prisma migrate resolve --rolled-back 9_row_level_security`.
+
+Después de migrar, cree el usuario de la API una sola vez por servidor:
+
+```sql
+CREATE ROLE fireguard_api LOGIN PASSWORD '<contraseña>' IN ROLE fireguard_app;
+```
+
+Ejecútelo como un superusuario o como el usuario que creó `fireguard_app`: desde
+PostgreSQL 16, `CREATEROLE` solo no permite otorgar un rol creado por otro.
+
+No use el dueño, un superusuario ni un usuario con `BYPASSRLS` en
+`APP_DATABASE_URL`: la base rechaza las operaciones de organización con ellos.
+
+Al actualizar una instalación existente, migre, cree el usuario de la API y
+configure `APP_DATABASE_URL` antes de reiniciar la API; sin ella el login queda
+deshabilitado. Para volver a la versión anterior no hace falta revertir la
+migración: esa versión se conecta con el dueño mediante `DATABASE_URL`, que no
+está sujeto a las políticas.
+
+El módulo de login se carga cuando están configuradas `APP_DATABASE_URL` y una
 `APP_PUBLIC_URL` HTTPS válida. Si falta alguna, o si `APP_PUBLIC_URL` o
 `TRUSTED_PROXIES` no son válidas, salud sigue disponible y el login permanece
 deshabilitado. Salud no comprueba la conexión a PostgreSQL.
@@ -149,11 +175,18 @@ protección al actualizar esa dependencia.
 
 Hay autenticación por sesión. La API lee y modifica los datos de cada
 organización dentro de una transacción que declara cuál es
-(`app.organization_id`) y donde una extensión de Prisma filtra miembros,
-invitaciones, activos y auditoría. Las consultas SQL directas filtran por su
-cuenta, y el envío de correos y los comandos de operador no usan ese filtro.
-Todavía no hay seguridad a nivel de fila (RLS) en PostgreSQL, así que no debe
-utilizarse como garantía de aislamiento multiinquilino en producción.
+(`app.organization_id`). La seguridad a nivel de fila (RLS) de PostgreSQL
+limita a esa organización todo lo que lee y escribe, incluidas las consultas
+SQL directas, y una extensión de Prisma filtra además miembros, invitaciones,
+activos y auditoría. Solo dos funciones de la base leen fuera de una
+organización: la que encuentra la organización de una invitación por su token y
+la que toma el próximo correo pendiente. Las cuentas, las sesiones y los
+intentos de login no pertenecen a ninguna organización: la API los alcanza sin
+ese límite. Los identificadores de cuentas y organizaciones no pueden
+cambiarse. La política protege contra consultas que olvidan filtrar, no contra
+quien pueda ejecutar SQL arbitrario con el usuario de la API, que podría
+declarar otra organización. Los comandos de operador usan el dueño y no están
+sujetos a estas políticas.
 
 Las organizaciones se crean desde el servidor; no hay una ruta para hacerlo. Un
 operador con acceso administrativo ejecuta `corepack pnpm --filter

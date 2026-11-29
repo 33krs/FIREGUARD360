@@ -8,6 +8,9 @@ const { setTimeout: sleep } = require("node:timers/promises");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
 const { createSession } = require(path.join(root, "session-service.js"));
 const { deliverInvitation } = require(
@@ -367,7 +370,7 @@ async function answers(response, status, message) {
       let attempts = 0;
       while (
         await deliverInvitation(
-          db,
+          appDb,
           createOutboxCipher(KEY),
           { send: async (message) => sent.push(message.token) },
           (invitation) => invitation,
@@ -410,6 +413,7 @@ async function answers(response, status, message) {
     });
   } finally {
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   require("node:console").error(error);

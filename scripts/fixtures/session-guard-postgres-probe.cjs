@@ -20,6 +20,9 @@ const {
 } = require("../../apps/api/node_modules/@nestjs/throttler");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { AccessGuard, AuthenticatedRoute, SESSION_ACCOUNT } = require(
   path.join(root, "access.js"),
 );
@@ -63,7 +66,7 @@ Req()(ProtectedController.prototype, "get", 0);
       InvitationAcceptanceController,
     ],
     providers: [
-      { provide: "LOGIN_DATABASE", useValue: db },
+      { provide: "LOGIN_DATABASE", useValue: appDb },
       AccessGuard,
       { provide: APP_GUARD, useExisting: AccessGuard },
     ],
@@ -265,6 +268,7 @@ Req()(ProtectedController.prototype, "get", 0);
   } finally {
     await app.close();
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   require("node:console").error(error);

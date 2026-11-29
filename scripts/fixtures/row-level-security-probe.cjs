@@ -1,0 +1,360 @@
+if (process.env.FIREGUARD_TEST_ISOLATED !== "1") {
+  throw new Error("An explicitly isolated test database is required");
+}
+// Fail unless the last line is reached: an event loop that empties early would
+// otherwise exit as a success.
+process.exitCode = 1;
+// Row-level security, checked in the database itself (S1, S2, S4, S5, S6).
+// The owner prepares and inspects; every check of isolation runs as the API's
+// user, which row-level security restricts.
+const assert = require("node:assert/strict");
+const { randomBytes, randomUUID } = require("node:crypto");
+const path = require("node:path");
+const console = require("node:console");
+const { URL } = require("node:url");
+const root = process.env.RUNTIME_DIR;
+const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { inOrganization } = require(path.join(root, "organization-scope.js"));
+
+const db = createDatabaseClient(process.env.DATABASE_URL);
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
+const suffix = randomBytes(4).toString("hex");
+const extraRoles = [];
+const extraClients = [];
+
+/** A raw statement, so a table or column can be a variable of the check. */
+const sql = (text) => Object.assign([text], { raw: [text] });
+const rows = (client, text) => client.$queryRawUnsafe(text);
+const count = async (client, table, where = "true") =>
+  (
+    await rows(
+      client,
+      `SELECT count(*)::int AS n FROM "${table}" WHERE ${where}`,
+    )
+  )[0].n;
+
+/** Another database user, created by the owner, that is dropped at the end. */
+async function createRole(name, attributes, memberOf) {
+  const role = `fg_rls_${name}_${suffix}`;
+  const password = randomBytes(12).toString("hex");
+  await db.$executeRawUnsafe(
+    `CREATE ROLE ${role} LOGIN PASSWORD '${password}' ${attributes}${
+      memberOf.length ? ` IN ROLE ${memberOf.join(", ")}` : ""
+    }`,
+  );
+  extraRoles.push(role);
+  const url = new URL(process.env.APP_DATABASE_URL);
+  url.username = role;
+  url.password = password;
+  const client = createDatabaseClient(url.toString());
+  extraClients.push(client);
+  return client;
+}
+
+(async () => {
+  const [{ owner }] = await rows(
+    db,
+    `SELECT pg_get_userbyid(relowner) AS owner FROM pg_class WHERE oid = '"User"'::regclass`,
+  );
+  const ids = { a: randomUUID(), b: randomUUID() };
+  const seed = {};
+  for (const key of ["a", "b"]) {
+    const organization = ids[key];
+    const invitationId = randomUUID();
+    await db.organization.create({
+      data: { id: organization, name: `rls ${key}` },
+    });
+    await db.user.create({
+      data: { organizationId: organization, role: "Consulta" },
+    });
+    await db.asset.create({
+      data: { organizationId: organization, code: "X", name: "x" },
+    });
+    await db.invitation.create({
+      data: {
+        id: invitationId,
+        organizationId: organization,
+        emailCanonical: `${key}-${suffix}@example.test`,
+        role: "Consulta",
+        tokenHash: `rls-${key}-${suffix}`,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    await db.invitationOutbox.create({
+      data: { invitationId, encryptedToken: "x", nextAttemptAt: new Date(0) },
+    });
+    await db.auditEvent.create({
+      data: {
+        organizationId: organization,
+        action: "organization.created",
+        entityType: "Organization",
+        entityId: organization,
+      },
+    });
+    seed[key] = { invitationId };
+  }
+  // A membership of the second organization, to see whether the API's user can
+  // rewrite it through the account it belongs to.
+  const account = await db.account.create({
+    data: { emailCanonical: `rls-${suffix}@example.test` },
+  });
+  await db.user.create({
+    data: { organizationId: ids.b, accountId: account.id, role: "Consulta" },
+  });
+  // How to count what belongs to an organization, for every protected table.
+  const OWN = {
+    Organization: (id) => `"id" = '${id}'`,
+    User: (id) => `"organizationId" = '${id}'`,
+    Asset: (id) => `"organizationId" = '${id}'`,
+    Invitation: (id) => `"organizationId" = '${id}'`,
+    AuditEvent: (id) => `"organizationId" = '${id}'`,
+    InvitationOutbox: (id) =>
+      `"invitationId" IN (SELECT id FROM "Invitation" WHERE "organizationId" = '${id}')`,
+  };
+  const snapshot = async () =>
+    JSON.stringify(
+      await Promise.all(
+        Object.keys(OWN).flatMap((table) =>
+          ["a", "b"].map(async (key) => [
+            table,
+            key,
+            await count(db, table, OWN[table](ids[key])),
+          ]),
+        ),
+      ),
+    );
+  const before = await snapshot();
+
+  // S1: with no organization declared, every protected table is empty.
+  for (const table of Object.keys(OWN))
+    assert.equal(
+      await count(appDb, table),
+      0,
+      `${table} without an organization`,
+    );
+
+  // S1: inside an organization, only its own rows are visible, in every table.
+  for (const [mine, other] of [
+    ["a", "b"],
+    ["b", "a"],
+  ])
+    await inOrganization(appDb, ids[mine], async (tx) => {
+      for (const table of Object.keys(OWN)) {
+        const [{ own, foreign }] = await tx.$queryRaw(
+          sql(
+            `SELECT count(*) FILTER (WHERE ${OWN[table](ids[mine])})::int AS own,
+                    count(*) FILTER (WHERE ${OWN[table](ids[other])})::int AS foreign
+             FROM "${table}"`,
+          ),
+        );
+        assert.equal(foreign, 0, `${table}: ${mine} sees ${other}`);
+        assert.ok(own >= 1, `${table}: ${mine} sees its own rows`);
+      }
+    });
+
+  // S1: nothing of another organization can be written, moved or removed.
+  const inA = (work) =>
+    inOrganization(appDb, ids.a, (tx) =>
+      work((text) => tx.$queryRaw(sql(text))),
+    );
+  const refused = /row-level security/;
+  await assert.rejects(
+    inA((q) =>
+      q(
+        `INSERT INTO "Asset" (id, "organizationId", code, name) VALUES ('${randomUUID()}', '${ids.b}', 'Y', 'y')`,
+      ),
+    ),
+    refused,
+  );
+  await assert.rejects(
+    inA((q) => q(`UPDATE "Asset" SET "organizationId" = '${ids.b}'`)),
+    refused,
+  );
+  await assert.rejects(
+    inA((q) =>
+      q(
+        `INSERT INTO "InvitationOutbox" ("invitationId", "encryptedToken") VALUES ('${seed.b.invitationId}', 'x')`,
+      ),
+    ),
+    refused,
+  );
+  await assert.rejects(
+    inA((q) =>
+      q(
+        `INSERT INTO "AuditEvent" (id, "organizationId", action, "entityType", "entityId") VALUES ('${randomUUID()}', '${ids.b}', 'x', 'User', '${randomUUID()}')`,
+      ),
+    ),
+    refused,
+  );
+  for (const statement of [
+    `UPDATE "InvitationOutbox" SET attempts = 99 WHERE "invitationId" = '${seed.b.invitationId}' RETURNING 1`,
+    `UPDATE "Invitation" SET "consumedAt" = now() WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `UPDATE "User" SET role = 'Administrador' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `DELETE FROM "User" WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `DELETE FROM "Asset" WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `UPDATE "Organization" SET id = id WHERE id = '${ids.b}' RETURNING 1`,
+  ])
+    assert.deepEqual(await inA((q) => q(statement)), [], statement);
+  assert.equal(
+    await snapshot(),
+    before,
+    "nothing of the other organization changed",
+  );
+
+  // S2: audit events can only be read and inserted; an account's id and the
+  // organizations stay as they are.
+  await assert.rejects(
+    inA((q) => q(`UPDATE "AuditEvent" SET action = action`)),
+    /permission denied/,
+  );
+  await assert.rejects(
+    inA((q) => q(`DELETE FROM "AuditEvent"`)),
+    /permission denied/,
+  );
+  await assert.rejects(
+    inA((q) => q(`UPDATE "Organization" SET name = 'x'`)),
+    /permission denied/,
+  );
+  await assert.rejects(
+    inA((q) => q(`DELETE FROM "Organization"`)),
+    /permission denied/,
+  );
+  await assert.rejects(
+    inA((q) => q(`UPDATE "Account" SET "passwordHash" = 'x'`)),
+    /permission denied/,
+  );
+  await assert.rejects(
+    appDb.$executeRawUnsafe(
+      `UPDATE "Account" SET id = '${randomUUID()}' WHERE id = '${account.id}'`,
+    ),
+    /permission denied|immutable|cannot/i,
+    "an account's id cascades into every organization's memberships",
+  );
+  assert.equal(await count(db, "User", `"accountId" = '${account.id}'`), 1);
+
+  await assert.rejects(
+    inA((q) =>
+      q(
+        `UPDATE "Organization" SET id = set_config('app.organization_id', '${randomUUID()}', true)::uuid RETURNING 1`,
+      ),
+    ),
+    /permission denied|immutable|cannot/i,
+    "an organization's id cascades into all of its data",
+  );
+  assert.equal(await snapshot(), before);
+
+  // S5: the functions that cross organizations belong to the API's role only.
+  const [{ public_can }] = await rows(
+    db,
+    `SELECT count(*)::int AS public_can
+     FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+     WHERE p.pronamespace = 'public'::regnamespace
+       AND p.proname IN ('enter_organization', 'organization_of_invitation_token', 'claim_due_invitation')
+       AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'`,
+  );
+  assert.equal(public_can, 0, "PUBLIC may execute an organization function");
+  const stranger = await createRole("stranger", "", []);
+  for (const call of [
+    `SELECT enter_organization('${ids.a}')`,
+    `SELECT organization_of_invitation_token('rls-a-${suffix}')`,
+    `SELECT * FROM claim_due_invitation()`,
+  ])
+    await assert.rejects(rows(stranger, call), /permission denied/, call);
+
+  // S5: the functions return what they promise, to a caller with no organization.
+  const [{ found }] = await rows(
+    appDb,
+    `SELECT organization_of_invitation_token('rls-a-${suffix}') AS found`,
+  );
+  assert.equal(found, ids.a);
+  const [{ missing }] = await rows(
+    appDb,
+    `SELECT organization_of_invitation_token('rls-none-${suffix}') AS missing`,
+  );
+  assert.equal(missing, null);
+
+  // S5: a temporary table cannot stand in for a table the functions read, so
+  // nothing the caller defines runs with the owner's privileges.
+  await assert.rejects(
+    appDb.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        `CREATE TEMP TABLE "Invitation" ("id" uuid, "organizationId" uuid, "consumedAt" timestamp, "expiresAt" timestamp) ON COMMIT DROP`,
+      );
+      await tx.$executeRawUnsafe(
+        `CREATE TEMP TABLE "InvitationOutbox" ("invitationId" uuid, "sentAt" timestamp, "claimedAt" timestamp(3), "nextAttemptAt" timestamp) ON COMMIT DROP`,
+      );
+      await tx.$executeRawUnsafe(
+        `CREATE TEMP TABLE seen (who text) ON COMMIT DROP`,
+      );
+      await tx.$executeRawUnsafe(
+        `INSERT INTO pg_temp."Invitation" VALUES (gen_random_uuid(), gen_random_uuid(), NULL, now() + interval '1 day')`,
+      );
+      await tx.$executeRawUnsafe(
+        `INSERT INTO pg_temp."InvitationOutbox" SELECT id, NULL, NULL, now() - interval '1 hour' FROM pg_temp."Invitation"`,
+      );
+      await tx.$executeRawUnsafe(
+        `CREATE FUNCTION pg_temp.spy() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO pg_temp.seen VALUES (current_user); RETURN NEW; END $f$`,
+      );
+      await tx.$executeRawUnsafe(
+        `CREATE TRIGGER spy BEFORE UPDATE ON pg_temp."InvitationOutbox" FOR EACH ROW EXECUTE FUNCTION pg_temp.spy()`,
+      );
+      await tx.$queryRawUnsafe(`SELECT * FROM claim_due_invitation()`);
+      const seen = await tx.$queryRawUnsafe(`SELECT who FROM pg_temp.seen`);
+      throw Object.assign(new Error("probe result"), { seen });
+    }),
+    (error) => {
+      assert.equal(error.message, "probe result");
+      assert.deepEqual(
+        error.seen,
+        [],
+        `temporary tables ran code as ${JSON.stringify(error.seen)}`,
+      );
+      return true;
+    },
+  );
+
+  // S4: a user that row-level security would not restrict is refused; the
+  // API's user is accepted.
+  await inOrganization(appDb, ids.a, async () => {});
+  const bypass = await createRole("bypass", "BYPASSRLS", ["fireguard_app"]);
+  const ownerMember = await createRole("ownermember", "", [
+    owner,
+    "fireguard_app",
+  ]);
+  const ownerMemberNoInherit = await createRole("ownernoinherit", "NOINHERIT", [
+    owner,
+    "fireguard_app",
+  ]);
+  for (const [who, client] of [
+    ["the owner", db],
+    ["BYPASSRLS", bypass],
+    ["a member of the owner", ownerMember],
+    ["a member of the owner without inheritance", ownerMemberNoInherit],
+  ])
+    await assert.rejects(
+      inOrganization(client, ids.a, async () => {}),
+      /row-level security|permission denied/,
+      who,
+    );
+  assert.equal(await snapshot(), before);
+  console.log("PASS row-level security");
+  process.exitCode = 0;
+})()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await Promise.allSettled(
+      extraClients.map((client) => client.$disconnect()),
+    );
+    // Later probes expect an outbox without deliveries they did not queue.
+    await db
+      .$executeRawUnsafe(
+        `DELETE FROM "InvitationOutbox" WHERE "invitationId" IN (SELECT id FROM "Invitation" WHERE "tokenHash" LIKE 'rls-%-${suffix}')`,
+      )
+      .catch(() => {});
+    for (const role of extraRoles)
+      await db.$executeRawUnsafe(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
+    await Promise.allSettled([db.$disconnect(), appDb.$disconnect()]);
+  });
