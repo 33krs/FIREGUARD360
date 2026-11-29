@@ -8,7 +8,7 @@ const ts = require("typescript");
 
 test("public URL rejects unsafe configuration", () => {
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/public-url.ts"),
+    path.join(__dirname, "../apps/api/src/common/public-url.ts"),
     "utf8",
   );
   const compiled = ts.transpileModule(source, {
@@ -35,7 +35,7 @@ test("public URL rejects unsafe configuration", () => {
 
 test("public URL configuration reads APP_PUBLIC_URL from the provided environment", () => {
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/public-url.ts"),
+    path.join(__dirname, "../apps/api/src/common/public-url.ts"),
     "utf8",
   );
   const compiled = ts.transpileModule(source, {

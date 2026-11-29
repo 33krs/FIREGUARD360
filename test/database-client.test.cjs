@@ -53,7 +53,9 @@ test("database client requires explicit configuration and disconnects without co
     path.join(output, "node_modules"),
     "dir",
   );
-  const { createDatabaseClient } = require(path.join(output, "database.js"));
+  const { createDatabaseClient } = require(
+    path.join(output, "common/database.js"),
+  );
   assert.throws(() => createDatabaseClient(""), /DATABASE_URL/);
   const client = createDatabaseClient("postgresql://localhost:5432/example");
   await client.$disconnect();

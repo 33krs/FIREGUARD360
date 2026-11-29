@@ -5,16 +5,19 @@ const vm = require("node:vm");
 const ts = require("typescript");
 
 function load(verify, create) {
-  const source = fs.readFileSync("apps/api/src/login-service.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/modules/identidad/aplicacion/login-service.ts",
+    "utf8",
+  );
   const output = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
   const exports = {};
   const deps = {
-    "./email": { normalizeEmail: (v) => v.trim().toLowerCase() },
-    "./password": { verifyPassword: verify },
+    "../../../common/email": { normalizeEmail: (v) => v.trim().toLowerCase() },
+    "../infraestructura/password": { verifyPassword: verify },
     "./session-service": { createSession: create },
-    "./login-lockout": {
+    "../dominio/login-lockout": {
       isLocked: () => false,
       nextFailure: () => ({ failures: 1, blockedUntil: null }),
     },

@@ -7,8 +7,12 @@ const {
   ThrottlerModule,
 } = require("../../apps/api/node_modules/@nestjs/throttler");
 const root = process.env.RUNTIME_DIR;
-const { LoginController } = require(path.join(root, "login-controller.js"));
-const { hashPassword } = require(path.join(root, "password.js"));
+const { LoginController } = require(
+  path.join(root, "modules/identidad/http/login-controller.js"),
+);
+const { hashPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
 
 (async () => {
   const hash = await hashPassword("correct-password");

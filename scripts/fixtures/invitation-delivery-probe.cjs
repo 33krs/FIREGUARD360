@@ -2,12 +2,16 @@ const console = require("node:console");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const path = process.env.RUNTIME_DIR + "/";
-const { createDatabaseClient } = require(path + "database.js");
+const { createDatabaseClient } = require(path + "common/database.js");
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
-const { queueInvitation } = require(path + "invitation-outbox.js");
-const { deliverInvitation } = require(path + "invitation-delivery.js");
+const { queueInvitation } = require(
+  path + "modules/organizaciones/aplicacion/invitation-outbox.js",
+);
+const { deliverInvitation } = require(
+  path + "modules/organizaciones/aplicacion/invitation-delivery.js",
+);
 const db = createDatabaseClient(process.env.DATABASE_URL);
 (async () => {
   const org = await db.organization.create({ data: { name: "test" } });

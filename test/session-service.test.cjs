@@ -5,20 +5,23 @@ const vm = require("node:vm");
 const ts = require("typescript");
 
 function load() {
-  const source = fs.readFileSync("apps/api/src/session-service.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/modules/identidad/aplicacion/session-service.ts",
+    "utf8",
+  );
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
   const exports = {};
   const deps = {
-    "./session-token": {
+    "../dominio/session-token": {
       issueSessionToken: () => ({ token: "secret", tokenHash: "digest" }),
       digestSessionToken: (token) => {
         if (token !== "secret") throw Error();
         return "digest";
       },
     },
-    "./session-lifetime": {
+    "../dominio/session-lifetime": {
       sessionIsValid: (created, active, now) =>
         +now - +active < 30 * 86400000 && +now - +created < 90 * 86400000,
     },

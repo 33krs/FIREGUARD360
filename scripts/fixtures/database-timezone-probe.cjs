@@ -5,15 +5,15 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const { acceptInvitation, InvitationRejected } = require(
-  path.join(root, "invitation-acceptance.js"),
+  path.join(root, "modules/organizaciones/aplicacion/invitation-acceptance.js"),
 );
 const { issueInvitationToken } = require(
-  path.join(root, "invitation-token.js"),
+  path.join(root, "modules/organizaciones/dominio/invitation-token.js"),
 );
 const { createSession, authenticateSession } = require(
-  path.join(root, "session-service.js"),
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
 );
 
 const MINUTE = 60_000;

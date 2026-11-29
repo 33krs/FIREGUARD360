@@ -6,10 +6,12 @@ const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
-const { createDatabaseClient } = require(path.join(root, "database.js"));
-const { hashPassword } = require(path.join(root, "password.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
+const { hashPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
 const { authenticateSession, createSession } = require(
-  path.join(root, "session-service.js"),
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
 );
 
 const ORIGIN = "https://app.example.test";

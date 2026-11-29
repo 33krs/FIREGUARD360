@@ -7,7 +7,10 @@ const ts = require("typescript");
 
 function loadMailer(transport) {
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/smtp-mailer.ts"),
+    path.join(
+      __dirname,
+      "../apps/api/src/modules/organizaciones/infraestructura/smtp-mailer.ts",
+    ),
     "utf8",
   );
   const javascript = ts.transpileModule(source, {
@@ -21,7 +24,10 @@ function loadMailer(transport) {
   const email = {};
   vm.runInNewContext(
     ts.transpileModule(
-      fs.readFileSync(path.join(__dirname, "../apps/api/src/email.ts"), "utf8"),
+      fs.readFileSync(
+        path.join(__dirname, "../apps/api/src/common/email.ts"),
+        "utf8",
+      ),
       { compilerOptions: { module: ts.ModuleKind.CommonJS } },
     ).outputText,
     { exports: email },
@@ -29,7 +35,7 @@ function loadMailer(transport) {
   vm.runInNewContext(javascript, {
     exports,
     require: (name) => {
-      if (name === "./email") return email;
+      if (name === "../../../common/email") return email;
       return name === "node:net" ? require(name) : transport;
     },
   });

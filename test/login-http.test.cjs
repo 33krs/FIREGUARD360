@@ -9,7 +9,10 @@ const {
 } = require("../apps/api/node_modules/@nestjs/common");
 
 test("HTTP login adapter maps rate limiting to 429 without changing other results", async () => {
-  const source = fs.readFileSync("apps/api/src/login-http.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/modules/identidad/http/login-http.ts",
+    "utf8",
+  );
   const output = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;

@@ -14,12 +14,19 @@ const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
-const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
-const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
+const { createOutboxCipher } = require(
+  path.join(
+    root,
+    "modules/organizaciones/infraestructura/outbox-encryption.js",
+  ),
+);
+const { queueInvitation } = require(
+  path.join(root, "modules/organizaciones/aplicacion/invitation-outbox.js"),
+);
 const { startSmtpServer } = require("./smtp-test-server.cjs");
 
 const ORIGIN = "https://app.example.test";

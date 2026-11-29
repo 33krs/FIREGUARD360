@@ -39,7 +39,7 @@ test("access foundation denies unmarked and protected routes until sessions exis
     AuthenticatedRoute,
     SESSION_ACCOUNT,
     ROLE_PERMISSIONS,
-  } = require(path.join(scratch, "access.js"));
+  } = require(path.join(scratch, "modules/identidad/http/access.js"));
   const context = {
     getHandler: () => function handler() {},
     getClass: () => class Controller {},
@@ -97,7 +97,9 @@ test("access foundation denies unmarked and protected routes until sessions exis
     "users:manage",
     "organization:manage",
   ]);
-  const { issueSessionToken } = require(path.join(scratch, "session-token.js"));
+  const { issueSessionToken } = require(
+    path.join(scratch, "modules/identidad/dominio/session-token.js"),
+  );
   const { Logger } = require("../apps/api/node_modules/@nestjs/common");
   const originalError = Logger.error;
   const logs = [];
@@ -178,8 +180,10 @@ test("a declared permission requires a member whose role grants it", async (t) =
     REQUEST_ORGANIZATION,
     RequirePermission,
     SESSION_ACCOUNT,
-  } = require(path.join(scratch, "access.js"));
-  const { issueSessionToken } = require(path.join(scratch, "session-token.js"));
+  } = require(path.join(scratch, "modules/identidad/http/access.js"));
+  const { issueSessionToken } = require(
+    path.join(scratch, "modules/identidad/dominio/session-token.js"),
+  );
   const modules = path.join(root, "apps/api/node_modules/@nestjs");
   const { Reflector } = require(path.join(modules, "core"));
   const { Logger } = require(path.join(modules, "common"));

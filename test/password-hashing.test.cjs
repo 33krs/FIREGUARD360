@@ -28,7 +28,7 @@ test("Argon2id passwords use unique salts and a minimum of ten characters by def
     "dir",
   );
   const { hashPassword, verifyPassword } = require(
-    path.join(scratch, "password.js"),
+    path.join(scratch, "modules/identidad/infraestructura/password.js"),
   );
   await assert.rejects(hashPassword("123456789"));
   await assert.rejects(hashPassword("😀😀😀😀😀😀😀😀😀"));

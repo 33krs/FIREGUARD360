@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { StringDecoder } from "node:string_decoder";
-import { bootstrapAdministrator } from "../bootstrap";
-import { createDatabaseClient } from "../database";
+import { bootstrapAdministrator } from "../modules/organizaciones";
+import { createDatabaseClient } from "../common/database";
 
 async function readPassword(): Promise<string> {
   const input = process.stdin;

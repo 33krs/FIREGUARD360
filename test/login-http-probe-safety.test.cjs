@@ -69,10 +69,10 @@ test("cleanup failures set a nonzero exit even in warn-only rejection mode", () 
       };
       const app = { listen: async () => {}, close: async () => {}, getHttpServer: () => ({ address: () => ({ port: 1 }) }) };
       Module._load = function (name, parent, main) {
-        if (name.endsWith("/database.js")) return { createDatabaseClient: () => db };
-        if (name.endsWith("/password.js")) return { hashPassword: async () => "hash" };
+        if (name.endsWith("/common/database.js")) return { createDatabaseClient: () => db };
+        if (name.endsWith("/modules/identidad/infraestructura/password.js")) return { hashPassword: async () => "hash" };
         if (name.endsWith("/app.js")) return { createApp: async () => app };
-        if (name.endsWith("/session-service.js")) return { authenticateSession: async () => "account" };
+        if (name.endsWith("/modules/identidad/aplicacion/session-service.js")) return { authenticateSession: async () => "account" };
         return original.apply(this, arguments);
       };
     `,

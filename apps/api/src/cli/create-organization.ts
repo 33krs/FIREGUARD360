@@ -1,18 +1,16 @@
 import { createInterface } from "node:readline/promises";
-import { createDatabaseClient } from "../database";
+import { createDatabaseClient } from "../common/database";
 import {
   InvitationConflict,
   InvitationLimitReached,
-} from "../invitation-outbox";
-import {
   CommitUnconfirmed,
   createOrganization,
   invitableEmail,
   inviteFirstAdministrator,
   organizationName,
   ProvisioningRejected,
-} from "../organization-provisioning";
-import { createConfiguredOutboxCipher } from "../outbox-encryption";
+  createConfiguredOutboxCipher,
+} from "../modules/organizaciones";
 
 function fail(message: string): void {
   process.stderr.write(`${message}\n`);

@@ -7,14 +7,21 @@ const path = require("node:path");
 const { setTimeout: sleep } = require("node:timers/promises");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
-const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
-const { createSession } = require(path.join(root, "session-service.js"));
+const { createOutboxCipher } = require(
+  path.join(
+    root,
+    "modules/organizaciones/infraestructura/outbox-encryption.js",
+  ),
+);
+const { createSession } = require(
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
+);
 const { deliverInvitation } = require(
-  path.join(root, "invitation-delivery.js"),
+  path.join(root, "modules/organizaciones/aplicacion/invitation-delivery.js"),
 );
 
 const ORIGIN = "https://app.example.test";

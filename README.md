@@ -155,8 +155,17 @@ es para desarrollo local, no para producción.
 Ejecutá `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `corepack pnpm format:check`, `corepack pnpm typecheck`,
 `corepack pnpm architecture`, `corepack pnpm test` y `corepack pnpm audit`.
-La verificación arquitectónica detecta ciclos; las reglas entre módulos se
-incorporarán cuando existan esos módulos.
+
+La API (`apps/api/src`) se divide en `common/`, con lo compartido, y `modules/`,
+con `auditoria`, `identidad` y `organizaciones`. Cada módulo usa las capas que
+necesite (`dominio`, `aplicacion`, `infraestructura` y `http`) y ofrece al resto
+del código solo lo que exporta su `index.ts`. La verificación arquitectónica
+rechaza los ciclos, las importaciones de archivos internos de otro módulo y las
+dependencias de `common/` hacia un módulo, de `identidad` hacia `organizaciones`
+y de `auditoria` hacia cualquier otro módulo. `dominio` solo puede importar
+otros archivos de `dominio`, `common/email` y los módulos propios de Node.
+`main.ts`, `app.ts` y `cli/` son los puntos de entrada. La separación es de
+ubicación y de dependencias: `aplicacion` todavía usa Prisma directamente.
 
 Para verificar la migración inicial (I-13), ejecute
 `corepack pnpm test:integration`. Requiere Docker local mediante

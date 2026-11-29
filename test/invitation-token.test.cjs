@@ -13,7 +13,10 @@ test("invitation tokens are random, canonical, hashed and expire after 24 hours"
   );
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/invitation-token.ts"),
+    path.join(
+      __dirname,
+      "../apps/api/src/modules/organizaciones/dominio/invitation-token.ts",
+    ),
     "utf8",
   );
   const output = ts.transpileModule(source, {

@@ -50,7 +50,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "dir",
   );
   const { inOrganization } = require(
-    path.join(scratch, "organization-scope.js"),
+    path.join(scratch, "common/organization-scope.js"),
   );
 
   // Stands in for Prisma: runs the query extension and records what it sends.

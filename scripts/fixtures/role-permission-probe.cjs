@@ -16,14 +16,16 @@ const {
   NestFactory,
 } = require("../../apps/api/node_modules/@nestjs/core");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { AccessGuard, RequirePermission, SESSION_ACCOUNT } = require(
-  path.join(root, "access.js"),
+  path.join(root, "modules/identidad/http/access.js"),
 );
-const { createSession } = require(path.join(root, "session-service.js"));
+const { createSession } = require(
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
+);
 
 // Written out on purpose: the probe must not derive it from the code under test.
 const MATRIX = {

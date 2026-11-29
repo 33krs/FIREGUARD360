@@ -7,17 +7,18 @@ import {
   Module,
 } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
-import { AccessGuard, PublicRoute } from "./access";
-import { InvitationAcceptanceModule } from "./invitation-acceptance-module";
-import { InvitationModule } from "./invitation-module";
-import { InvitationSenderModule } from "./invitation-sender-module";
-import { LoginModule } from "./login-module";
-import { MemberModule } from "./member-module";
-import { createConfiguredOutboxCipher } from "./outbox-encryption";
-import { PendingInvitationModule } from "./pending-invitation-module";
-import { readPublicUrl } from "./public-url";
-import { createConfiguredSmtpMailer } from "./smtp-mailer";
-import { readTrustedProxies } from "./trusted-proxies";
+import { AccessGuard, PublicRoute, LoginModule } from "./modules/identidad";
+import {
+  InvitationAcceptanceModule,
+  InvitationModule,
+  InvitationSenderModule,
+  MemberModule,
+  createConfiguredOutboxCipher,
+  PendingInvitationModule,
+  createConfiguredSmtpMailer,
+} from "./modules/organizaciones";
+import { readPublicUrl } from "./common/public-url";
+import { readTrustedProxies } from "./common/trusted-proxies";
 
 interface HealthResponse {
   status: string;

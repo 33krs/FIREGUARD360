@@ -164,7 +164,9 @@ test("GET /api/v1/salud responds successfully", async (t) => {
   process.env.APP_PUBLIC_URL = "https://app.example.test/";
   const app = await createApp();
   t.after(() => app.close());
-  const { AccessGuard } = require(path.join(scratch, "access.js"));
+  const { AccessGuard } = require(
+    path.join(scratch, "modules/identidad/http/access.js"),
+  );
   assert.equal(app.get(AccessGuard).db, app.get("LOGIN_DATABASE"));
   await app.listen(0, "127.0.0.1");
   const address = app.getHttpServer().address();
@@ -238,8 +240,12 @@ test("login module needs a public URL and rejects a request without its origin",
     NestFactory,
     APP_GUARD,
   } = require("../apps/api/node_modules/@nestjs/core");
-  const { AccessGuard } = require(path.join(scratch, "access.js"));
-  const { LoginModule } = require(path.join(scratch, "login-module.js"));
+  const { AccessGuard } = require(
+    path.join(scratch, "modules/identidad/http/access.js"),
+  );
+  const { LoginModule } = require(
+    path.join(scratch, "modules/identidad/http/login-module.js"),
+  );
   const previous = process.env.APP_DATABASE_URL;
   const previousPublicUrl = process.env.APP_PUBLIC_URL;
   delete process.env.APP_PUBLIC_URL;

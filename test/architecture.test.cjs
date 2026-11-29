@@ -72,3 +72,110 @@ test("architecture command accepts acyclic dependencies and rejects cycles", (t)
   assert.notEqual(cyclic.status, 0, cyclic.stdout);
   assert.match(cyclic.stdout + cyclic.stderr, /no-circular/);
 });
+
+test("architecture command keeps the module boundaries of the API", (t) => {
+  const root = path.resolve(__dirname, "..");
+  const scratch = fs.mkdtempSync(
+    path.join(os.tmpdir(), "fireguard-boundaries-"),
+  );
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const write = (file, content) => {
+    const target = path.join(scratch, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  };
+  for (const file of [
+    "package.json",
+    ".dependency-cruiser.cjs",
+    "scripts/architecture.cjs",
+  ]) {
+    write(file, fs.readFileSync(path.join(root, file), "utf8"));
+  }
+  fs.symlinkSync(
+    path.join(root, "node_modules"),
+    path.join(scratch, "node_modules"),
+    "dir",
+  );
+  const run = () =>
+    spawnSync(process.execPath, ["scripts/architecture.cjs"], {
+      cwd: scratch,
+      encoding: "utf8",
+    });
+  const source = (file, ...imports) =>
+    write(
+      `apps/api/src/${file}.ts`,
+      [...imports, "export const value = 1;", ""].join("\n"),
+    );
+  const use = (from) => `import "${from}";`;
+
+  // What the layout allows: other modules through their index, shared code
+  // from anywhere, and inner layers from outer ones.
+  source("common/email");
+  source("common/database");
+  source("generated/prisma/client");
+  for (const name of ["auditoria", "identidad", "organizaciones"])
+    source(`modules/${name}/index`);
+  source(
+    "modules/identidad/dominio/rule",
+    use("../../../common/email"),
+    use("node:crypto"),
+  );
+  source("modules/identidad/http/route", use("../dominio/rule"));
+  source("modules/organizaciones/dominio/rule");
+  source(
+    "modules/organizaciones/aplicacion/case",
+    use("../../identidad"),
+    use("../../auditoria"),
+    use("../dominio/rule"),
+    use("../../../common/database"),
+  );
+  source("app", use("./modules/organizaciones"));
+  const allowed = run();
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+
+  source("common/reaches", use("../modules/auditoria"));
+  // A file beside the index is as private as one inside a layer.
+  source("modules/identidad/loose");
+  source("modules/organizaciones/http/beside", use("../../identidad/loose"));
+  source("cli/command", use("../modules/identidad/loose"));
+  source("modules/identidad/dominio/web", use("../../../common/json-request"));
+  source("common/json-request");
+  source("modules/organizaciones/http/deep", use("../../identidad/http/route"));
+  source("main", use("./modules/identidad/http/route"));
+  source("modules/identidad/aplicacion/upward", use("../../organizaciones"));
+  source("modules/auditoria/infraestructura/outward", use("../../identidad"));
+  source(
+    "modules/identidad/dominio/typed",
+    'import type { value } from "../../../generated/prisma/client";',
+    "export type Seen = typeof value;",
+  );
+  source("modules/identidad/dominio/stored", use("../../../common/database"));
+  source("modules/identidad/dominio/framework", use("@nestjs/common"));
+  source("modules/identidad/dominio/layered", use("../http/route"));
+  source("modules/organizaciones/dominio/indexed", use("../../identidad"));
+  source("common/wrapper");
+  source("modules/identidad/dominio/wrapped", use("../../../common/wrapper"));
+  const refused = run();
+  assert.notEqual(refused.status, 0, refused.stdout);
+  const report = refused.stdout + refused.stderr;
+  for (const [rule, file] of [
+    ["common-uses-no-module", "common/reaches"],
+    ["modules-only-through-index", "modules/organizaciones/http/deep"],
+    ["entry-points-through-index", "main"],
+    ["identidad-below-organizaciones", "modules/identidad/aplicacion/upward"],
+    ["auditoria-uses-no-module", "modules/auditoria/infraestructura/outward"],
+    ["dominio-stays-pure", "modules/identidad/dominio/typed"],
+    ["dominio-stays-pure", "modules/identidad/dominio/stored"],
+    ["dominio-stays-pure", "modules/identidad/dominio/framework"],
+    ["dominio-stays-pure", "modules/identidad/dominio/layered"],
+    ["modules-only-through-index", "modules/organizaciones/http/beside"],
+    ["entry-points-through-index", "cli/command"],
+    ["dominio-stays-pure", "modules/identidad/dominio/web"],
+    ["dominio-stays-pure", "modules/organizaciones/dominio/indexed"],
+    ["dominio-stays-pure", "modules/identidad/dominio/wrapped"],
+  ])
+    assert.ok(
+      report.includes(`${rule}: apps/api/src/${file}.ts`),
+      `${rule} did not refuse ${file}\n${report}`,
+    );
+});

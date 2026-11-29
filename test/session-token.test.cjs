@@ -7,7 +7,10 @@ const vm = require("node:vm");
 const crypto = require("node:crypto");
 
 function load() {
-  const source = fs.readFileSync("apps/api/src/session-token.ts", "utf8");
+  const source = fs.readFileSync(
+    "apps/api/src/modules/identidad/dominio/session-token.ts",
+    "utf8",
+  );
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;

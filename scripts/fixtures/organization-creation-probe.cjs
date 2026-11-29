@@ -12,8 +12,13 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
-const { createDatabaseClient } = require(path.join(root, "database.js"));
-const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
+const { createOutboxCipher } = require(
+  path.join(
+    root,
+    "modules/organizaciones/infraestructura/outbox-encryption.js",
+  ),
+);
 const { readMail, startSmtpServer } = require("./smtp-test-server.cjs");
 
 const CLI = path.join(root, "cli/create-organization.js");
@@ -331,7 +336,10 @@ function says(result, status, message) {
     );
 
     const provisioning = require(
-      path.join(root, "organization-provisioning.js"),
+      path.join(
+        root,
+        "modules/organizaciones/aplicacion/organization-provisioning.js",
+      ),
     );
     const cipher = createOutboxCipher(KEY);
     // Two operators at once: only one invitation.

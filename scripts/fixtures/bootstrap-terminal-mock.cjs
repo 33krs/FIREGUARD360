@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const original = Module._load;
 Module._load = function (request, parent) {
   if (parent?.filename.endsWith("/cli/bootstrap-administrator.js")) {
-    if (request === "../database")
+    if (request === "../common/database")
       return {
         createDatabaseClient(url) {
           fs.appendFileSync(process.env.TRACE, "create\n");
@@ -16,7 +16,7 @@ Module._load = function (request, parent) {
           };
         },
       };
-    if (request === "../bootstrap")
+    if (request === "../modules/organizaciones")
       return {
         bootstrapAdministrator: async (db, input) => {
           fs.appendFileSync(process.env.TRACE, JSON.stringify(input) + "\n");

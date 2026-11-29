@@ -8,7 +8,7 @@ const ts = require("typescript");
 
 test("login origin accepts only the configured HTTPS origin", () => {
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/login-origin.ts"),
+    path.join(__dirname, "../apps/api/src/common/login-origin.ts"),
     "utf8",
   );
   const js = ts.transpileModule(source, {
@@ -46,9 +46,9 @@ test("login origin uses real public URL validation and normalizes default HTTPS 
       { compilerOptions: { module: ts.ModuleKind.CommonJS } },
     ).outputText;
   const publicUrl = {};
-  vm.runInNewContext(compile("public-url"), { exports: publicUrl, URL });
+  vm.runInNewContext(compile("common/public-url"), { exports: publicUrl, URL });
   const exports = {};
-  vm.runInNewContext(compile("login-origin"), {
+  vm.runInNewContext(compile("common/login-origin"), {
     exports,
     URL,
     require: () => publicUrl,

@@ -19,23 +19,34 @@ const {
   ThrottlerModule,
 } = require("../../apps/api/node_modules/@nestjs/throttler");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { AccessGuard, AuthenticatedRoute, SESSION_ACCOUNT } = require(
-  path.join(root, "access.js"),
+  path.join(root, "modules/identidad/http/access.js"),
 );
-const { LoginController } = require(path.join(root, "login-controller.js"));
+const { LoginController } = require(
+  path.join(root, "modules/identidad/http/login-controller.js"),
+);
 const { InvitationAcceptanceController } = require(
-  path.join(root, "invitation-acceptance-controller.js"),
+  path.join(
+    root,
+    "modules/organizaciones/http/invitation-acceptance-controller.js",
+  ),
 );
 const { issueInvitationToken } = require(
-  path.join(root, "invitation-token.js"),
+  path.join(root, "modules/organizaciones/dominio/invitation-token.js"),
 );
-const { hashPassword } = require(path.join(root, "password.js"));
-const { createSession } = require(path.join(root, "session-service.js"));
-const { digestSessionToken } = require(path.join(root, "session-token.js"));
+const { hashPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
+const { createSession } = require(
+  path.join(root, "modules/identidad/aplicacion/session-service.js"),
+);
+const { digestSessionToken } = require(
+  path.join(root, "modules/identidad/dominio/session-token.js"),
+);
 
 class ProtectedController {
   get(request) {

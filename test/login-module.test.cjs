@@ -8,7 +8,10 @@ const nest = require("../apps/api/node_modules/@nestjs/common");
 
 test("login database lifecycle disconnects the injected client", async () => {
   const source = fs.readFileSync(
-    path.join(__dirname, "../apps/api/src/login-module.ts"),
+    path.join(
+      __dirname,
+      "../apps/api/src/modules/identidad/http/login-module.ts",
+    ),
     "utf8",
   );
   const js = ts.transpileModule(source, {
@@ -26,8 +29,9 @@ test("login database lifecycle disconnects the injected client", async () => {
         return { ThrottlerModule: { forRoot: () => ({}) } };
       if (name === "./login-controller") return { LoginController: class {} };
       if (name === "./logout-controller") return { LogoutController: class {} };
-      if (name === "./database") return { createDatabaseClient: () => ({}) };
-      if (name === "./public-url")
+      if (name === "../../../common/database")
+        return { createDatabaseClient: () => ({}) };
+      if (name === "../../../common/public-url")
         return { readPublicUrl: () => "https://example.test/" };
       throw new Error(`Unexpected module: ${name}`);
     },

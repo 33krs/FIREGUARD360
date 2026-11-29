@@ -3,20 +3,24 @@ const console = require("node:console");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const root = process.env.RUNTIME_DIR;
-const { createDatabaseClient } = require(path.join(root, "database.js"));
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 // Organization code runs as the API's database user, which row-level security
 // restricts; the owner above prepares and checks.
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { issueInvitationToken } = require(
-  path.join(root, "invitation-token.js"),
+  path.join(root, "modules/organizaciones/dominio/invitation-token.js"),
 );
 const {
   acceptInvitation,
   acceptInvitationAsNewAccount,
   InvitationRejected,
   PasswordRejected,
-} = require(path.join(root, "invitation-acceptance.js"));
-const { verifyPassword } = require(path.join(root, "password.js"));
+} = require(
+  path.join(root, "modules/organizaciones/aplicacion/invitation-acceptance.js"),
+);
+const { verifyPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
 const db = createDatabaseClient(process.env.DATABASE_URL);
 (async () => {
   const organization = await db.organization.create({
@@ -233,7 +237,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
 
   // Hash only for a usable invitation, and recheck it under lock afterwards.
   const argon = require("node:module").createRequire(
-    path.join(root, "password.js"),
+    path.join(root, "modules/identidad/infraestructura/password.js"),
   )("@node-rs/argon2");
   const realHash = argon.hash;
   let hashes = 0;
