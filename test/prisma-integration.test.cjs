@@ -38,6 +38,7 @@ const PROBES = [
   ["Invitation revocation", "invitation-revocation-probe.cjs"],
   ["Member removal", "member-removal-probe.cjs"],
   ["Member role change", "member-role-probe.cjs"],
+  ["Categories and places", "inventory-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],
@@ -48,6 +49,25 @@ const PROBES = [
   // Waits out the shutdown limit.
   ["Shutdown", "shutdown-probe.cjs", { limit: 120000 }],
 ];
+
+/** Group, name and key of the starting list, as the query below joins them. */
+const STARTING_CATEGORIES = [
+  ["MaterialMayor", "Carro bomba"],
+  ["MaterialMayor", "Carro escala"],
+  ["MaterialMayor", "Unidad de rescate"],
+  ["MaterialMayor", "Vehículo"],
+  ["MaterialMenor", "Generador"],
+  ["MaterialMenor", "Manguera"],
+  ["MaterialMenor", "Motobomba"],
+  ["MaterialMenor", "Pitón"],
+  ["EppEra", "Casco"],
+  ["EppEra", "Cilindro"],
+  ["EppEra", "ERA"],
+  ["EppEra", "Máscara"],
+  ["EppEra", "Uniforme estructural"],
+]
+  .map(([group, name]) => `${group}:${name}:${name.toLowerCase()}`)
+  .join("|");
 
 test(
   "I-13: apply the initial migration to a clean PostgreSQL database",
@@ -518,6 +538,20 @@ test(
     );
     assert.equal(legacyAccount.status, 0);
     assert.match(legacyAccount.stdout, /\b1\b/);
+    // The migration gave both organizations that existed the starting list.
+    const starting = sql(
+      `SELECT "organizationId", string_agg("group" || ':' || "name" || ':' || "nameKey", '|' ORDER BY "group", "nameKey" COLLATE "C") FROM "Category" GROUP BY 1 ORDER BY 1`,
+      "fireguard_upgrade",
+    );
+    assert.equal(starting.status, 0, starting.stderr);
+    for (const organization of ["1", "2"])
+      assert.ok(
+        starting.stdout.includes(
+          `00000000-0000-4000-8000-00000000000${organization} | ${STARTING_CATEGORIES}`,
+        ),
+        starting.stdout,
+      );
+    assert.match(starting.stdout, /\(2 rows\)/);
     const preserved = sql(
       `SELECT count(*) FROM "User" WHERE "id" = '00000000-0000-4000-8000-000000000014' AND "accountId" IS NULL AND "role" = 'Consulta'`,
       "fireguard_upgrade",

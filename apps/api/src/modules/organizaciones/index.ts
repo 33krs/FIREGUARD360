@@ -1,6 +1,11 @@
 // The public interface of the organizaciones module.
 export { bootstrapAdministrator } from "./aplicacion/bootstrap";
 export {
+  NotAnInventoryManager,
+  assertStillManagesInventory,
+} from "./aplicacion/inventory-manager";
+export { lockOrganization } from "./aplicacion/organization-lock";
+export {
   InvitationConflict,
   InvitationLimitReached,
 } from "./aplicacion/invitation-outbox";
@@ -17,5 +22,6 @@ export { InvitationModule } from "./http/invitation-module";
 export { InvitationSenderModule } from "./http/invitation-sender-module";
 export { MemberModule } from "./http/member-module";
 export { PendingInvitationModule } from "./http/pending-invitation-module";
+export { PlaceModule } from "./http/place-module";
 export { createConfiguredOutboxCipher } from "./infraestructura/outbox-encryption";
 export { createConfiguredSmtpMailer } from "./infraestructura/smtp-mailer";

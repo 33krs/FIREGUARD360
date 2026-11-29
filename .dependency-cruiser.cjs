@@ -32,6 +32,12 @@ module.exports = {
       { path: `${MODULES}identidad/` },
       { path: `${MODULES}organizaciones/` },
     ),
+    // inventario builds on the other modules; they never use it back.
+    rule(
+      "inventario-above-the-others",
+      { path: `${MODULES}(identidad|organizaciones)/` },
+      { path: `${MODULES}inventario/` },
+    ),
     rule(
       "auditoria-uses-no-module",
       { path: `${MODULES}auditoria/` },
@@ -43,7 +49,11 @@ module.exports = {
       "dominio-stays-pure",
       { path: `${MODULES}[^/]+/dominio/` },
       {
-        pathNot: [`${MODULES}[^/]+/dominio/`, `${SOURCE}common/email\\.ts$`],
+        pathNot: [
+          `${MODULES}[^/]+/dominio/`,
+          `${SOURCE}common/email\\.ts$`,
+          `${SOURCE}common/display-name\\.ts$`,
+        ],
         dependencyTypesNot: ["core"],
       },
     ),

@@ -15,8 +15,10 @@ import {
   MemberModule,
   createConfiguredOutboxCipher,
   PendingInvitationModule,
+  PlaceModule,
   createConfiguredSmtpMailer,
 } from "./modules/organizaciones";
+import { CategoryModule } from "./modules/inventario";
 import { readPublicUrl } from "./common/public-url";
 import { readTrustedProxies } from "./common/trusted-proxies";
 
@@ -113,6 +115,8 @@ export async function createApp() {
         InvitationAcceptanceModule,
         PendingInvitationModule,
         MemberModule,
+        PlaceModule,
+        CategoryModule,
         ...invitationModules(),
       ]
     : [];

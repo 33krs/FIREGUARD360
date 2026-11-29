@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline/promises";
 import { createDatabaseClient } from "../common/database";
+import { seedStartingCategories } from "../modules/inventario";
 import {
   InvitationConflict,
   InvitationLimitReached,
@@ -97,7 +98,12 @@ async function main(): Promise<void> {
         `Invitation queued for the administrator of organization ${organizationId}.\n`,
       );
     } else {
-      const id = await createOrganization(db, cipher, { name, email });
+      const id = await createOrganization(
+        db,
+        cipher,
+        { name, email },
+        seedStartingCategories,
+      );
       process.stdout.write(
         `Organization ${id} created; its administrator invitation is queued.\n`,
       );

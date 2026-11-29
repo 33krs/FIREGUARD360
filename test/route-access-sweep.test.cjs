@@ -26,12 +26,18 @@ const SESSION_ONLY = [
 ];
 // A list, not a map: two controllers sharing a name cannot hide one another.
 const PERMISSIONS = [
+  "CategoryController.create: inventory:manage",
+  "CategoryController.list: read",
+  "CategoryController.update: inventory:manage",
   "InvitationController.issue: users:manage",
   "MemberController.changeRole: users:manage",
   "MemberController.list: users:manage",
   "MemberController.remove: users:manage",
   "PendingInvitationController.list: users:manage",
   "PendingInvitationController.revoke: users:manage",
+  "PlaceController.create: inventory:manage",
+  "PlaceController.list: read",
+  "PlaceController.update: inventory:manage",
 ];
 const CLOSED = [];
 // These run on load, so they are not required and must not declare routes.
