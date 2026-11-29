@@ -24,7 +24,7 @@ const near = (date) =>
   );
 
 /** Everything that compares or records a time. */
-async function check(db) {
+async function check(db, appDb) {
   const organization = await db.organization.create({
     data: { name: "time zone" },
   });
@@ -45,10 +45,10 @@ async function check(db) {
   };
   // Expired a minute ago is rejected; valid for another hour is accepted.
   await assert.rejects(
-    acceptInvitation(db, await invite(-1), account.id),
+    acceptInvitation(appDb, await invite(-1), account.id),
     InvitationRejected,
   );
-  await acceptInvitation(db, await invite(60), account.id);
+  await acceptInvitation(appDb, await invite(60), account.id);
 
   const record = await db.auditEvent.findFirstOrThrow({
     where: { organizationId: organization.id },
@@ -92,10 +92,13 @@ async function checkEnvironmentOptions() {
       );
       // A new client opens new connections, which take the new default.
       const db = createDatabaseClient(process.env.DATABASE_URL);
+      // The API's user, which row-level security restricts.
+      const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
       try {
-        await check(db);
+        await check(db, appDb);
       } finally {
         await db.$disconnect();
+        await appDb.$disconnect();
       }
     }
   } finally {

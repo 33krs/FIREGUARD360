@@ -16,6 +16,7 @@ test("integration child receives only a local Docker environment and no ambient 
     "DOCKER_CERT_PATH",
     "DOCKER_TLS_VERIFY",
     "DATABASE_URL",
+    "APP_DATABASE_URL",
     "PGPASSWORD",
   ]) {
     assert.equal(Object.hasOwn(env, key), false);

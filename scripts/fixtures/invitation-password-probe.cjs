@@ -12,6 +12,9 @@ const { setTimeout: delay } = require("node:timers/promises");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
 const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
 const { hashPassword } = require(path.join(root, "password.js"));
@@ -84,7 +87,7 @@ async function answers(response, status, message) {
       });
     /** An invitation with the token its email would carry. */
     const invite = async (email) => {
-      await queueInvitation(db, cipher, {
+      await queueInvitation(appDb, cipher, {
         organizationId,
         email,
         role: "Operador",
@@ -293,6 +296,7 @@ async function answers(response, status, message) {
     process.exitCode = 0;
   } finally {
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   console.error(error);

@@ -231,7 +231,7 @@ const DELEGATES = {
     "findUnique",
     "findUniqueOrThrow",
   ],
-  invitationOutbox: ["create"],
+  invitationOutbox: ["create", "update", "updateMany"],
   asset: OPERATIONS,
   auditEvent: OPERATIONS,
   invitation: OPERATIONS,
@@ -262,10 +262,21 @@ interface TransactionOptions {
 export const READ_LIMITS = { maxWait: 60_000, timeout: 60_000 };
 
 /**
+ * Declare the organization of an open transaction. Row-level security reads it;
+ * it ends with the transaction. The database refuses a user those policies would
+ * not restrict.
+ */
+export async function enterOrganization(
+  tx: Pick<Prisma.TransactionClient, "$executeRaw">,
+  organizationId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT enter_organization(${organizationId}::uuid)`;
+}
+
+/**
  * Run work in one transaction that names the organization, which the caller must
- * already have verified, and limits what Prisma reads and writes there. Raw
- * queries are not filtered. It guards against badly written code; it is not a
- * database boundary.
+ * already have verified. Row-level security limits every query to it, and this
+ * extension also limits what Prisma reads and writes there.
  */
 export async function inOrganization<Result>(
   db: PrismaClient,
@@ -287,8 +298,7 @@ export async function inOrganization<Result>(
     },
   });
   return scoped.$transaction(async (tx) => {
-    // `true`: the setting ends with the transaction.
-    await tx.$executeRaw`SELECT set_config('app.organization_id', ${id}, true)`;
+    await enterOrganization(tx, id);
     const delegates = Object.fromEntries(
       Object.entries(DELEGATES).map(([name, operations]) => [
         name,

@@ -45,7 +45,12 @@ class AppModule {}
 
 /** Trusted proxies when login can be enabled; null keeps it disabled. */
 function readLoginProxies(): string[] | null {
-  if (!process.env.DATABASE_URL) return null;
+  if (!process.env.APP_DATABASE_URL) {
+    // The owner's connection is for migrations and operator commands only.
+    if (process.env.DATABASE_URL)
+      Logger.warn("Login disabled: APP_DATABASE_URL is not set", "AppModule");
+    return null;
+  }
   // Keep health available when the login configuration is missing or invalid.
   try {
     readPublicUrl(process.env);

@@ -12,6 +12,9 @@ const { setTimeout: delay } = require("node:timers/promises");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
 const { deliverInvitation } = require(
   path.join(root, "invitation-delivery.js"),
@@ -124,7 +127,7 @@ async function withApp(smtp, use) {
     const cookie = `session=${await createSession(db, admin.id)}`;
 
     const queue = async (email = newEmail()) => {
-      await queueInvitation(db, cipher, {
+      await queueInvitation(appDb, cipher, {
         organizationId: organization.id,
         email,
         role: "EncargadoMaterial",
@@ -249,7 +252,7 @@ async function withApp(smtp, use) {
     };
     const deliver = () =>
       deliverInvitation(
-        db,
+        appDb,
         cipher,
         mailer,
         ({ email }) => ({ to: email, subject: "test", text: "test" }),
@@ -262,7 +265,7 @@ async function withApp(smtp, use) {
       where: { invitationId: revoked.id },
       data: { nextAttemptAt: new Date(Date.now() - 2 * 3_600_000) },
     });
-    await revokeInvitation(db, {
+    await revokeInvitation(appDb, {
       organizationId: organization.id,
       invitationId: revoked.id,
       revokedByAccountId: admin.id,
@@ -303,7 +306,7 @@ async function withApp(smtp, use) {
     let started;
     const sending = new Promise((resolve) => (started = resolve));
     const late = deliverInvitation(
-      db,
+      appDb,
       cipher,
       {
         send: () =>
@@ -389,6 +392,7 @@ async function withApp(smtp, use) {
   } finally {
     smtp.server.close();
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   console.error(error);

@@ -3,6 +3,9 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const path = process.env.RUNTIME_DIR + "/";
 const { createDatabaseClient } = require(path + "database.js");
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { queueInvitation } = require(path + "invitation-outbox.js");
 const { deliverInvitation } = require(path + "invitation-delivery.js");
 const db = createDatabaseClient(process.env.DATABASE_URL);
@@ -15,7 +18,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     data: { organizationId: org.id, accountId: INVITER, role: "Administrador" },
   });
   const cipher = { encrypt: () => "encrypted", decrypt: () => "secret" };
-  await queueInvitation(db, cipher, {
+  await queueInvitation(appDb, cipher, {
     organizationId: org.id,
     email: "a@example.test",
     role: "Consulta",
@@ -40,7 +43,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   });
   const failures = [];
   const deliver = (sender = mailer) =>
-    deliverInvitation(db, cipher, sender, message, (failure) =>
+    deliverInvitation(appDb, cipher, sender, message, (failure) =>
       failures.push(failure.reason),
     );
   const first = deliver();
@@ -62,7 +65,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   assert.ok(final.sentAt);
   assert.equal(final.claimedAt, null);
   assert.equal(final.attempts, 1);
-  await queueInvitation(db, cipher, {
+  await queueInvitation(appDb, cipher, {
     organizationId: org.id,
     email: "b@example.test",
     role: "Consulta",
@@ -87,7 +90,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   assert.equal(failed.attempts, 1);
   assert.ok(failed.nextAttemptAt > before);
   assert.equal(failed.sentAt, null);
-  await queueInvitation(db, cipher, {
+  await queueInvitation(appDb, cipher, {
     organizationId: org.id,
     email: "c@example.test",
     role: "Consulta",
@@ -113,7 +116,7 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     "consumed@example.test",
     "future@example.test",
   ]) {
-    await queueInvitation(db, cipher, {
+    await queueInvitation(appDb, cipher, {
       organizationId: org.id,
       email,
       role: "Consulta",
@@ -147,4 +150,4 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
     console.error(e);
     process.exitCode = 1;
   })
-  .finally(() => db.$disconnect());
+  .finally(() => Promise.all([db.$disconnect(), appDb.$disconnect()]));

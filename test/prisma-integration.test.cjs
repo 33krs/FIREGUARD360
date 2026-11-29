@@ -39,8 +39,10 @@ const PROBES = [
   ["Member removal", "member-removal-probe.cjs"],
   ["Member role change", "member-role-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
+  ["Row-level security", "row-level-security-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],
   // Last: these empty the invitation outbox that earlier probes filled.
+  ["Sender isolation", "sender-isolation-probe.cjs"],
   ["Invitation sending", "invitation-sending-probe.cjs"],
   ["Organization creation", "organization-creation-probe.cjs"],
   // Waits out the shutdown limit.
@@ -178,6 +180,27 @@ test(
       0,
       "Migration deployment failed on the isolated database",
     );
+    // The API connects as a user that row-level security restricts.
+    const apiPassword = randomBytes(16).toString("hex");
+    const apiUser = docker([
+      "exec",
+      name,
+      "psql",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-U",
+      "fireguard_test",
+      "-d",
+      "fireguard_test",
+      "-c",
+      `CREATE ROLE fireguard_api LOGIN PASSWORD '${apiPassword}' IN ROLE fireguard_app`,
+    ]);
+    assert.equal(apiUser.status, 0, apiUser.stderr);
+    const appDatabaseUrl = databaseUrl.replace(
+      `fireguard_test:${password}@`,
+      `fireguard_api:${apiPassword}@`,
+    );
+    assert.notEqual(appDatabaseUrl, databaseUrl);
     const runtimeDir = fs.mkdtempSync(
       path.join(os.tmpdir(), "fireguard-runtime-"),
     );
@@ -240,7 +263,12 @@ test(
     for (const [title, file, options] of PROBES)
       await check(title, () =>
         runProbe(title, path.join(__dirname, "../scripts/fixtures", file), {
-          env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+          env: {
+            ...env,
+            DATABASE_URL: databaseUrl,
+            APP_DATABASE_URL: appDatabaseUrl,
+            RUNTIME_DIR: runtimeDir,
+          },
           ...options,
         }),
       );
@@ -253,7 +281,12 @@ test(
             "../scripts/fixtures/invitation-page-browser-probe.cjs",
           ),
           {
-            env: { ...env, DATABASE_URL: databaseUrl, RUNTIME_DIR: runtimeDir },
+            env: {
+              ...env,
+              DATABASE_URL: databaseUrl,
+              APP_DATABASE_URL: appDatabaseUrl,
+              RUNTIME_DIR: runtimeDir,
+            },
           },
         ),
       );
@@ -307,6 +340,7 @@ test(
             ...env,
             FIREGUARD_TEST_ISOLATED: "1",
             FIREGUARD_TEST_DATABASE_URL: databaseUrl,
+            APP_DATABASE_URL: appDatabaseUrl,
             RUNTIME_DIR: runtimeDir,
           },
           encoding: "utf8",
@@ -334,6 +368,7 @@ test(
               ...env,
               FIREGUARD_TEST_ISOLATED: "1",
               FIREGUARD_TEST_DATABASE_URL: databaseUrl,
+              APP_DATABASE_URL: appDatabaseUrl,
               RUNTIME_DIR: runtimeDir,
             },
           },

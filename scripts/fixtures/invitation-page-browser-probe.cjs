@@ -15,6 +15,9 @@ const { chromium } = require("playwright");
 const root = process.env.RUNTIME_DIR;
 const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "database.js"));
+// Organization code runs as the API's database user, which row-level security
+// restricts; the owner above prepares and checks.
+const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
 const { createOutboxCipher } = require(path.join(root, "outbox-encryption.js"));
 const { queueInvitation } = require(path.join(root, "invitation-outbox.js"));
 const { createSession } = require(path.join(root, "session-service.js"));
@@ -105,7 +108,7 @@ async function startFront(credentials) {
       [second, email],
       [first, other],
     ]) {
-      await queueInvitation(db, createOutboxCipher(KEY), {
+      await queueInvitation(appDb, createOutboxCipher(KEY), {
         organizationId,
         email: to,
         role: "Consulta",
@@ -317,6 +320,7 @@ async function startFront(credentials) {
     front.server.close();
     smtp.server.close();
     await db.$disconnect();
+    await appDb.$disconnect();
   }
 })().catch((error) => {
   console.error(error);

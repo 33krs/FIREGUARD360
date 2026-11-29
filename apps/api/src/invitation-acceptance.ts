@@ -50,11 +50,12 @@ async function organizationOfToken(
   db: PrismaClient,
   tokenHash: string,
 ): Promise<string> {
-  const rows = await db.$queryRaw<{ organizationId: string }[]>`
-    SELECT "organizationId" FROM "Invitation" WHERE "tokenHash" = ${tokenHash}
-  `;
-  if (!rows[0]) throw new InvitationRejected();
-  return rows[0].organizationId;
+  // The only read of an invitation before its organization is known.
+  const [{ organizationId }] = await db.$queryRaw<
+    { organizationId: string | null }[]
+  >`SELECT organization_of_invitation_token(${tokenHash}) AS "organizationId"`;
+  if (!organizationId) throw new InvitationRejected();
+  return organizationId;
 }
 
 /** Lock a pending invitation and check expiry against the database clock. */

@@ -10,39 +10,61 @@ function load() {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, require, Date });
+  // Organization transactions are checked elsewhere; here they record which
+  // organization the work ran in.
+  const fakeRequire = (name) =>
+    name === "./organization-scope"
+      ? {
+          enterOrganization: async (tx, organizationId) =>
+            tx.enter(organizationId),
+          inOrganization: (db, organizationId, work, options) =>
+            db.$transaction(async (tx) => {
+              tx.enter(organizationId);
+              return work(tx);
+            }, options),
+        }
+      : require(name);
+  vm.runInNewContext(code, { exports, require: fakeRequire, Date });
   return exports;
 }
 
 const NOW = new Date("2029-01-01T00:00:00Z");
 
-/** One due invitation; every write is recorded. */
+/** One due invitation; every transaction records its steps and its writes. */
 function fakeDatabase({ attempts = 0, due = true } = {}) {
   const writes = [];
-  const state = { inTransaction: false };
+  const state = { inTransaction: false, claims: 0, transactions: [] };
   const row = {
-    invitationId: "id",
     encryptedToken: "cipher",
     attempts,
-    invitation: {
-      emailCanonical: "a@example.test",
-      role: "Consulta",
-      expiresAt: new Date("2030-01-01"),
-      organization: { name: "Brigada" },
-    },
-  };
-  const invitationOutbox = {
-    findUniqueOrThrow: async () => row,
-    update: async (args) => writes.push(args),
-    updateMany: async (args) => writes.push(args),
-  };
-  const tx = {
-    $queryRaw: async () => (due ? [{ invitationId: "id", now: NOW }] : []),
-    invitationOutbox,
+    emailCanonical: "a@example.test",
+    role: "Consulta",
+    expiresAt: new Date("2030-01-01"),
+    organizationName: "Brigada",
   };
   const db = {
-    invitationOutbox,
-    $transaction: async (fn) => {
+    $transaction: async (fn, options) => {
+      const steps = [];
+      state.transactions.push({ isolation: options?.isolationLevel, steps });
+      const write = async (args) => {
+        steps.push("record");
+        writes.push(args);
+      };
+      const tx = {
+        enter: (organizationId) => steps.push(`enter ${organizationId}`),
+        $queryRaw: async (strings) => {
+          if (!/claim_due_invitation\(\)/.test(strings.join("?"))) {
+            steps.push("read");
+            return [row];
+          }
+          steps.push("claim");
+          state.claims += 1;
+          return due
+            ? [{ invitationId: "id", organizationId: "org", claimedAt: NOW }]
+            : [];
+        },
+        invitationOutbox: { update: write, updateMany: write },
+      };
       state.inTransaction = true;
       try {
         return await fn(tx);
@@ -72,7 +94,8 @@ test("the claim commits before sending and the delivery is recorded", async () =
     {
       send: async () => {
         assert.equal(state.inTransaction, false);
-        assert.deepEqual(plain(writes[0].data), plain({ claimedAt: NOW }));
+        assert.equal(state.claims, 1);
+        assert.deepEqual(writes, []);
       },
     },
     (invitation) => {
@@ -92,9 +115,15 @@ test("the claim commits before sending and the delivery is recorded", async () =
     },
   ]);
   assert.deepEqual(
-    plain(writes[1].data),
+    plain(writes[0].data),
     plain({ attempts: { increment: 1 }, sentAt: NOW, claimedAt: null }),
   );
+  // The claim and its read are one transaction, and the result another, both
+  // read committed and inside the invitation's organization.
+  assert.deepEqual(plain(state.transactions), [
+    { isolation: "ReadCommitted", steps: ["claim", "enter org", "read"] },
+    { isolation: "ReadCommitted", steps: ["enter org", "record"] },
+  ]);
 });
 
 test("a failed send releases only its own claim and waits longer each time", async () => {
@@ -122,7 +151,7 @@ test("a failed send releases only its own claim and waits longer each time", asy
       { invitationId: "id", reason: "EAUTH 535" },
     ]);
     assert.deepEqual(
-      plain(writes[1]),
+      plain(writes[0]),
       plain({
         where: { invitationId: "id", claimedAt: NOW, sentAt: null },
         data: {
