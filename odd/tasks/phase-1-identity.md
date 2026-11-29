@@ -1,5 +1,7 @@
 # Phase 1 identity foundations
 
+Status: closed on 2026-11-29. It covers only the identity block; the plan's Phase 1 is the whole web MVP.
+
 Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard` | Delivery: `feature-branch-chain` | Runner: pnpm | Forecast: over 400 authored lines
 
 ## Specs
@@ -23,12 +25,18 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - S15: User: "me parece bien" — `APP_PUBLIC_URL` configures the public base URL for invitation links.
 - S16: User: "confirmo" — existing accounts must authenticate before accepting an organization invitation.
 
+- S17: User: "me parece bien" — configure the public base URL for invitation links via `APP_PUBLIC_URL`.
+- S18: User: "confirmo" — transactional outbox for invitation emails and retries; encrypt recoverable tokens with a dedicated environment secret outside Git.
+- S19: User: "confirmo la regla" — reject a new invitation while an unconsumed and unexpired invitation exists for the same normalized email and organization; allow a new invitation after expiration.
+
+- S20: User: "permite tambien crear cuentas nuevas"; user: "vamos con tu recomendacion" — implement authentication and sessions before invitation acceptance for new and existing accounts.
+
 ## Tasks
 
-- T1 [S1, S2] inline — in progress — public route marker and fail-closed guard; authenticated permission enforcement remains pending; high-risk item 2
-- T2 [S3, S4, S7] inline — pending — authenticated sessions and controlled provisioning; high-risk item 2
-- T2a [S4] inline — in progress — Argon2id password hashing and verification; high-risk items 2 and 5
-- T2b [S2, S7, S8, S9] inline — in progress — backward-compatible account and organization membership model; high-risk items 1 and 2
+- T1 [S1, S2] inline — complete (a0ddae3, f1ffd28) — public route marker and fail-closed guard; role permissions enforced per organization; high-risk item 2
+- T2 [S3, S4, S7] inline — complete — delivered through T2a to T2p and the invitation, login and organization documents — authenticated sessions and controlled provisioning; high-risk item 2
+- T2a [S4] inline — complete (ef5d91b) — Argon2id password hashing and verification; high-risk items 2 and 5
+- T2b [S2, S7, S8, S9] inline — complete (3928049) — backward-compatible account and organization membership model; high-risk items 1 and 2
 - T2c [S8, S10] inline — complete — email normalization helper in commit `b2362bf`; high-risk item 2; no account creation or login
 - T2d [S4, S7] inline — complete — additive password-hash persistence prerequisite in commit `c7934a4`; high-risk items 1 and 2
 - T2e [S7] inline — complete — buildable generated Prisma client prerequisite in commit `5ccba29`; high-risk item 5
@@ -38,8 +46,14 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2i [S7, S12, S13] inline — complete (6444386) — cryptographic invitation token prerequisite with 24-hour expiration; high-risk item 2; no delivery or redemption
 - T2j [S12, S14] inline — complete (f6d1d5b) — SMTP dependency and provider-independent delivery adapter; high-risk items 2 and 5; no invitation flow enabled
 - T2k [S7, S9, S13, S16] inline — complete (3bb2d4e) — additive invitation persistence prerequisite; high-risk items 1 and 2; no issuance or redemption
-- T3 [S5] inline — pending — tenant isolation; high-risk items 1 and 2
-- T4 [S6] inline — pending — immutable audit records; high-risk items 1 and 2
+- T2l [S15, S17] inline — complete (7f468d5) — validate public application URL configuration; high-risk item 5; no invitation flow enabled
+- T2m [S12, S18] inline — complete (abe4a01) — authenticated encryption prerequisite for outbox tokens; high-risk item 2; no delivery enabled
+- T2m1 [S18] inline — complete (c573d9f) — explicit secret environment configuration; high-risk items 2 and 5; no delivery enabled
+- T2n [S7, S12, S13, S18, S19] inline — complete (cdbf9ef) — transactional outbox persistence and duplicate prevention; high-risk items 1, 2 and 4
+- T2o [S12, S18] inline — complete (49e78bd; sending enabled by 464ae74) — inactive outbox delivery with persistent claims; interrupted claims require manual reconciliation; high-risk items 1, 2 and 4; no native review recorded here
+- T2p [S3, S4, S20] inline — complete (8d8dd3c to bd06375) — authentication and sessions, starting with a session-token prerequisite; high-risk item 2
+- T3 [S5] inline — complete (7dff68f, 79e7e6c, 47f5bc6, e8053c6) — see `tenant-isolation.md` and `row-level-security.md` — tenant isolation; high-risk items 1 and 2
+- T4 [S6] inline — complete (9eda4f7, 3419095) — see `audit-events.md` — immutable audit records; high-risk items 1 and 2
 
 ## Log
 
@@ -108,3 +122,39 @@ Tracker: `feat/identity-foundations` | First child: `feat/identity-access-guard`
 - T2k start: User: "me parece bien" (`APP_PUBLIC_URL`); user: "confirmo" (existing-account authentication before accepting an invitation). Branch `feat/identity-invitation-persistence` starts at tracker merge `1ac9fb0`. Scope: additive invitation persistence only; no issuance, email sending or redemption.
 - T2k implementation: Added Invitation model and additive migration in commit `3bb2d4e`; no issuance, sending, expiry enforcement, authentication or redemption. Focused RED/GREEN, typecheck, suite (26 passed, one skipped), lint, format and architecture passed; isolated PostgreSQL integration and independent PostgreSQL 18.6 upgrade/constraint verification passed. Database does not enforce canonical email or hash format; future write paths must validate both. Native review consent pending.
 - T2k review: Commit `3bb2d4e` passed user-authorized native risk, resilience and reliability review without findings; exact acknowledgement consumed its authority. This is persistence only; invitation issuance, delivery, expiry and single-use enforcement remain pending.
+
+- T2l start: User: "autorizo" fetch after PR #19 merge; branch `feat/identity-public-url` starts at `a70976c`. User approved `APP_PUBLIC_URL`; scope is strict URL parsing/config validation only.
+- T2l progress: Added `parsePublicUrl` as an unwired HTTPS-only base URL parser with no credentials, nonempty query or fragment; focused test RED/GREEN, typecheck, lint, formatting and architecture passed. Independent verifier found no blockers, with advisory that WHATWG accepts empty query/fragment delimiters and canonicalizes some unusual syntax. Default parallel suite failed in Prisma client generation; that test passed alone and serial suite passed (27 passed, one skipped), so default suite reliability remains unproven. No commit or native review yet; parser does not yet read APP_PUBLIC_URL or construct invitation links.
+- User: "si, investiga y corrige el fallo". Concurrent database-client and Prisma client build tests reproduced a Prisma generation collision (one failure in three runs). The database-client test now builds in an isolated scratch workspace, excluding generated files and credentials. Both tests passed concurrently; default suite passed (27 passed, one skipped), lint, formatting, architecture and typecheck passed. Independent clean-checkout verification passed without network or DATABASE_URL, including concurrent builds and unchanged original generated files. Native review pending.
+- User: "ignora el json de momento, puede saltarte esta revision por esta ocasion". Native review of Prisma test fix commit `966d893` is skipped for this candidate at the user's request; no START, decline invocation, receipt or approval exists. Review mode remains enabled for future candidates. Independent verification and the suite passed; the public URL work remains separate and unfinished.
+- T2l resume: Based `feat/identity-public-url-config` on merged `db42489`. Added explicit environment reader using the existing parser without enabling invitation delivery. RED: missing reader; GREEN: focused tests pass. Lint, format, architecture, typecheck and full suite passed (28 passed, I-13 skipped); sandboxed suite initially failed spawning child processes with EPERM, then passed outside sandbox. Independent verifier found no blockers; URL parser normalization edge cases remain advisory. Native review pending.
+- T2l delivery: Commit `7f468d5` passed user-authorized native risk and reliability review without findings; exact acknowledgement burned its authority. User authorized push and child PR #21 against `feat/identity-foundations`. No invitation issuance, delivery, or redemption is enabled. The local tracker update is not part of PR #21.
+- T2l merge: PR #21 merged into `feat/identity-foundations` at `742ae69`; both quality checks succeeded. The tracker change remains local and unpublished.
+- User: "confirmo" (transactional outbox); user: "confirmo" (encrypt outbox token with a dedicated secret environment variable outside Git). Route T2m inline: one bounded prerequisite; T2n remains pending, no independent parallel writer unit established.
+- T2m progress: Commit `abe4a01` adds an isolated AES-256-GCM helper with per-message random nonce and invitation ID authenticated as associated data; strict 32-byte base64 key validation. RED/GREEN observed; lint, format, architecture, typecheck and full suite passed (29 passed, I-13 skipped). Independent security verifier passed including tampering and key/context tests. Native review consent pending; no environment wiring, persistence, rotation, or delivery implemented.
+- T2m review: Commit `abe4a01` passed authorized native risk and reliability review without findings; acknowledgement burned review authority. The cipher is not wired into configuration or outbox persistence.
+- T2m merge: PR #22 merged at `6cabefd`; both quality checks passed. Branch `feat/identity-outbox-key-config` starts from that base. T2m1 is an inline configuration prerequisite, before transactional delivery.
+- T2m1 progress: Commit `c573d9f` adds explicit `INVITATION_OUTBOX_ENCRYPTION_KEY` environment-object configuration; it reuses strict key validation and does not read ambient configuration implicitly. RED/GREEN observed; lint, format, architecture, typecheck and suite passed (30 passed, I-13 skipped). Independent verifier passed; native review consent pending. No runtime wiring, outbox persistence, or delivery is enabled.
+- T2m1 review: Commit `c573d9f` passed authorized native risk and reliability review without findings; exact acknowledgement burned review authority. Runtime wiring remains pending.
+- User: "confirmo la regla" (reject duplicate active invitations per normalized email and organization; allow reissue after expiry). Branch `feat/identity-outbox-persistence` starts at `488669e`. SMTP retries cannot guarantee exactly-once delivery. Route T2n inline: no independent parallel writing units.
+- T2n progress: Commit `cdbf9ef` adds an additive outbox migration and an internal organization-locked issuance transaction with encrypted token, 24-hour expiry, duplicate-active check, and retry metadata. The caller must authorize administrators and validate recipients; no endpoint or mail sender is wired. RED/GREEN observed; suite 32 passed and I-13 skipped; lint, formatting, architecture and typecheck passed. Independent disposable PostgreSQL 18.6 verification passed concurrent duplicates, rollback, seeded upgrade, expiry and encrypted digest checks. Exact regression probe added and separately verified against disposable PostgreSQL. Native review consent pending.
+- T2n review: Commit `cdbf9ef` passed authorized native risk, resilience and reliability review without findings; exact acknowledgement burned review authority. Administrator authorization and recipient validation are caller responsibilities; no mail delivery or public route is enabled.
+
+- T2o progress: Added inactive delivery worker and additive persistent claim migration. RED/GREEN focused tests; isolated PostgreSQL 18.6 verified held claim, competing worker exclusion, failure backoff and retained interrupted claim; independent verifier found no blockers but identified missing simultaneous initial acquisition and eligibility probes. Native review pending; SMTP failure can still be ambiguous and claims after interruption require reconciliation.
+
+- User: "permite tambien crear cuentas nuevas"; "vamos con tu recomendacion" (authentication and sessions first, invitation acceptance second). Branch `feat/identity-sessions` starts at `5f0c673`; no runtime identity exists yet.
+
+- T2p login progress: Internal credential verification and transaction-bound session issuance; rate limiting, HTTP endpoint and cookies remain unimplemented. PostgreSQL 18.6 probe covered stale password under lock and forced insert failure; suite 39 passed, 1 skipped. Existing malformed persisted hashes can still cause timing differences; generic failures are not constant-time.
+
+## Closure (2026-11-29)
+
+- User, asked to update the plan with the four decisions below and close this document: "si, actualizalo y continua".
+- Task statuses had stayed behind the deliveries; they were reconciled with commits in `main` (`05cf2e3`).
+- A read-only audit against the plan found delivered: secure cookies, Argon2id, lockout with 429 after five failures, neutral messages, the four roles, a deny-by-default guard, the tenant filter plus row-level security, and append-only audit records.
+- Accepted differences, now written in the plan:
+  - S4: invited accounts allow 8 to 128 characters, administrators included; the server command keeps 10.
+  - S4: the five-failure lockout is stored in the database; `@nestjs/throttler` limits requests per address.
+  - S6: logins, logouts and lockouts are not audited yet; pending before the pilot.
+  - S5: row-level security was delivered in this phase instead of the third.
+- The module layout of the plan was delivered afterwards, see `api-modules.md`.
+- Still open: an injectable clock, and a clearer log when the API's database user is not restricted.
