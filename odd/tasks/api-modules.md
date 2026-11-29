@@ -14,8 +14,8 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Befor
 
 ## Tasks
 
-- T1 [S1, S2] inline — complete — `test(api)` commit on `test/route-and-login-checks`
-- T2 [S3, S4, S6] inline — pending
+- T1 [S1, S2] inline — complete (ec36d6d)
+- T2 [S3, S4, S6] inline — in progress
 - T3 [S5] inline — pending
 
 ## Log
@@ -30,3 +30,4 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Befor
   - The forced session failure then stopped being counted: its sequence was usable only by the owner. `fireguard_app` now gets `USAGE` on it.
   - The unit test that fakes the probe was updated, and the probe now also requires `APP_DATABASE_URL` (failed first, then passed).
   - Checks: `test:integration --browser` 31/31; `test` 74 (73 pass, 1 skipped); eslint, prettier, architecture and `tsc` clean.
+- L5 (2026-11-29): `ec36d6d` assessed from `a9c6105`: medium, `under_budget`; no native review, the boundary stays at `a9c6105`.
