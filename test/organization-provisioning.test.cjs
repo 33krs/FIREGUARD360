@@ -4,6 +4,9 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
+/** A seeding step that writes nothing. */
+const seed = async () => {};
+
 function load(modules = {}) {
   const source = fs.readFileSync(
     "apps/api/src/modules/organizaciones/aplicacion/organization-provisioning.ts",
@@ -68,7 +71,7 @@ test("only a failure after the change was sent to commit is unconfirmed", async 
     },
   };
   await assert.rejects(
-    createOrganization(committing, {}, input),
+    createOrganization(committing, {}, input, seed),
     (error) =>
       error instanceof CommitUnconfirmed &&
       error.organizationId === "org-id" &&
@@ -86,7 +89,7 @@ test("only a failure after the change was sent to commit is unconfirmed", async 
       }),
   };
   await assert.rejects(
-    createOrganization(working, {}, input),
+    createOrganization(working, {}, input, seed),
     (error) => error === lost,
   );
 });
@@ -125,7 +128,7 @@ test("an unconfirmed commit reports the ID the change used, on both paths", asyn
   };
   const email = "a@example.test";
   await assert.rejects(
-    createOrganization(db, {}, { name: "Brigada", email }),
+    createOrganization(db, {}, { name: "Brigada", email }, seed),
     (error) =>
       error instanceof CommitUnconfirmed &&
       error.organizationId === created &&
@@ -173,15 +176,71 @@ test("provisioning decides with the injected clock and hands it on", async () =>
   };
   const db = { $transaction: async (work) => work(tx) };
   const email = "a@example.test";
-  await createOrganization(db, {}, { name: "Brigada", email }, clock);
+  await createOrganization(db, {}, { name: "Brigada", email }, seed, clock);
   const organizationId = "00000000-0000-4000-8000-000000000001";
   await inviteFirstAdministrator(db, {}, { organizationId, email }, clock);
   assert.equal(pendingSince, at);
   assert.deepEqual(handed, [clock, clock]);
   // Without one, both use the system clock.
   handed.length = 0;
-  await createOrganization(db, {}, { name: "Brigada", email });
+  await createOrganization(db, {}, { name: "Brigada", email }, seed);
   await inviteFirstAdministrator(db, {}, { organizationId, email });
   assert.equal(pendingSince, systemTime);
   assert.deepEqual(handed, [systemClock, systemClock]);
+});
+
+test("the caller's seeding step runs inside the creating transaction", async () => {
+  const steps = [];
+  const { createOrganization, CommitUnconfirmed } = load({
+    "../../../common/clock": { systemClock: () => new Date() },
+    "node:crypto": { randomUUID: () => "org-id" },
+    "../../auditoria": {
+      recordAudit: async (_tx, entry) => steps.push(entry.action),
+    },
+    "../../../common/email": {
+      isInvitableEmail: () => true,
+      normalizeEmail: (v) => v,
+    },
+    "./invitation-outbox": {
+      queueLockedInvitation: async () => steps.push("invitation"),
+    },
+  });
+  const tx = {
+    organization: { create: async () => steps.push("organization") },
+  };
+  const db = {
+    $transaction: async (work) => {
+      await work(tx);
+      steps.push("commit");
+    },
+  };
+  const input = { name: "Brigada", email: "a@example.test" };
+  const seeded = [];
+  const id = await createOrganization(db, {}, input, async (...args) => {
+    seeded.push(args);
+    steps.push("seed");
+  });
+  assert.equal(id, "org-id");
+  assert.equal(seeded.length, 1);
+  assert.equal(seeded[0][0], tx, "the same transaction");
+  assert.equal(seeded[0][1], "org-id");
+  // What it did before is unchanged, in the same order.
+  assert.deepEqual(steps, [
+    "organization",
+    "seed",
+    "organization.created",
+    "invitation",
+    "commit",
+  ]);
+
+  // A failed step stops everything before the commit: rolled back for certain.
+  steps.length = 0;
+  const lost = new Error("no categories");
+  await assert.rejects(
+    createOrganization(db, {}, input, async () => {
+      throw lost;
+    }),
+    (error) => error === lost && !(error instanceof CommitUnconfirmed),
+  );
+  assert.deepEqual(steps, ["organization"]);
 });

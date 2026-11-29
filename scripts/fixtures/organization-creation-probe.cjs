@@ -20,6 +20,25 @@ const { createOutboxCipher } = require(
   ),
 );
 const { readMail, startSmtpServer } = require("./smtp-test-server.cjs");
+const { seedStartingCategories } = require(
+  path.join(root, "modules/inventario/aplicacion/starting-categories.js"),
+);
+
+const STARTING_CATEGORIES = [
+  ["MaterialMayor", "Carro bomba"],
+  ["MaterialMayor", "Carro escala"],
+  ["MaterialMayor", "Unidad de rescate"],
+  ["MaterialMayor", "Vehículo"],
+  ["MaterialMenor", "Generador"],
+  ["MaterialMenor", "Manguera"],
+  ["MaterialMenor", "Motobomba"],
+  ["MaterialMenor", "Pitón"],
+  ["EppEra", "Casco"],
+  ["EppEra", "Cilindro"],
+  ["EppEra", "ERA"],
+  ["EppEra", "Máscara"],
+  ["EppEra", "Uniforme estructural"],
+];
 
 const CLI = path.join(root, "cli/create-organization.js");
 const ORIGIN = "https://app.example.test";
@@ -97,6 +116,7 @@ function says(result, status, message) {
       await db.account.count(),
       await db.user.count(),
       await db.auditEvent.count(),
+      await db.category.count(),
     ];
     const nothingWritten = async (use) => {
       const before = await written();
@@ -215,10 +235,20 @@ function says(result, status, message) {
     const [, id] = created.output.match(/Organization ([0-9a-f-]{36}) created/);
     const after = await written();
     // One organization, one invitation, two records; no account and no member.
+    // And its starting list of categories, which adds no records.
     assert.deepEqual(
       after.map((count, index) => count - before[index]),
-      [1, 1, 0, 0, 2],
+      [1, 1, 0, 0, 2, STARTING_CATEGORIES.length],
     );
+    const categories = await db.category.findMany({
+      where: { organizationId: id },
+    });
+    assert.deepEqual(
+      categories.map(({ group, name }) => `${group}:${name}`).sort(),
+      STARTING_CATEGORIES.map((entry) => entry.join(":")).sort(),
+    );
+    for (const { name, nameKey } of categories)
+      assert.equal(nameKey, name.toLowerCase());
     const organization = await db.organization.findUniqueOrThrow({
       where: { id },
       include: { invitations: { include: { outbox: true } } },
@@ -371,8 +401,28 @@ function says(result, status, message) {
             },
           },
           { name: "half", email: newEmail() },
+          seedStartingCategories,
         ),
         /no encryption/,
+      ),
+    );
+    // Nor does a seeding step that fails after writing its rows.
+    await nothingWritten(() =>
+      assert.rejects(
+        provisioning.createOrganization(
+          db,
+          cipher,
+          { name: "unseeded", email: newEmail() },
+          async (tx, organizationId) => {
+            await seedStartingCategories(tx, organizationId);
+            assert.equal(
+              await tx.category.count({ where: { organizationId } }),
+              STARTING_CATEGORIES.length,
+            );
+            throw new Error("no seeding");
+          },
+        ),
+        /no seeding/,
       ),
     );
 

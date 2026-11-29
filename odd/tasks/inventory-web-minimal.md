@@ -1,0 +1,49 @@
+# Inventory delivery 1: minimal web for categories, places and assets
+
+Branches, stacked to `main`: `feat/inventory-model` (T1), `feat/inventory-assets` (T2), `feat/web-login` (T3), `feat/web-inventory` (T4) | Delivery: four stacked pull requests
+Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Specification: `docs_plan/PLAN_DE_DESARROLLO.md`, inventory sections 1 to 12 (git ignored).
+
+## Specs
+
+- S1 Serving: the web and the API share one origin, because every mutation rejects an `Origin` other than `APP_PUBLIC_URL`. In development Vite forwards `/api` to NestJS and `APP_PUBLIC_URL` is the Vite address. In production Caddy serves the built web and forwards `/api` and `/invitacion` to the API; the Caddy file itself arrives with the pilot deployment.
+- S2 Data (one migration per pull request: categories and places in T1, assets in T2):
+  - Categories: one of three fixed groups (Material Mayor, Material Menor, EPP y ERA) and a name unique in the organization, ignoring case. Every organization gets the starting list, existing ones included.
+  - Places: a tree with no cycles; names unique among siblings.
+  - Assets: category, place, state (`OPERATIVO`, `EN_MANTENCION`, `DE_BAJA`) and the optional fields of the record (brand, model, serial number, acquisition date, cost, useful life in months, residual value with 0 by default and not above the cost, expiry date) plus `deletedAt`. The code is unique only among non-deleted assets.
+  - Row-level security on the new tables; an audit record for each creation and change.
+- S3 API:
+  - `GET /api/v1/session`: the account and its organizations, with the role in each.
+  - Categories, places and assets: create, edit and view, under `/api/v1/organizations/:organizationId/`.
+  - A basic asset list: the newest 50. Search, filters and cursor pagination belong to delivery 3.
+  - Reading needs `read`; every change needs `inventory:manage`, a trusted `Origin` and a JSON body.
+- S4 Web: React 19, Vite, Tailwind CSS 4 and shadcn/ui, with React Router and TanStack Query. Screens: login, choosing an organization (when there is more than one), asset list, new asset, edit, detail, categories and places. Editing actions are hidden without `inventory:manage`; the API refuses them anyway. Interface text in neutral Spanish with "usted". No service worker yet.
+- S5 Tests: unit tests for the rules; `I-04` "Creación de activo con unicidad compuesta (organizacion_id, codigo)."; isolation of the new tables as in `I-01`; the `I-02` route sweep kept current; the first part of `E-01` in Playwright: log in, create an asset and view it.
+- S6 Delivery: four stacked pull requests to `main`, each usable alone: (1) model, categories and places; (2) assets and the session route; (3) web base, login and choosing an organization; (4) inventory screens and the browser test.
+- S7 User: "recuerda que todo sea lo mas ordenado y profesionalizado posible".
+- Out of scope: QR, search and pagination, deletion and de-registration screens, vehicles and people, photos, labels (deliveries 2 to 6).
+
+## Tasks
+
+- T1 [S2, S3 categories and places, S5, S7] delegated (context backstop) — complete (c8b3e2c, 048e324) — model, categories and places; `Risk: items 1, 2`
+- T2 [S2 assets, S3, S5, S7] pending — assets and the session route; `Risk: items 1, 2`
+- T3 [S1, S4, S7] pending — web base, login, choosing an organization; `Risk: item 5`
+- T4 [S4, S5, S7] pending — inventory screens and the browser test
+
+## Log
+
+- L1 (2026-11-29): the inventory specification was written into the plan and approved: "si, aprobado, pasemos al diseño de la web mínima".
+- L2 (2026-11-29): the design in S1 to S6 was proposed; user: "apruebo el diseño".
+- L3 (2026-11-29, T1 route): the parent context is past the long-session backstop, so T1 goes to one bounded writer.
+- L4 (2026-11-29, decision): only `createOrganization` creates organizations. Categories live in `inventario`, which will depend on `organizaciones` (places, people), so `organizaciones` must not import `inventario`: `createOrganization` receives the seeding step from its caller, inside the same transaction.
+- L5 (2026-11-29, finding): the API compiles to CommonJS and `@fireguard/shared` exports only ESM TypeScript sources, so the API cannot import it as it is. T1 and T2 validate input in the API as the existing code does; how schemas are shared with the web is decided in T3.
+- L6 (2026-11-29, decision): S2 is split into one migration per pull request, so each stacked pull request can land alone.
+- L7 (2026-11-29, T1): Prisma applies migrations in the text order of their names, so `10_` ran before `9_row_level_security` and a clean deploy failed. The migration is `9a_inventory_categories_places`; the next ones are `9b_`, `9c_`.
+- L8 (2026-11-29, T1 verification, `Risk: items 1, 2`):
+  - Independent verification: upgrading a database with data left the existing rows unchanged, the restricted user could not cross organizations, 160 concurrent moves left no cycle and the operator command matched the baseline.
+  - Blocker: a lone surrogate in a name returned 500 (nothing was saved). Fixed with one name rule in `common/display-name.ts`; the recheck closed it.
+  - Also fixed: a role lost while a change waited for the organization lock no longer lets it through, and names that look the same now collide.
+  - Not changed: write transactions keep the default time limits (many simultaneous writes answer 500), as member writes do.
+- L9 (2026-11-29, assumption awaiting the user): the starting categories get no audit record of their own; they are part of creating the organization, and the migration adds them to existing ones without records. Audit records of categories and places include their names, which someone could fill with personal data.
+- L10 (2026-11-29): two commits, database then API. The second is about 3,100 added lines, mostly tests; a finer cut would split shared files, so the pull request will need a size exception. At the first commit alone: unit 79 pass, 1 skipped; integration 31/31. At the second: typecheck, architecture, prettier and eslint clean; unit 120 pass, 1 skipped; integration 32/32.
+- L11 (2026-11-29, review): from `858967b` the three commits are high risk (41 files, 3,444 changed lines). The user granted the native review ("1, granted"; risk, resilience and reliability): approved and acknowledged at `2b46009`. Two non-blocking warnings about one point (R3-001, R4-001): category and place writes keep the default transaction time limits while the lists pass longer ones, so a burst of writes in one organization can answer 500 (nothing is partly saved; no test covers it). Left as later work; proposed before the bulk import.
+- L12 (2026-11-29, delivery): asked whether to publish `feat/inventory-model` as the first pull request with a size exception and keep both points of L9 as they are, the user answered "si". Names in audit records are to be looked at again when anonymization is designed, with the people register.

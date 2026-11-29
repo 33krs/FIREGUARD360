@@ -221,8 +221,10 @@ test("a declared permission requires a member whose role grants it", async (t) =
         account: offering(),
         asset: offering(),
         auditEvent: offering(),
+        category: offering(),
         invitation: offering(),
         invitationOutbox: offering(),
+        place: offering(),
         user: offering(db.user),
       }),
     user: {

@@ -21,6 +21,11 @@ const MODELS = {
     compound: [],
     owned: true,
   },
+  Category: {
+    fields: Prisma.CategoryScalarFieldEnum,
+    compound: ["organizationId_nameKey"],
+    owned: true,
+  },
   Invitation: {
     fields: Prisma.InvitationScalarFieldEnum,
     compound: [],
@@ -30,6 +35,11 @@ const MODELS = {
     fields: Prisma.InvitationOutboxScalarFieldEnum,
     compound: [],
     owned: false,
+  },
+  Place: {
+    fields: Prisma.PlaceScalarFieldEnum,
+    compound: ["organizationId_id", "organizationId_parentId_nameKey"],
+    owned: true,
   },
   User: {
     fields: Prisma.UserScalarFieldEnum,
@@ -222,6 +232,9 @@ export function canonicalOrganizationId(value: unknown): string | null {
     : null;
 }
 
+/** Inventory rows are listed, found, added and changed, never removed. */
+const KEPT = ["create", "findFirst", "findMany", "update"] as const;
+
 /** What each delegate offers inside an organization. */
 const DELEGATES = {
   // No organization column to filter by: only what the application needs.
@@ -234,7 +247,9 @@ const DELEGATES = {
   invitationOutbox: ["create", "update", "updateMany"],
   asset: OPERATIONS,
   auditEvent: OPERATIONS,
+  category: KEPT,
   invitation: OPERATIONS,
+  place: KEPT,
   user: OPERATIONS,
 } as const satisfies Record<string, readonly Operation[]>;
 

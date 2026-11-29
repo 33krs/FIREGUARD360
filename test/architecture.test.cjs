@@ -111,9 +111,10 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   // What the layout allows: other modules through their index, shared code
   // from anywhere, and inner layers from outer ones.
   source("common/email");
+  source("common/display-name");
   source("common/database");
   source("generated/prisma/client");
-  for (const name of ["auditoria", "identidad", "organizaciones"])
+  for (const name of ["auditoria", "identidad", "inventario", "organizaciones"])
     source(`modules/${name}/index`);
   source(
     "modules/identidad/dominio/rule",
@@ -121,7 +122,10 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     use("node:crypto"),
   );
   source("modules/identidad/http/route", use("../dominio/rule"));
-  source("modules/organizaciones/dominio/rule");
+  source(
+    "modules/organizaciones/dominio/rule",
+    use("../../../common/display-name"),
+  );
   source(
     "modules/organizaciones/aplicacion/case",
     use("../../identidad"),
@@ -129,7 +133,19 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     use("../dominio/rule"),
     use("../../../common/database"),
   );
-  source("app", use("./modules/organizaciones"));
+  source(
+    "modules/inventario/dominio/rule",
+    use("../../../common/display-name"),
+  );
+  source(
+    "modules/inventario/aplicacion/case",
+    use("../../organizaciones"),
+    use("../../identidad"),
+    use("../../auditoria"),
+    use("../dominio/rule"),
+    use("../../../common/database"),
+  );
+  source("app", use("./modules/organizaciones"), use("./modules/inventario"));
   const allowed = run();
   assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
 
@@ -155,6 +171,15 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   source("modules/organizaciones/dominio/indexed", use("../../identidad"));
   source("common/wrapper");
   source("modules/identidad/dominio/wrapped", use("../../../common/wrapper"));
+  // Only that file is shared with the domain, not whatever sits beside it.
+  source("common/display-names");
+  source(
+    "modules/inventario/dominio/neighbour",
+    use("../../../common/display-names"),
+  );
+  source("modules/organizaciones/aplicacion/stocked", use("../../inventario"));
+  source("modules/identidad/aplicacion/stocked", use("../../inventario"));
+  source("modules/auditoria/infraestructura/stocked", use("../../inventario"));
   const refused = run();
   assert.notEqual(refused.status, 0, refused.stdout);
   const report = refused.stdout + refused.stderr;
@@ -173,6 +198,13 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     ["dominio-stays-pure", "modules/identidad/dominio/web"],
     ["dominio-stays-pure", "modules/organizaciones/dominio/indexed"],
     ["dominio-stays-pure", "modules/identidad/dominio/wrapped"],
+    ["dominio-stays-pure", "modules/inventario/dominio/neighbour"],
+    [
+      "inventario-above-the-others",
+      "modules/organizaciones/aplicacion/stocked",
+    ],
+    ["inventario-above-the-others", "modules/identidad/aplicacion/stocked"],
+    ["auditoria-uses-no-module", "modules/auditoria/infraestructura/stocked"],
   ])
     assert.ok(
       report.includes(`${rule}: apps/api/src/${file}.ts`),

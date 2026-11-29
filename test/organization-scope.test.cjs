@@ -86,8 +86,10 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     account: delegate("Account"),
     asset: delegate("Asset"),
     auditEvent: delegate("AuditEvent"),
+    category: delegate("Category"),
     invitation: delegate("Invitation"),
     invitationOutbox: delegate("InvitationOutbox"),
+    place: delegate("Place"),
     user: delegate("User"),
   };
   const db = {
@@ -136,13 +138,19 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "account",
     "asset",
     "auditEvent",
+    "category",
     "invitation",
     "invitationOutbox",
+    "place",
     "user",
   ];
   assert.deepEqual(Object.keys(scope).sort(), ["$queryRaw", ...models]);
-  // Models without an organization column offer only what is needed.
+  // Some models offer only what is needed: those without an organization
+  // column, and the inventory ones, whose rows are never removed.
+  const inventory = ["create", "findFirst", "findMany", "update"];
   const narrow = {
+    category: inventory,
+    place: inventory,
     account: [
       "createManyAndReturn",
       "findMany",
@@ -164,6 +172,10 @@ test("an organization scope limits every query and rejects the rest", async (t) 
 
   const { account, auditEvent, invitationOutbox } = scope;
   assert.deepEqual((await auditEvent.findMany()).where, mine);
+
+  // S2: inventory rows are filtered here too, not only by the database.
+  for (const model of [scope.category, scope.place])
+    assert.deepEqual((await model.findMany()).where, mine);
   // Without an organization column, arguments pass through unchanged.
   for (const [operation, args] of [
     [account.findMany, {}],

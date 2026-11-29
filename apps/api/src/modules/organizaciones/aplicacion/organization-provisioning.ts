@@ -10,6 +10,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Cipher = { encrypt(token: string, invitationId: string): string };
 
+/**
+ * What a new organization starts with, written in the transaction that creates
+ * it. The caller provides it, so this module does not depend on the modules
+ * that own that data.
+ */
+export type OrganizationSeed = (
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+) => Promise<void>;
+
 /** The operator's input cannot be used; the message says why. */
 export class ProvisioningRejected extends Error {}
 
@@ -68,13 +78,15 @@ async function commit(
 }
 
 /**
- * Create an organization and invite its first administrator, all or nothing.
- * Only a server operator may call this: there is no route for it.
+ * Create an organization, give it its starting data and invite its first
+ * administrator, all or nothing. Only a server operator may call this: there is
+ * no route for it.
  */
 export async function createOrganization(
   db: PrismaClient,
   cipher: Cipher,
   input: { name: string; email: string },
+  seed: OrganizationSeed,
   clock: Clock = systemClock,
 ): Promise<string> {
   const name = organizationName(input.name);
@@ -84,6 +96,7 @@ export async function createOrganization(
   await commit(db, id, async (tx) => {
     // Nobody else can see this row until the transaction commits.
     await tx.organization.create({ data: { id, name } });
+    await seed(tx, id);
     await recordAudit(tx, {
       organizationId: id,
       actorAccountId: null,

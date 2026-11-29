@@ -78,11 +78,17 @@ export const ROLE_PERMISSIONS: Readonly<
   ] as const),
 });
 
+/** Whether a role has a permission. An unknown role has none. */
+export function roleGrants(role: string, permission: Permission): boolean {
+  if (!Object.hasOwn(ROLE_PERMISSIONS, role)) return false;
+  return ROLE_PERMISSIONS[role as UserRole].includes(permission);
+}
+
 /** Non-members get 404 so the organization is not revealed. */
 async function authorizeMember(
   db: PrismaClient,
   request: SessionRequest,
-  permission: string,
+  permission: Permission,
 ): Promise<boolean> {
   const organizationId = request.params?.organizationId;
   const accountId = request[SESSION_ACCOUNT];
@@ -112,9 +118,7 @@ async function authorizeMember(
     return false;
   }
   if (!membership) throw new NotFoundException();
-  if (!Object.hasOwn(ROLE_PERMISSIONS, membership.role)) return false;
-  const granted: readonly string[] = ROLE_PERMISSIONS[membership.role];
-  if (!granted.includes(permission)) return false;
+  if (!roleGrants(membership.role, permission)) return false;
   request[REQUEST_ORGANIZATION] = canonicalId;
   return true;
 }
@@ -154,8 +158,10 @@ export class AccessGuard implements CanActivate {
         return false;
       });
     if (typeof permission !== "string") return authenticated;
+    // Only `RequirePermission` sets it, with a `Permission`.
     return authenticated.then(
-      (valid) => valid && authorizeMember(db, request, permission),
+      (valid) =>
+        valid && authorizeMember(db, request, permission as Permission),
     );
   }
 }

@@ -1,0 +1,124 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+const source = path.resolve(__dirname, "../../apps/api/src");
+
+/** Load one API source file, answering each of its imports by specifier. */
+function load(file, modules = {}) {
+  const code = ts.transpileModule(
+    fs.readFileSync(path.join(source, file), "utf8"),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        experimentalDecorators: true,
+      },
+    },
+  ).outputText;
+  const exports = {};
+  vm.runInNewContext(code, {
+    exports,
+    process: { env: {} },
+    require: (name) => {
+      if (!(name in modules)) throw new Error(`Unexpected import ${name}`);
+      return modules[name];
+    },
+  });
+  return exports;
+}
+
+/** Values made inside the loaded code have another realm's prototypes. */
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+/** Whether a row matches the equality and `{ not }` filters the code uses. */
+function matches(row, where = {}) {
+  return Object.entries(where).every(([field, expected]) =>
+    expected !== null && typeof expected === "object"
+      ? row[field] !== expected.not
+      : row[field] === expected,
+  );
+}
+
+/**
+ * Enough of one organization's transaction for the inventory rules: a table
+ * per delegate, kept in memory, and a log of the order things happened in.
+ * Like `inOrganization`, it only reaches the rows of the organization named.
+ */
+function fakeDatabase(tables) {
+  const log = [];
+  const audit = [];
+  const transactions = [];
+  let next = 0;
+  let scope;
+  const visible = (name, where) =>
+    tables[name].filter(
+      (row) => row.organizationId === scope && matches(row, where),
+    );
+  const delegate = (name) => ({
+    findMany: async ({ where, select, orderBy } = {}) => {
+      log.push([`${name}.findMany`, plain({ where, orderBy })]);
+      return visible(name, where).map((row) => pick(row, select));
+    },
+    findFirst: async ({ where, select } = {}) => {
+      log.push([`${name}.findFirst`, plain(where ?? {})]);
+      const [row] = visible(name, where);
+      return row ? pick(row, select) : null;
+    },
+    create: async ({ data, select }) => {
+      log.push([`${name}.create`, plain(data)]);
+      const row = { id: `new-${++next}`, ...data };
+      tables[name].push(row);
+      return pick(row, select);
+    },
+    update: async ({ where, data, select }) => {
+      log.push([`${name}.update`, plain({ where, data })]);
+      const [row] = visible(name, where);
+      Object.assign(row, data);
+      return pick(row, select);
+    },
+  });
+  const tx = Object.fromEntries(
+    Object.keys(tables).map((name) => [name, delegate(name)]),
+  );
+  const db = {
+    $transaction: async (work, options) => {
+      transactions.push(options);
+      return work(tx);
+    },
+  };
+  return {
+    db,
+    tx,
+    tables,
+    log,
+    audit,
+    transactions,
+    modules: {
+      "../../auditoria": {
+        recordAudit: async (_tx, entry) => {
+          log.push(["audit", entry.action]);
+          audit.push(plain(entry));
+        },
+      },
+      "../../../common/organization-scope": {
+        inOrganization: (database, organizationId, work, options) => {
+          scope = organizationId;
+          return database.$transaction(work, options);
+        },
+        WAIT_LIMITS: { maxWait: 60_000, timeout: 60_000 },
+      },
+    },
+  };
+}
+
+const pick = (row, select) =>
+  select
+    ? Object.fromEntries(
+        Object.keys(select)
+          .filter((field) => select[field])
+          .map((field) => [field, row[field]]),
+      )
+    : { ...row };
+
+module.exports = { fakeDatabase, load, plain };

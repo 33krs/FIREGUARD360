@@ -1,0 +1,360 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { load, plain } = require("../scripts/fixtures/inventory-load.cjs");
+const nest = require("../apps/api/node_modules/@nestjs/common");
+
+const ORIGIN = "https://app.example.test";
+const JSON_TYPE = "application/json; charset=utf-8";
+const ID = "6f1c2c1e-3f0a-4c55-9a3e-0c9a4a1d2b7e";
+
+const jsonRequest = load("common/json-request.ts", {
+  "@nestjs/common": nest,
+  "./login-origin": { isTrustedLoginOrigin: (origin) => origin === ORIGIN },
+});
+const { canonicalOrganizationId } = load("common/organization-scope.ts", {
+  "../generated/prisma/client": { Prisma: {} },
+});
+
+class NotAnInventoryManager extends Error {}
+
+const SESSION_ACCOUNT = Symbol("session");
+const REQUEST_ORGANIZATION = Symbol("organization");
+const request = {
+  [SESSION_ACCOUNT]: "account-1",
+  [REQUEST_ORGANIZATION]: "org-1",
+};
+const identidad = {
+  SESSION_ACCOUNT,
+  REQUEST_ORGANIZATION,
+  RequirePermission: () => () => {},
+};
+
+/** Application functions that record their input and fail on request. */
+function useCases(errors, results) {
+  const calls = [];
+  const state = { failure: undefined };
+  const module = Object.fromEntries(
+    Object.entries(results).map(([name, result]) => [
+      name,
+      async (_db, input) => {
+        if (state.failure) throw state.failure;
+        calls.push([name, plain(input)]);
+        return result;
+      },
+    ]),
+  );
+  for (const name of errors)
+    module[name] = class extends Error {
+      constructor() {
+        super(name);
+      }
+    };
+  return { module, calls, state };
+}
+
+const status = (expected, message) => (error) => {
+  assert.equal(error.getStatus(), expected, error.message);
+  if (message) assert.equal(error.message, message);
+  return true;
+};
+
+function categories() {
+  const rules = load("modules/inventario/dominio/category.ts", {
+    "../../../common/display-name": load("common/display-name.ts"),
+  });
+  const category = { id: ID, group: "EppEra", name: "Casco" };
+  const service = useCases(
+    ["InvalidCategoryName", "CategoryNotFound", "CategoryNameTaken"],
+    {
+      listCategories: [category],
+      createCategory: category,
+      updateCategory: category,
+    },
+  );
+  const { CategoryController } = load(
+    "modules/inventario/http/category-controller.ts",
+    {
+      "@nestjs/common": nest,
+      "../../identidad": identidad,
+      "../../organizaciones": { NotAnInventoryManager },
+      "../../../common/json-request": jsonRequest,
+      "../../../common/organization-scope": { canonicalOrganizationId },
+      "../dominio/category": rules,
+      "../aplicacion/categories": service.module,
+    },
+  );
+  return { controller: new CategoryController({}), category, ...service };
+}
+
+function places() {
+  const place = { id: ID, parentId: null, name: "Cuartel" };
+  const service = useCases(
+    [
+      "InvalidPlaceName",
+      "PlaceNotFound",
+      "ParentPlaceNotFound",
+      "PlaceNameTaken",
+      "PlaceCycle",
+    ],
+    { listPlaces: [place], createPlace: place, updatePlace: place },
+  );
+  const { PlaceController } = load(
+    "modules/organizaciones/http/place-controller.ts",
+    {
+      "@nestjs/common": nest,
+      "../../identidad": identidad,
+      "../../../common/json-request": jsonRequest,
+      "../../../common/organization-scope": { canonicalOrganizationId },
+      "../aplicacion/inventory-manager": { NotAnInventoryManager },
+      "../aplicacion/places": service.module,
+    },
+  );
+  return { controller: new PlaceController({}), place, ...service };
+}
+
+/** Every change needs a trusted origin and a JSON object, in that order. */
+async function refusesUntrusted(send, calls) {
+  for (const origin of [undefined, "https://evil.test"])
+    await assert.rejects(send({}, request, JSON_TYPE, origin), status(403));
+  for (const type of [undefined, "text/plain"])
+    await assert.rejects(send({}, request, type, ORIGIN), status(415));
+  for (const body of [undefined, "text", null])
+    await assert.rejects(
+      send(body, request, JSON_TYPE, ORIGIN),
+      status(400, "Invalid request"),
+    );
+  await assert.rejects(send({}, {}, JSON_TYPE, ORIGIN), status(403));
+  assert.deepEqual(calls, []);
+}
+
+test("categories are read for the organization the guard allowed", async () => {
+  const { controller, category, calls } = categories();
+  assert.deepEqual(plain(await controller.list(request)), {
+    categories: [category],
+  });
+  assert.deepEqual(calls, [["listCategories", "org-1"]]);
+  await assert.rejects(controller.list({}), status(403));
+});
+
+test("creating a category checks the request before using it", async () => {
+  const { controller, category, calls } = categories();
+  const send = (body, ...rest) => controller.create(body, ...rest);
+  await refusesUntrusted(send, calls);
+  for (const body of [
+    { name: "Casco" },
+    { group: "EppEra" },
+    { group: "Otro", name: "Casco" },
+    { group: "EppEra", name: 3 },
+    [],
+  ])
+    await assert.rejects(
+      send(body, request, JSON_TYPE, ORIGIN),
+      status(400, "Invalid request"),
+      JSON.stringify(body),
+    );
+  assert.deepEqual(calls, []);
+  const body = {
+    group: "EppEra",
+    name: "Casco",
+    organizationId: "org-2",
+    actorAccountId: "intruder",
+  };
+  assert.deepEqual(plain(await send(body, request, JSON_TYPE, ORIGIN)), {
+    category,
+  });
+  assert.deepEqual(calls, [
+    [
+      "createCategory",
+      {
+        organizationId: "org-1",
+        actorAccountId: "account-1",
+        group: "EppEra",
+        name: "Casco",
+      },
+    ],
+  ]);
+});
+
+test("changing a category needs its id and something to change", async () => {
+  const { controller, category, calls } = categories();
+  const send = (body, ...rest) => controller.update(ID, body, ...rest);
+  await refusesUntrusted(send, calls);
+  await assert.rejects(
+    controller.update("nope", { name: "x" }, request, JSON_TYPE, ORIGIN),
+    status(404),
+  );
+  for (const body of [
+    {},
+    { name: null },
+    { name: 3 },
+    { group: "Otro" },
+    { group: null, name: "x" },
+  ])
+    await assert.rejects(
+      send(body, request, JSON_TYPE, ORIGIN),
+      status(400, "Invalid request"),
+      JSON.stringify(body),
+    );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(
+    plain(
+      await controller.update(
+        ID.toUpperCase(),
+        { name: "Casco" },
+        request,
+        JSON_TYPE,
+        ORIGIN,
+      ),
+    ),
+    { category },
+  );
+  await send({ group: "MaterialMayor" }, request, JSON_TYPE, ORIGIN);
+  const who = {
+    organizationId: "org-1",
+    actorAccountId: "account-1",
+    categoryId: ID,
+  };
+  assert.deepEqual(calls, [
+    ["updateCategory", { ...who, name: "Casco" }],
+    ["updateCategory", { ...who, group: "MaterialMayor" }],
+  ]);
+});
+
+test("category refusals become 400, 403, 404 and 409", async () => {
+  const { controller, module, state } = categories();
+  const create = () =>
+    controller.create(
+      { group: "EppEra", name: "x" },
+      request,
+      JSON_TYPE,
+      ORIGIN,
+    );
+  const update = () =>
+    controller.update(ID, { name: "x" }, request, JSON_TYPE, ORIGIN);
+  for (const attempt of [create, update]) {
+    state.failure = new module.InvalidCategoryName();
+    await assert.rejects(attempt(), status(400, "Invalid request"));
+    state.failure = new module.CategoryNameTaken();
+    await assert.rejects(attempt(), status(409, "CategoryNameTaken"));
+    state.failure = new module.CategoryNotFound();
+    await assert.rejects(attempt(), status(404, "Not Found"));
+    state.failure = new NotAnInventoryManager();
+    await assert.rejects(attempt(), status(403, "Forbidden"));
+    state.failure = new Error("database down");
+    await assert.rejects(attempt(), (error) => error === state.failure);
+  }
+});
+
+test("places are read for the organization the guard allowed", async () => {
+  const { controller, place, calls } = places();
+  assert.deepEqual(plain(await controller.list(request)), {
+    places: [place],
+  });
+  assert.deepEqual(calls, [["listPlaces", "org-1"]]);
+  await assert.rejects(controller.list({}), status(403));
+});
+
+test("creating a place takes an optional parent", async () => {
+  const { controller, place, calls } = places();
+  const send = (body, ...rest) => controller.create(body, ...rest);
+  await refusesUntrusted(send, calls);
+  for (const body of [
+    {},
+    { name: 3 },
+    { name: "x", parentId: "nope" },
+    { name: "x", parentId: 3 },
+    { name: "x", parentId: "" },
+  ])
+    await assert.rejects(
+      send(body, request, JSON_TYPE, ORIGIN),
+      status(400, "Invalid request"),
+      JSON.stringify(body),
+    );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(
+    plain(await send({ name: "Cuartel" }, request, JSON_TYPE, ORIGIN)),
+    { place },
+  );
+  await send({ name: "a", parentId: null }, request, JSON_TYPE, ORIGIN);
+  await send(
+    { name: "b", parentId: ID.toUpperCase() },
+    request,
+    JSON_TYPE,
+    ORIGIN,
+  );
+  const who = { organizationId: "org-1", actorAccountId: "account-1" };
+  assert.deepEqual(calls, [
+    ["createPlace", { ...who, name: "Cuartel", parentId: null }],
+    ["createPlace", { ...who, name: "a", parentId: null }],
+    ["createPlace", { ...who, name: "b", parentId: ID }],
+  ]);
+});
+
+test("changing a place renames it, moves it or both", async () => {
+  const { controller, place, calls } = places();
+  const send = (body, ...rest) => controller.update(ID, body, ...rest);
+  await refusesUntrusted(send, calls);
+  await assert.rejects(
+    controller.update("nope", { name: "x" }, request, JSON_TYPE, ORIGIN),
+    status(404),
+  );
+  for (const body of [
+    {},
+    { name: null },
+    { name: 3 },
+    { parentId: "nope" },
+    { parentId: 3, name: "x" },
+  ])
+    await assert.rejects(
+      send(body, request, JSON_TYPE, ORIGIN),
+      status(400, "Invalid request"),
+      JSON.stringify(body),
+    );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(
+    plain(await send({ name: "x" }, request, JSON_TYPE, ORIGIN)),
+    { place },
+  );
+  await send({ parentId: null }, request, JSON_TYPE, ORIGIN);
+  await send(
+    { parentId: ID.toUpperCase(), name: "y" },
+    request,
+    JSON_TYPE,
+    ORIGIN,
+  );
+  const who = {
+    organizationId: "org-1",
+    actorAccountId: "account-1",
+    placeId: ID,
+  };
+  // A parent left out stays out: only an explicit null makes a root.
+  assert.deepEqual(calls, [
+    ["updatePlace", { ...who, name: "x" }],
+    ["updatePlace", { ...who, parentId: null }],
+    ["updatePlace", { ...who, parentId: ID, name: "y" }],
+  ]);
+});
+
+test("place refusals become 400, 403, 404 and 409", async () => {
+  const { controller, module, state } = places();
+  const create = () =>
+    controller.create({ name: "x" }, request, JSON_TYPE, ORIGIN);
+  const update = () =>
+    controller.update(ID, { name: "x" }, request, JSON_TYPE, ORIGIN);
+  for (const attempt of [create, update]) {
+    state.failure = new module.InvalidPlaceName();
+    await assert.rejects(attempt(), status(400, "Invalid request"));
+    state.failure = new NotAnInventoryManager();
+    await assert.rejects(attempt(), status(403, "Forbidden"));
+    for (const name of ["PlaceNameTaken", "PlaceCycle"]) {
+      state.failure = new module[name]();
+      await assert.rejects(attempt(), status(409, name));
+    }
+    for (const name of ["PlaceNotFound", "ParentPlaceNotFound"]) {
+      state.failure = new module[name]();
+      await assert.rejects(attempt(), status(404, "Not Found"));
+    }
+    state.failure = new Error("database down");
+    await assert.rejects(attempt(), (error) => error === state.failure);
+  }
+});

@@ -146,6 +146,42 @@ antes de llegar a la API. No hay recuperación de contraseña.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
 de la cuenta continúan.
 
+Las categorías y los lugares del inventario usan rutas bajo
+`/api/v1/organizations/:organizationId/`, disponibles con el login habilitado.
+Cualquier miembro puede leerlos. Crear y modificar exige el rol `Administrador`
+o `EncargadoMaterial` (permiso `inventory:manage`), JSON y el origen de
+`APP_PUBLIC_URL`; el rol se vuelve a comprobar al guardar, de modo que quien lo
+pierde mientras tanto recibe 403. No hay rutas para eliminar. Un dato no válido
+responde 400; un identificador que no existe en la organización responde 404. La
+auditoría registra cada creación y cada cambio con el nombre, el grupo o el
+lugar superior anteriores y nuevos; pedir lo que ya tiene no cambia ni registra
+nada.
+
+Los nombres se guardan en forma Unicode NFC, sin espacios en los extremos y con
+cada serie de espacios interiores reducida a uno. Tienen de 1 a 100 caracteres,
+en una sola línea, sin caracteres de control ni mitades sueltas de un carácter
+(sustitutos UTF-16), y con al menos uno visible. Para saber si dos nombres son
+el mismo se comparan en minúsculas.
+
+`GET categories` lista las categorías (`id`, `group` y `name`) y
+`POST categories`, con `group` y `name`, crea una. `PATCH categories/:categoryId`
+cambia el nombre, el grupo o ambos. Los grupos son fijos: `MaterialMayor`
+(Material Mayor), `MaterialMenor` (Material Menor) y `EppEra` (EPP y ERA). El
+nombre es único en la organización sin distinguir mayúsculas (409). Cada
+organización parte con esta lista, que puede modificar:
+
+- Material Mayor: Carro bomba, Carro escala, Unidad de rescate y Vehículo.
+- Material Menor: Pitón, Manguera, Motobomba y Generador.
+- EPP y ERA: ERA, Cilindro, Máscara, Casco y Uniforme estructural.
+
+`GET places` devuelve el árbol de lugares como una lista (`id`, `parentId` y
+`name`; `parentId` es `null` en los lugares raíz) y `POST places`, con `name` y,
+opcionalmente, `parentId`, crea uno. `PATCH places/:placeId` cambia el nombre,
+el lugar superior o ambos; `"parentId": null` lo convierte en raíz. El nombre es
+único entre los lugares del mismo nivel, raíces incluidas, sin distinguir
+mayúsculas (409). Un lugar no puede moverse dentro de sí mismo ni de uno que
+contiene (409).
+
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.
@@ -157,13 +193,16 @@ Ejecutá `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `corepack pnpm architecture`, `corepack pnpm test` y `corepack pnpm audit`.
 
 La API (`apps/api/src`) se divide en `common/`, con lo compartido, y `modules/`,
-con `auditoria`, `identidad` y `organizaciones`. Cada módulo usa las capas que
+con `auditoria`, `identidad`, `inventario` y `organizaciones`. Cada módulo usa
+las capas que
 necesite (`dominio`, `aplicacion`, `infraestructura` y `http`) y ofrece al resto
 del código solo lo que exporta su `index.ts`. La verificación arquitectónica
 rechaza los ciclos, las importaciones de archivos internos de otro módulo y las
-dependencias de `common/` hacia un módulo, de `identidad` hacia `organizaciones`
+dependencias de `common/` hacia un módulo, de `identidad` hacia `organizaciones`,
+de `identidad` y `organizaciones` hacia `inventario`
 y de `auditoria` hacia cualquier otro módulo. `dominio` solo puede importar
-otros archivos de `dominio`, `common/email` y los módulos propios de Node.
+otros archivos de `dominio`, `common/email`, `common/display-name` y los
+módulos propios de Node.
 ESLint rechaza además que `dominio` lea el reloj (`new Date()`, `Date()` o
 `Date.now`): la hora se recibe como argumento.
 `main.ts`, `app.ts` y `cli/` son los puntos de entrada. La separación es de
@@ -189,7 +228,8 @@ organización dentro de una transacción que declara cuál es
 (`app.organization_id`). La seguridad a nivel de fila (RLS) de PostgreSQL
 limita a esa organización todo lo que lee y escribe, incluidas las consultas
 SQL directas, y una extensión de Prisma filtra además miembros, invitaciones,
-activos y auditoría. Solo dos funciones de la base leen fuera de una
+activos, categorías, lugares y auditoría. Solo dos funciones de la base leen
+fuera de una
 organización: la que encuentra la organización de una invitación por su token y
 la que toma el próximo correo pendiente. Las cuentas, las sesiones y los
 intentos de login no pertenecen a ninguna organización: la API los alcanza sin
@@ -207,7 +247,8 @@ create:organization` en una terminal interactiva, con `DATABASE_URL` y la misma
 el nombre (de 1 a 100 caracteres, en una sola línea; puede repetirse) y el
 correo del administrador. En un solo paso crea la organización e invita a esa
 persona con el rol `Administrador`, sin crear su cuenta, y muestra el
-identificador. La API envía el correo si tiene SMTP configurado, y la persona
+identificador. La organización recibe además la lista inicial de categorías.
+La API envía el correo si tiene SMTP configurado, y la persona
 acepta en `GET /invitacion` eligiendo su propia contraseña, que el operador
 nunca conoce.
 

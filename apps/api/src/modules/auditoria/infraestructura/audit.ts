@@ -1,9 +1,18 @@
-import type { Prisma, UserRole } from "../../../generated/prisma/client";
+import type {
+  AssetGroup,
+  Prisma,
+  UserRole,
+} from "../../../generated/prisma/client";
 import type { OrganizationTransaction } from "../../../common/organization-scope";
+
+/** What a record keeps of a category and of a place. */
+type CategoryState = { name: string; group: AssetGroup };
+type PlaceState = { name: string; parentId: string | null };
 
 /**
  * What each event keeps. Records cannot be changed or removed, so they hold
- * identifiers, roles and times only: never emails, passwords or tokens.
+ * identifiers, roles, times and the names of inventory categories and places
+ * only: never emails, passwords or tokens.
  */
 export type AuditEntry = { organizationId: string; entityId: string } & (
   | {
@@ -46,6 +55,28 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       before: { consumedAt: null };
       after: { consumedAt: string; accountId: string; role: UserRole };
     }
+  | {
+      action: "category.created";
+      actorAccountId: string;
+      after: CategoryState;
+    }
+  | {
+      action: "category.updated";
+      actorAccountId: string;
+      before: CategoryState;
+      after: CategoryState;
+    }
+  | {
+      action: "place.created";
+      actorAccountId: string;
+      after: PlaceState;
+    }
+  | {
+      action: "place.updated";
+      actorAccountId: string;
+      before: PlaceState;
+      after: PlaceState;
+    }
 );
 
 const ENTITY_TYPES = {
@@ -56,6 +87,10 @@ const ENTITY_TYPES = {
   "invitation.issued": "Invitation",
   "invitation.revoked": "Invitation",
   "invitation.accepted": "Invitation",
+  "category.created": "Category",
+  "category.updated": "Category",
+  "place.created": "Place",
+  "place.updated": "Place",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {

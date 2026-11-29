@@ -72,6 +72,17 @@ async function createRole(name, attributes, memberOf) {
     await db.asset.create({
       data: { organizationId: organization, code: "X", name: "x" },
     });
+    await db.category.create({
+      data: {
+        organizationId: organization,
+        group: "EppEra",
+        name: "x",
+        nameKey: "x",
+      },
+    });
+    await db.place.create({
+      data: { organizationId: organization, name: "x", nameKey: "x" },
+    });
     await db.invitation.create({
       data: {
         id: invitationId,
@@ -108,6 +119,8 @@ async function createRole(name, attributes, memberOf) {
     Organization: (id) => `"id" = '${id}'`,
     User: (id) => `"organizationId" = '${id}'`,
     Asset: (id) => `"organizationId" = '${id}'`,
+    Category: (id) => `"organizationId" = '${id}'`,
+    Place: (id) => `"organizationId" = '${id}'`,
     Invitation: (id) => `"organizationId" = '${id}'`,
     AuditEvent: (id) => `"organizationId" = '${id}'`,
     InvitationOutbox: (id) =>
@@ -189,6 +202,30 @@ async function createRole(name, attributes, memberOf) {
     refused,
   );
   for (const statement of [
+    `INSERT INTO "Category" (id, "organizationId", "group", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'EppEra', 'y', 'y')`,
+    `INSERT INTO "Place" (id, "organizationId", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'y', 'y')`,
+  ])
+    await assert.rejects(
+      inA((q) => q(statement)),
+      refused,
+      statement,
+    );
+  for (const table of ["Category", "Place"]) {
+    // Inventory rows are never removed, nor moved between organizations.
+    for (const statement of [
+      `DELETE FROM "${table}"`,
+      `UPDATE "${table}" SET "organizationId" = '${ids.b}'`,
+      `UPDATE "${table}" SET id = '${randomUUID()}'`,
+    ])
+      await assert.rejects(
+        inA((q) => q(statement)),
+        /permission denied/,
+        statement,
+      );
+  }
+  for (const statement of [
+    `UPDATE "Category" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `UPDATE "Place" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "InvitationOutbox" SET attempts = 99 WHERE "invitationId" = '${seed.b.invitationId}' RETURNING 1`,
     `UPDATE "Invitation" SET "consumedAt" = now() WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "User" SET role = 'Administrador' WHERE "organizationId" = '${ids.b}' RETURNING 1`,

@@ -8,6 +8,7 @@ export {
   RequirePermission,
   SESSION_ACCOUNT,
   isRole,
+  roleGrants,
 } from "./http/access";
 export { LoginModule } from "./http/login-module";
 export { hashPassword, verifyPassword } from "./infraestructura/password";
