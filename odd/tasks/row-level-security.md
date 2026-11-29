@@ -16,6 +16,7 @@ Branch: `feat/row-level-security` from `main` (`cb97ea2`) | Delivery: ask-on-ris
 ## Tasks
 
 - T1 [S1-S8] inline — done (`e8053c6`) — migration, entry function, connection, sender and acceptance, test harness and probes; high-risk items 1, 2, 3 and 5
+- T2 [S7] inline — done — the result of a send waits for a busy database (review findings R3-001 and R4-001)
 
 ## Log
 
@@ -32,3 +33,7 @@ Branch: `feat/row-level-security` from `main` (`cb97ea2`) | Delivery: ask-on-ris
 - RED then GREEN: the sender unit test failed before the change; integration failed at the row-level security probe (account id) and then at sender isolation. GREEN: API `tsc`, eslint, prettier, architecture, `test` 74 (73 pass, 1 skipped), `test:integration --browser` 31/31.
 - Recheck, limited to the blockers and corrections: no blocker left; B1 and B2 closed, the id triggers hold, README accurate. Noted: the id triggers are not `ENABLE ALWAYS`, so a superuser in replica mode skips them. README now says how to recover when the migration fails for lack of `CREATEROLE` (reproduced on a clean server: `P3018`, then `P3009` until `migrate resolve --rolled-back`).
 - Native review (granted; risk, resilience, reliability) over `cb97ea2..e8053c6`: assessed high, approved and acknowledged (`review-184153c5f693fe54`). Four non-blocking warnings, left as later work: R3-001 and R4-001, recording a send is now a transaction with Prisma's default limits, so a busy pool right after sending can leave it unrecorded and send the email again; R3-002, a claim whose read keeps failing stays first in line (the baseline rolled it back too); R4-002, an unrestricted `APP_DATABASE_URL` user is only visible as failed membership lookups.
+- Native review (granted; readability) of the record commit `1b1497b`, assessed high by its file name: approved without findings (`review-d76d98661cb43401`).
+- Engram mirror resynchronized on 2026-11-29: memory writes work again after allowing the Engram write tools.
+- User: "si, continua" (2026-11-29), to the proposed fix: recording a send waits up to 60 s, as the reads do, with a test that fails first on a busy database.
+- T2: RED, `test:integration` failed in invitation delivery with `P2028`. GREEN: `READ_LIMITS` is now `WAIT_LIMITS` and the record uses it; `tsc`, eslint, prettier, architecture, `test` 74 (73 pass, 1 skipped), `test:integration --browser` 31/31. Cases: a busy pool after a send, and a locked outbox after a failed one. Risk: none (the record waits as it did before; same statements and locks).

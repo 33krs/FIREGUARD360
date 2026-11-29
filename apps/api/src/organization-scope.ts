@@ -256,10 +256,11 @@ interface TransactionOptions {
 }
 
 /**
- * For reads that were plain queries: they keep waiting for a connection or a
- * lock instead of failing after Prisma's 2 s to start and 5 s to finish.
+ * For statements that used to run on their own: they keep waiting for a
+ * connection or a lock instead of failing after Prisma's 2 s to start and 5 s
+ * to finish.
  */
-export const READ_LIMITS = { maxWait: 60_000, timeout: 60_000 };
+export const WAIT_LIMITS = { maxWait: 60_000, timeout: 60_000 };
 
 /**
  * Declare the organization of an open transaction. Row-level security reads it;

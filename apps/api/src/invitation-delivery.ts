@@ -3,6 +3,7 @@ import {
   enterOrganization,
   inOrganization,
   type OrganizationTransaction,
+  WAIT_LIMITS,
 } from "./organization-scope";
 import type { MailMessage, MailSender } from "./smtp-mailer";
 
@@ -70,18 +71,17 @@ export async function deliverInvitation(
   const claimed = await claimDueInvitation(db);
   if (!claimed) return false;
   const { invitationId, organizationId, claimedAt } = claimed;
-  // The result is written inside the invitation's organization.
+  // The result is written inside the invitation's organization. It waits for a
+  // busy database: an unrecorded send goes out again.
   const record = (
     work: (
       outbox: OrganizationTransaction["invitationOutbox"],
     ) => Promise<unknown>,
   ) =>
-    inOrganization(
-      db,
-      organizationId,
-      (tx) => work(tx.invitationOutbox),
-      OPTIONS,
-    );
+    inOrganization(db, organizationId, (tx) => work(tx.invitationOutbox), {
+      ...OPTIONS,
+      ...WAIT_LIMITS,
+    });
   let token: string | undefined;
   try {
     token = cipher.decrypt(claimed.encryptedToken, invitationId);

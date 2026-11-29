@@ -90,6 +90,68 @@ const db = createDatabaseClient(process.env.DATABASE_URL);
   assert.equal(failed.attempts, 1);
   assert.ok(failed.nextAttemptAt > before);
   assert.equal(failed.sentAt, null);
+  // The result is recorded even when the database cannot take it right away,
+  // past Prisma's 2 s to start and 5 s to finish a transaction: otherwise the
+  // same email would go out again.
+  const delay = (ms) =>
+    new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+  const whileBusy = async (email, busy, fails) => {
+    await queueInvitation(appDb, cipher, {
+      organizationId: org.id,
+      email,
+      role: "Consulta",
+      invitedByAccountId: INVITER,
+    });
+    const since = new Date();
+    let held;
+    const processed = await deliver({
+      send: async () => {
+        held = await busy();
+        if (fails) throw Error("failure");
+      },
+    });
+    assert.equal(processed, true);
+    await held.done;
+    const recorded = await db.invitationOutbox.findFirstOrThrow({
+      where: {
+        invitation: { emailCanonical: email, organizationId: org.id },
+      },
+    });
+    assert.equal(recorded.claimedAt, null);
+    assert.equal(recorded.attempts, 1);
+    assert.equal(recorded.sentAt === null, fails);
+    if (fails) assert.ok(recorded.nextAttemptAt > since);
+  };
+  // Every connection of the pool is taken.
+  const busyPool = async () => {
+    const done = Promise.all(
+      Array.from(
+        { length: 10 },
+        () => appDb.$queryRaw`SELECT pg_sleep(3)::text`,
+      ),
+    );
+    await delay(500);
+    return { done };
+  };
+  // Something else holds the outbox.
+  const lockedOutbox = async () => {
+    let locked;
+    const taken = new Promise((resolve) => (locked = resolve));
+    const done = db.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe(
+          'LOCK TABLE "InvitationOutbox" IN EXCLUSIVE MODE',
+        );
+        locked();
+        await tx.$queryRaw`SELECT pg_sleep(6)::text`;
+      },
+      { timeout: 20_000 },
+    );
+    await Promise.race([taken, done]);
+    return { done };
+  };
+  await whileBusy("busy@example.test", busyPool, false);
+  await whileBusy("locked@example.test", lockedOutbox, true);
   await queueInvitation(appDb, cipher, {
     organizationId: org.id,
     email: "c@example.test",
