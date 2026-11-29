@@ -29,3 +29,4 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Last 
   - Checks: `test:integration --browser` 31/31; `test` 80 (79 pass, 1 skipped); typecheck, architecture, prettier and eslint on the sources, tests and scripts clean. On this machine `pnpm lint` fails only on the ignored, outdated `apps/api/dist/`.
   - Known limits of the lint rule: it catches ordinary readings, not forms such as `Date["now"]()`, `globalThis.Date`, `performance.now()` or `process.hrtime()`.
 - L4 (2026-11-29): this pull request also records the delivery of the module reorganization in `api-modules.md`.
+- L5 (2026-11-29, review): `05cf2e3..2083280` was assessed high; the user granted the native review (risk and reliability lenses). Approved and acknowledged, with one non-blocking suggestion: no test pinned the default clock of session validation. Closed in `8a75ee0`, which fails with a wrong default; that commit is medium, `under_budget`, with no further review.
