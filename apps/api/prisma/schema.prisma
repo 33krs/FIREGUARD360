@@ -14,6 +14,13 @@ enum UserRole {
   Consulta
 }
 
+/// The three fixed groups of the inventory; every category belongs to one.
+enum AssetGroup {
+  MaterialMayor
+  MaterialMenor
+  EppEra
+}
+
 model Account {
   id             String    @id @default(uuid()) @db.Uuid
   emailCanonical String    @unique
@@ -38,6 +45,8 @@ model Organization {
   name        String
   users       User[]
   assets      Asset[]
+  categories  Category[]
+  places      Place[]
   invitations Invitation[]
 }
 
@@ -86,6 +95,37 @@ model Asset {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@unique([organizationId, code])
+}
+
+model Category {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  group          AssetGroup
+  name           String
+  /// The name as compared (common/display-name), so "ERA" and "era" are one.
+  nameKey        String
+
+  @@unique([organizationId, nameKey])
+}
+
+model Place {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  /// Null for a root. The foreign key includes the organization, so a parent
+  /// of another organization cannot be referenced at all.
+  parentId       String?      @db.Uuid
+  parent         Place?       @relation("PlaceTree", fields: [organizationId, parentId], references: [organizationId, id], onDelete: Restrict)
+  children       Place[]      @relation("PlaceTree")
+  name           String
+  /// The name as compared (common/display-name), so "Bodega" and "bodega" are one.
+  nameKey        String
+
+  @@unique([organizationId, id])
+  /// Siblings. Roots are covered by a partial index in the migration, because
+  /// a null parent never collides here.
+  @@unique([organizationId, parentId, nameKey])
 }
 
 model LoginAttempt {
