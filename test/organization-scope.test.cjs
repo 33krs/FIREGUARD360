@@ -49,7 +49,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     path.join(scratch, "node_modules"),
     "dir",
   );
-  const { forOrganization } = require(
+  const { inOrganization } = require(
     path.join(scratch, "organization-scope.js"),
   );
 
@@ -75,15 +75,29 @@ test("an organization scope limits every query and rejects the rest", async (t) 
       ]),
     ),
   });
+  const transactions = [];
+  const settings = [];
+  const tx = {
+    $executeRaw: async (strings, ...values) =>
+      settings.push([strings.join("?"), values]),
+    $queryRaw() {
+      return this === tx;
+    },
+    account: delegate("Account"),
+    asset: delegate("Asset"),
+    auditEvent: delegate("AuditEvent"),
+    invitation: delegate("Invitation"),
+    invitationOutbox: delegate("InvitationOutbox"),
+    user: delegate("User"),
+  };
   const db = {
     $extends(extension) {
       hook = extension.query.$allModels.$allOperations;
       return {
-        $queryRaw: () => {},
-        account: delegate("Account"),
-        asset: delegate("Asset"),
-        invitation: delegate("Invitation"),
-        user: delegate("User"),
+        $transaction: async (work, options) => {
+          transactions.push(options);
+          return work(tx);
+        },
       };
     },
   };
@@ -97,15 +111,74 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     [OWN],
     { not: OTHER },
   ]) {
-    assert.throws(() => forOrganization(db, invalid), /organization/);
+    await assert.rejects(
+      inOrganization(db, invalid, async () => {}),
+      /organization/,
+    );
   }
-  const scope = forOrganization(db, OWN.toUpperCase());
-  assert.deepEqual(Object.keys(scope).sort(), ["asset", "invitation", "user"]);
-  for (const model of Object.values(scope)) {
-    assert.deepEqual(Object.keys(model).sort(), OPERATIONS);
+  assert.deepEqual(transactions, [], "an invalid identifier opens nothing");
+  const options = { isolationLevel: "ReadCommitted" };
+  const scope = await inOrganization(
+    db,
+    OWN.toUpperCase(),
+    async (offered) => {
+      // The transaction names the organization before any work.
+      assert.equal(settings.length, 1);
+      return offered;
+    },
+    options,
+  );
+  assert.deepEqual(transactions, [options]);
+  assert.match(
+    settings[0][0],
+    /set_config\('app\.organization_id', \?, true\)/,
+  );
+  assert.deepEqual(settings[0][1], [OWN]);
+  assert.equal(Object.isFrozen(scope), true);
+  const models = [
+    "account",
+    "asset",
+    "auditEvent",
+    "invitation",
+    "invitationOutbox",
+    "user",
+  ];
+  assert.deepEqual(Object.keys(scope).sort(), ["$queryRaw", ...models]);
+  // Models without an organization column offer only what is needed.
+  const narrow = {
+    account: [
+      "createManyAndReturn",
+      "findMany",
+      "findUnique",
+      "findUniqueOrThrow",
+    ],
+    invitationOutbox: ["create"],
+  };
+  for (const name of models) {
+    assert.deepEqual(
+      Object.keys(scope[name]).sort(),
+      narrow[name] ?? OPERATIONS,
+      name,
+    );
   }
+  assert.equal(scope.$queryRaw(), true, "raw queries stay in the transaction");
   const { asset, invitation, user } = scope;
   const mine = { organizationId: OWN };
+
+  const { account, auditEvent, invitationOutbox } = scope;
+  assert.deepEqual((await auditEvent.findMany()).where, mine);
+  // Without an organization column, arguments pass through unchanged.
+  for (const [operation, args] of [
+    [account.findMany, {}],
+    [
+      account.findUnique,
+      { where: { emailCanonical: "a" }, select: { id: true } },
+    ],
+    [account.createManyAndReturn, { data: [{ emailCanonical: "a" }] }],
+    [invitationOutbox.create, { data: { invitationId: "i" } }],
+  ]) {
+    assert.deepEqual(await operation(args), args);
+  }
 
   // Filtering operations keep the caller's filter and add the organization.
   for (const operation of [
@@ -249,6 +322,17 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     [user.aggregate, { _min: { account: true } }],
     [user.count, { select: { _all: {} } }],
     [user.findUnique, { where: { organizationId_accountId: { account: 1 } } }],
+    [auditEvent.create, { data: { organizationId: OTHER } }],
+    [account.findMany, { include: { users: true } }],
+    [account.findUnique, { where: { id: "a" }, select: { users: true } }],
+    [account.findMany, { where: { users: { some: {} } } }],
+    [account.createManyAndReturn, { data: { users: { create: {} } } }],
+    [account.createManyAndReturn, { data: [{ id: "a" }, { sessions: {} }] }],
+    [
+      invitationOutbox.create,
+      { data: { invitationId: "i" }, include: { invitation: true } },
+    ],
+    [invitationOutbox.create, { data: { invitation: { connect: {} } } }],
   ];
   for (const [operation, args] of rejected) {
     await assert.rejects(
@@ -257,8 +341,25 @@ test("an organization scope limits every query and rejects the rest", async (t) 
       JSON.stringify(args),
     );
   }
+  for (const [model, operation] of [
+    ["Organization", "findMany"],
+    ["Session", "findMany"],
+    ["LoginAttempt", "findMany"],
+    ["Account", "findRaw"],
+  ]) {
+    await assert.rejects(
+      hook({ model, operation, args: {}, query() {} }),
+      /organization scope/,
+      `${model}.${operation}`,
+    );
+  }
   await assert.rejects(
-    hook({ model: "Account", operation: "findMany", args: {}, query() {} }),
+    hook({
+      model: "Account",
+      operation: "upsert",
+      args: { where: { id: "a" }, create: { sessions: {} }, update: {} },
+      query() {},
+    }),
     /organization scope/,
   );
   await assert.rejects(

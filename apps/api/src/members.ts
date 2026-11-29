@@ -1,7 +1,11 @@
-import type { Prisma, PrismaClient, UserRole } from "./generated/prisma/client";
+import type { PrismaClient, UserRole } from "./generated/prisma/client";
 import { assertStillAdministrator } from "./administrator";
 import { recordAudit } from "./audit";
-import { forOrganization } from "./organization-scope";
+import {
+  inOrganization,
+  READ_LIMITS,
+  type OrganizationTransaction,
+} from "./organization-scope";
 import { expireInvitations } from "./pending-invitations";
 
 /** The organization has no member with that identifier. */
@@ -20,25 +24,32 @@ interface RemovalInput {
   removedByAccountId: string;
 }
 
-export async function listMembers(db: PrismaClient, organizationId: string) {
-  const memberships = await forOrganization(db, organizationId).user.findMany({
-    select: { id: true, role: true, accountId: true },
-    orderBy: [{ id: "asc" }],
-  });
-  const accounts = await db.account.findMany({
-    where: {
-      id: { in: memberships.flatMap(({ accountId }) => accountId ?? []) },
+export function listMembers(db: PrismaClient, organizationId: string) {
+  return inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      const memberships = await tx.user.findMany({
+        select: { id: true, role: true, accountId: true },
+        orderBy: [{ id: "asc" }],
+      });
+      const accounts = await tx.account.findMany({
+        where: {
+          id: { in: memberships.flatMap(({ accountId }) => accountId ?? []) },
+        },
+        select: { id: true, emailCanonical: true },
+      });
+      const emails = new Map(
+        accounts.map((account) => [account.id, account.emailCanonical]),
+      );
+      return memberships.map(({ id, role, accountId }) => ({
+        id,
+        email: emails.get(accountId ?? "") ?? null,
+        role,
+      }));
     },
-    select: { id: true, emailCanonical: true },
-  });
-  const emails = new Map(
-    accounts.map((account) => [account.id, account.emailCanonical]),
+    READ_LIMITS,
   );
-  return memberships.map(({ id, role, accountId }) => ({
-    id,
-    email: emails.get(accountId ?? "") ?? null,
-    role,
-  }));
 }
 
 /**
@@ -46,7 +57,7 @@ export async function listMembers(db: PrismaClient, organizationId: string) {
  * again, without a new invitation.
  */
 async function revokeInvitationsOf(
-  tx: Prisma.TransactionClient,
+  tx: OrganizationTransaction,
   input: { organizationId: string; revokedByAccountId: string },
   accountId: string,
 ): Promise<void> {
@@ -89,7 +100,7 @@ const options = { isolationLevel: "ReadCommitted" as const };
  * find the member they act on.
  */
 async function lockMember(
-  tx: Prisma.TransactionClient,
+  tx: OrganizationTransaction,
   organizationId: string,
   actorAccountId: string,
   memberId: string,
@@ -115,33 +126,38 @@ export async function removeMember(
   db: PrismaClient,
   input: RemovalInput,
 ): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const member = await lockMember(
-      tx,
-      input.organizationId,
-      input.removedByAccountId,
-      input.memberId,
-    );
-    if (member.accountId === input.removedByAccountId)
-      throw new OwnMembership("You cannot remove yourself");
-    await tx.user.delete({ where: { id: input.memberId } });
-    if (member.accountId)
-      await revokeInvitationsOf(
+  await inOrganization(
+    db,
+    input.organizationId,
+    async (tx) => {
+      const member = await lockMember(
         tx,
-        {
-          organizationId: input.organizationId,
-          revokedByAccountId: input.removedByAccountId,
-        },
-        member.accountId,
+        input.organizationId,
+        input.removedByAccountId,
+        input.memberId,
       );
-    await recordAudit(tx, {
-      organizationId: input.organizationId,
-      actorAccountId: input.removedByAccountId,
-      action: "member.removed",
-      entityId: input.memberId,
-      before: { accountId: member.accountId, role: member.role },
-    });
-  }, options);
+      if (member.accountId === input.removedByAccountId)
+        throw new OwnMembership("You cannot remove yourself");
+      await tx.user.delete({ where: { id: input.memberId } });
+      if (member.accountId)
+        await revokeInvitationsOf(
+          tx,
+          {
+            organizationId: input.organizationId,
+            revokedByAccountId: input.removedByAccountId,
+          },
+          member.accountId,
+        );
+      await recordAudit(tx, {
+        organizationId: input.organizationId,
+        actorAccountId: input.removedByAccountId,
+        action: "member.removed",
+        entityId: input.memberId,
+        before: { accountId: member.accountId, role: member.role },
+      });
+    },
+    options,
+  );
 }
 
 interface RoleChangeInput {
@@ -161,31 +177,36 @@ export async function changeMemberRole(
   input: RoleChangeInput,
 ): Promise<void> {
   const { organizationId, memberId, role, changedByAccountId } = input;
-  await db.$transaction(async (tx) => {
-    const member = await lockMember(
-      tx,
-      organizationId,
-      changedByAccountId,
-      memberId,
-    );
-    if (member.accountId === changedByAccountId)
-      throw new OwnMembership("You cannot change your own role");
-    if (member.role === role) return;
-    await tx.user.update({ where: { id: memberId }, data: { role } });
-    // Otherwise an invitation sent beforehand could make them one again.
-    if (member.role === "Administrador" && member.accountId)
-      await revokeInvitationsOf(
+  await inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      const member = await lockMember(
         tx,
-        { organizationId, revokedByAccountId: changedByAccountId },
-        member.accountId,
+        organizationId,
+        changedByAccountId,
+        memberId,
       );
-    await recordAudit(tx, {
-      organizationId,
-      actorAccountId: changedByAccountId,
-      action: "member.role_changed",
-      entityId: memberId,
-      before: { role: member.role },
-      after: { role },
-    });
-  }, options);
+      if (member.accountId === changedByAccountId)
+        throw new OwnMembership("You cannot change your own role");
+      if (member.role === role) return;
+      await tx.user.update({ where: { id: memberId }, data: { role } });
+      // Otherwise an invitation sent beforehand could make them one again.
+      if (member.role === "Administrador" && member.accountId)
+        await revokeInvitationsOf(
+          tx,
+          { organizationId, revokedByAccountId: changedByAccountId },
+          member.accountId,
+        );
+      await recordAudit(tx, {
+        organizationId,
+        actorAccountId: changedByAccountId,
+        action: "member.role_changed",
+        entityId: memberId,
+        before: { role: member.role },
+        after: { role },
+      });
+    },
+    options,
+  );
 }

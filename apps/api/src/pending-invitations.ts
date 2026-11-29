@@ -1,6 +1,10 @@
-import type { Prisma, PrismaClient } from "./generated/prisma/client";
+import type { PrismaClient } from "./generated/prisma/client";
 import { recordAudits } from "./audit";
-import { forOrganization } from "./organization-scope";
+import {
+  inOrganization,
+  READ_LIMITS,
+  type OrganizationTransaction,
+} from "./organization-scope";
 
 /** The organization has no pending invitation with that identifier. */
 export class InvitationNotPending extends Error {}
@@ -24,11 +28,17 @@ export function listPendingInvitations(
   db: PrismaClient,
   organizationId: string,
 ) {
-  return forOrganization(db, organizationId).invitation.findMany({
-    where: { consumedAt: null, expiresAt: { gt: new Date() } },
-    select: { id: true, emailCanonical: true, role: true, expiresAt: true },
-    orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
-  });
+  return inOrganization(
+    db,
+    organizationId,
+    (tx) =>
+      tx.invitation.findMany({
+        where: { consumedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true, emailCanonical: true, role: true, expiresAt: true },
+        orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+      }),
+    READ_LIMITS,
+  );
 }
 
 /**
@@ -36,7 +46,7 @@ export function listPendingInvitations(
  * it. The number of statements does not grow with the number of invitations.
  */
 export async function expireInvitations(
-  tx: Prisma.TransactionClient,
+  tx: OrganizationTransaction,
   input: {
     organizationId: string;
     revokedByAccountId: string;
@@ -73,29 +83,34 @@ export async function revokeInvitation(
 ): Promise<void> {
   // Read committed: after waiting for an acceptance, see what it committed.
   const options = { isolationLevel: "ReadCommitted" as const };
-  await db.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<
-      { consumedAt: Date | null; expiresAt: Date }[]
-    >`
+  await inOrganization(
+    db,
+    input.organizationId,
+    async (tx) => {
+      const rows = await tx.$queryRaw<
+        { consumedAt: Date | null; expiresAt: Date }[]
+      >`
       SELECT "consumedAt", "expiresAt" FROM "Invitation"
       WHERE id = ${input.invitationId}::uuid
         AND "organizationId" = ${input.organizationId}::uuid
       FOR UPDATE
     `;
-    const invitation = rows[0];
-    if (!invitation) throw new InvitationNotPending();
-    if (invitation.consumedAt) throw new InvitationAlreadyAccepted();
-    const [{ now }] = await tx.$queryRaw<
-      { now: Date }[]
-    >`SELECT clock_timestamp() AS now`;
-    if (invitation.expiresAt <= now) throw new InvitationNotPending();
-    await expireInvitations(tx, {
-      organizationId: input.organizationId,
-      revokedByAccountId: input.revokedByAccountId,
-      now,
-      invitations: [
-        { id: input.invitationId, expiresAt: invitation.expiresAt },
-      ],
-    });
-  }, options);
+      const invitation = rows[0];
+      if (!invitation) throw new InvitationNotPending();
+      if (invitation.consumedAt) throw new InvitationAlreadyAccepted();
+      const [{ now }] = await tx.$queryRaw<
+        { now: Date }[]
+      >`SELECT clock_timestamp() AS now`;
+      if (invitation.expiresAt <= now) throw new InvitationNotPending();
+      await expireInvitations(tx, {
+        organizationId: input.organizationId,
+        revokedByAccountId: input.revokedByAccountId,
+        now,
+        invitations: [
+          { id: input.invitationId, expiresAt: invitation.expiresAt },
+        ],
+      });
+    },
+    options,
+  );
 }

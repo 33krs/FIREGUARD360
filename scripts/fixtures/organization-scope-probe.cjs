@@ -18,7 +18,7 @@ const {
 } = require("../../apps/api/node_modules/@nestjs/core");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "database.js"));
-const { forOrganization } = require(path.join(root, "organization-scope.js"));
+const { inOrganization } = require(path.join(root, "organization-scope.js"));
 const { AccessGuard, REQUEST_ORGANIZATION, RequirePermission } = require(
   path.join(root, "access.js"),
 );
@@ -26,12 +26,21 @@ const { createSession } = require(path.join(root, "session-service.js"));
 
 const OUTSIDE = /organization scope/;
 const MISSING = { code: "P2025" };
+/** Each call in its own organization transaction. */
+const calls = (db, organizationId, model) =>
+  new Proxy(
+    {},
+    {
+      get: (_, operation) => (args) =>
+        inOrganization(db, organizationId, (tx) => tx[model][operation](args)),
+    },
+  );
 
 /** A tenant of one organization asks for assets by identifier over HTTP. */
 async function checkRoutes(db, mine, other, dualAccountId) {
   class AssetController {
     async get(request) {
-      const { asset } = forOrganization(db, request[REQUEST_ORGANIZATION]);
+      const asset = calls(db, request[REQUEST_ORGANIZATION], "asset");
       const found = await asset.findUnique({
         where: { id: request.params.assetId },
       });
@@ -133,8 +142,9 @@ async function checkRoutes(db, mine, other, dualAccountId) {
     };
     await checkRoutes(db, mine, other, account.id);
     const before = await snapshot();
-    const scope = forOrganization(db, mine.id);
-    const { asset, invitation, user } = scope;
+    const asset = calls(db, mine.id, "asset");
+    const invitation = calls(db, mine.id, "invitation");
+    const user = calls(db, mine.id, "user");
     const foreign = { id: other.asset.id };
 
     // Reads never leave the organization.
@@ -276,25 +286,32 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       user.findMany({ include: { account: true } }),
       OUTSIDE,
     );
-    await assert.rejects(async () => user.findFirst().account(), OUTSIDE);
-    await assert.rejects(
-      async () => user.findFirst().account().users(),
-      OUTSIDE,
-    );
-    await assert.rejects(async () => asset.findFirst().organization(), OUTSIDE);
-    await assert.rejects(async () => invitation.findFirst().outbox(), OUTSIDE);
+    for (const follow of [
+      (tx) => tx.user.findFirst().account(),
+      (tx) => tx.user.findFirst().account().users(),
+      (tx) => tx.asset.findFirst().organization(),
+      (tx) => tx.invitation.findFirst().outbox(),
+      (tx) => tx.account.findUnique({ where: { id: account.id } }).users(),
+    ]) {
+      await assert.rejects(inOrganization(db, mine.id, follow), OUTSIDE);
+    }
     await assert.rejects(
       user.findMany({
         where: { account: { users: { some: { organizationId: other.id } } } },
       }),
       OUTSIDE,
     );
-    assert.equal(user.$parent, undefined);
-    assert.equal(scope.$queryRaw, undefined);
-
+    await inOrganization(db, mine.id, async (tx) => {
+      assert.equal(tx.user.$parent, undefined);
+      assert.equal(tx.$transaction, undefined);
+      assert.equal(tx.$executeRawUnsafe, undefined);
+    });
     assert.equal((await asset.deleteMany()).count, 5);
     assert.deepEqual(await snapshot(), before);
-    assert.throws(() => forOrganization(db, undefined), OUTSIDE);
+    await assert.rejects(
+      inOrganization(db, undefined, async () => {}),
+      OUTSIDE,
+    );
   } finally {
     await db.$disconnect();
   }

@@ -15,7 +15,10 @@ test("existing membership is rejected without changing role or consuming invitat
   const exports = {};
   vm.runInNewContext(output, {
     exports,
-    require: () => ({ digestInvitationToken: () => "hash" }),
+    require: () => ({
+      digestInvitationToken: () => "hash",
+      inOrganization: (db, _organizationId, work) => db.$transaction(work),
+    }),
     Date,
   });
   let writes = 0;
@@ -48,7 +51,10 @@ test("existing membership is rejected without changing role or consuming invitat
   };
   await assert.rejects(
     exports.acceptInvitation(
-      { $transaction: (fn) => fn(tx) },
+      {
+        $queryRaw: async () => [{ organizationId: "org" }],
+        $transaction: (fn) => fn(tx),
+      },
       "token",
       "account",
     ),

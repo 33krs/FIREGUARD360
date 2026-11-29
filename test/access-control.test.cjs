@@ -195,7 +195,13 @@ test("a declared permission requires a member whose role grants it", async (t) =
   let membership = { role: "Administrador" };
   let fails = false;
   const queries = [];
+  const named = [];
+  // The organization transaction offers every operation; only one is used here.
+  const offering = (own = {}) =>
+    new Proxy(own, { get: (target, name) => target[name] ?? (() => {}) });
   const db = {
+    // The query extension has its own test.
+    $extends: () => db,
     $transaction: async (f) =>
       f({
         $queryRaw: async () => [
@@ -206,7 +212,14 @@ test("a declared permission requires a member whose role grants it", async (t) =
             lastActiveAt: now,
           },
         ],
+        $executeRaw: async (_strings, id) => named.push(id),
         session: { update: async () => ({}) },
+        account: offering(),
+        asset: offering(),
+        auditEvent: offering(),
+        invitation: offering(),
+        invitationOutbox: offering(),
+        user: offering(db.user),
       }),
     user: {
       findUnique: async (query) => {
@@ -240,6 +253,8 @@ test("a declared permission requires a member whose role grants it", async (t) =
   const notFound = (error) => error.getStatus() === 404;
 
   assert.equal(await check(), true);
+  // The membership is read inside the organization's transaction.
+  assert.deepEqual(named, [organizationId]);
   assert.equal(request[SESSION_ACCOUNT], "account-1");
   assert.equal(typeof REQUEST_ORGANIZATION, "symbol");
   assert.equal(request[REQUEST_ORGANIZATION], organizationId);
