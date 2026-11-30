@@ -5,6 +5,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   Inject,
@@ -94,6 +95,8 @@ export class AssetController {
 
   @Get(":assetId")
   @RequirePermission("read")
+  // The answer carries the QR token, which can be replaced at any time.
+  @Header("Cache-Control", "no-store")
   async read(
     @Param("assetId") identifier: string,
     @Req() request: OrganizationRequest,
@@ -153,6 +156,7 @@ export class AssetController {
   @Post(":assetId/qr")
   @HttpCode(200)
   @RequirePermission("inventory:manage")
+  @Header("Cache-Control", "no-store")
   async regenerateQr(
     @Param("assetId") identifier: string,
     @Req() request: OrganizationRequest,

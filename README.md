@@ -228,7 +228,8 @@ migración `9c_asset_qr_token` asigna uno a cada activo que ya existía. Se guar
 tal cual, porque por sí solo no da acceso y la etiqueta debe poder imprimirse de
 nuevo. `GET assets/:assetId` lo entrega como `qrToken` a cualquier miembro; la
 lista, las respuestas de creación y de edición y la auditoría no lo incluyen, y
-`POST assets` y `PATCH` ignoran el que se envíe.
+`POST assets` y `PATCH` ignoran el que se envíe. Las respuestas que incluyen el
+token llevan `Cache-Control: no-store`.
 
 Para una etiqueta perdida o dañada, `POST assets/:assetId/qr`, sin cuerpo, con
 el permiso `inventory:manage` y desde el origen de `APP_PUBLIC_URL`, genera un
@@ -244,7 +245,9 @@ organización: exige una sesión válida y responde `organizationId` y `assetId`
 cuando la cuenta puede leer la organización del activo. Un token desconocido,
 mal escrito, reemplazado, de un activo eliminado o de una organización ajena
 responde el mismo 404, de modo que la respuesta no revela si existe. Sin sesión
-responde 403 y, si no puede comprobar la sesión o la membresía, 503.
+responde 403 y, si no puede comprobar la sesión o la membresía, 503. Cuando la
+búsqueda falla, el registro de la API indica el tipo de error y sus códigos, sin
+el token ni el mensaje de la base.
 
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración

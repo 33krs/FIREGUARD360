@@ -161,8 +161,27 @@ test("the lookup route answers 404 or 503, never 403 for a failure", async () =>
     return true;
   });
   assert.deepEqual(logged, []);
-  state.failure = new Error(`permission denied for ${TOKEN}`);
-  await assert.rejects(attempt(), status(503));
-  // Neither the token nor what the database said is logged.
-  assert.deepEqual(plain(logged), [["QR lookup failed", "QrController"]]);
+  // What kind of failure is logged, never the token or what the database said.
+  const logs = async (failure, kind) => {
+    logged.length = 0;
+    state.failure = failure;
+    await assert.rejects(attempt(), status(503));
+    assert.deepEqual(plain(logged), [
+      [`QR lookup failed: ${kind}`, "QrController"],
+    ]);
+  };
+  await logs(
+    Object.assign(new Error(`permission denied for ${TOKEN}`), {
+      name: "PrismaClientKnownRequestError",
+      code: "P2010",
+      meta: { driverAdapterError: { cause: { originalCode: "42501" } } },
+    }),
+    "PrismaClientKnownRequestError P2010 42501",
+  );
+  // Only what reads as a code is repeated.
+  await logs(
+    Object.assign(new Error("failed"), { code: `no such ${TOKEN}` }),
+    "Error",
+  );
+  await logs(`thrown ${TOKEN}`, "unknown");
 });

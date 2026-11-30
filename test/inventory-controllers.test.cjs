@@ -389,6 +389,16 @@ test("place refusals become 400, 403, 404 and 409", async () => {
   }
 });
 
+test("an answer that carries a QR token is not cached", () => {
+  const { controller } = assets();
+  for (const route of ["read", "regenerateQr"])
+    assert.deepEqual(
+      plain(Reflect.getMetadata("__headers__", controller[route])),
+      [{ name: "Cache-Control", value: "no-store" }],
+      route,
+    );
+});
+
 test("assets are read for the organization the guard allowed", async () => {
   const { controller, asset, calls, module, state } = assets();
   assert.deepEqual(plain(await controller.list(request)), {

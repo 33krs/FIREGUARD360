@@ -36,6 +36,24 @@ const seen = async (response) => ({
   body: Buffer.from(await response.arrayBuffer()).toString("utf8"),
 });
 
+/** What the application, running in this process, writes while `use` runs. */
+async function written(use) {
+  const chunks = [];
+  const streams = [process.stdout, process.stderr];
+  const writes = streams.map((stream) => stream.write);
+  for (const stream of streams)
+    stream.write = (chunk, ...rest) => {
+      chunks.push(String(chunk));
+      return writes[streams.indexOf(stream)].call(stream, chunk, ...rest);
+    };
+  try {
+    await use();
+  } finally {
+    streams.forEach((stream, index) => (stream.write = writes[index]));
+  }
+  return chunks.join("");
+}
+
 /** Run without a privilege of the API's role, which is given back after. */
 async function without(db, privilege, use) {
   await db.$executeRawUnsafe(`REVOKE ${privilege} FROM fireguard_app`);
@@ -142,18 +160,19 @@ async function withTakenTokens(db, { token, times }, use) {
             201,
           )
         ).asset;
+      /** Both answers that carry a token say it is not to be cached. */
+      const uncached = async (response) => {
+        const { asset } = await answers(response, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        return asset;
+      };
       const read = async (asset, who = reader) =>
-        (
-          await answers(
-            await send("GET", `/${asset.id}`, undefined, { who }),
-            200,
-          )
-        ).asset;
+        uncached(await send("GET", `/${asset.id}`, undefined, { who }));
       // No body, and so no content type.
       const regenerate = (asset, { body, ...options } = {}) =>
         send("POST", `/${asset.id}/qr`, body, options);
       const renew = async (asset, options) =>
-        (await answers(await regenerate(asset, options), 200)).asset;
+        uncached(await regenerate(asset, options));
       const lookup = (token, who = reader) =>
         call("GET", `/qr/${token}`, { cookie: who?.cookie });
       const finds = async (token, asset, who, organizationId = ours.id) =>
@@ -258,7 +277,12 @@ async function withTakenTokens(db, { token, times }, use) {
       await without(db, `EXECUTE ON FUNCTION ${FUNCTION}`, async () => {
         for (const value of malformed)
           await isNotFound(value, reader, `without the database: ${value}`);
-        await answers(await lookup(token), 503);
+        // The log tells which failure it was, without the token.
+        const logged = await written(async () =>
+          answers(await lookup(token), 503),
+        );
+        assert.match(logged, /QR lookup failed: \w+ P2010 42501/);
+        assert.ok(!logged.includes(token), "The token was logged");
       });
       // The membership, and the session.
       for (const privilege of [`SELECT ON "User"`, `SELECT ON "Session"`])
