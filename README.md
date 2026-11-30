@@ -245,6 +245,10 @@ horaria, y se muestran como `DD-MM-AAAA`; los montos son pesos chilenos enteros.
 La web no guarda datos de la sesión ni del inventario en `localStorage` ni
 `sessionStorage`. Todavía no permite eliminar, dar de baja, buscar ni filtrar.
 
+Antes de cada guardado, la web comprueba que la sesión siga siendo de la cuenta
+que muestra la pantalla, porque otra ventana del navegador puede haberla
+cambiado. Si cambió, no envía nada, descarta lo escrito y lo avisa.
+
 ### En desarrollo
 
 1. Configure en la API `APP_DATABASE_URL` y

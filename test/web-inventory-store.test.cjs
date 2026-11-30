@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createRequire } = require("node:module");
 
-const { AbortController, Response } = globalThis;
+const { AbortController, Response, setImmediate } = globalThis;
 
 // The web's own copy, as its code gets it.
 const { QueryClient, QueryObserver } = createRequire(
@@ -38,6 +38,8 @@ const ANA = {
   organizations: [{ id: ORG, name: "Primera", role: "Administrador" }],
 };
 
+const BETO = { ...ANA, account: { id: "b-1", email: "beto@example.test" } };
+
 const answer = (status, body) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
 
@@ -54,6 +56,11 @@ function server(t, reply) {
 }
 
 const routes = (asked) => asked.map(({ route }) => route);
+
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+const sentToTheInventory = (asked) =>
+  routes(asked).filter((route) => route.includes("/api/v1/organizations/"));
 
 const refusedWith = (status, reason) => (error) => {
   assert.equal(error.name, "ApiError");
@@ -77,6 +84,15 @@ async function watching(t) {
 }
 
 const read = (client, query) => client.fetchQuery({ ...query, retry: false });
+
+/** Answer the session route as Ana, and every other request with `reply`. */
+const signedIn = (t, reply) =>
+  server(t, (path, init) =>
+    path === "/api/v1/session" ? answer(200, ANA) : reply(path, init),
+  );
+
+/** A change typed on a screen of Ana's. */
+const asAna = (change) => ({ account: "a-1", ...change });
 
 test("web: each inventory read carries its organization", async (t) => {
   const {
@@ -192,17 +208,15 @@ test("web: a refusal or nothing found asks about the session again", async (t) =
     for (const attempt of [
       () => read(client, assetsQuery(ORG)),
       () =>
-        saveRecord(client, ORG, {
-          collection: "places",
-          body: { name: "Patio" },
-        }),
+        saveRecord(
+          client,
+          ORG,
+          asAna({ collection: "places", body: { name: "Patio" } }),
+        ),
     ]) {
-      const asked = server(t, (path) =>
-        path === "/api/v1/session" ? answer(200, ANA) : answer(status),
-      );
+      const asked = signedIn(t, () => answer(status));
       await assert.rejects(attempt(), refusedWith(status));
-      assert.equal(asked.length, 2, `${status}`);
-      assert.equal(asked[1].route, "GET /api/v1/session");
+      assert.equal(routes(asked).at(-1), "GET /api/v1/session", `${status}`);
       assert.equal(client.getQueryData(SESSION_KEY).status, "signed-in");
     }
   }
@@ -214,12 +228,12 @@ test("web: a refusal or nothing found asks about the session again", async (t) =
     [answer(503), 503],
     [new TypeError("offline"), null],
   ]) {
-    const asked = server(t, () => reply);
+    const asked = signedIn(t, () => reply);
     await assert.rejects(
-      saveRecord(client, ORG, { collection: "places", body: {} }),
+      saveRecord(client, ORG, asAna({ collection: "places", body: {} })),
       refusedWith(status),
     );
-    assert.equal(asked.length, 1, `${status}`);
+    assert.equal(asked.length, 2, `${status}`);
   }
 });
 
@@ -240,26 +254,32 @@ test("web: a session ended during the inventory leaves nothing of it", async (t)
 
 test("web: a change is sent to its record, and its refusal kept", async (t) => {
   const { saveRecord } = await store();
-  const client = new QueryClient();
-  const asked = server(t, () => answer(201, { asset: ASSET }));
+  const client = await watching(t);
+  const asked = signedIn(t, () => answer(201, { asset: ASSET }));
   const body = { code: "BX-04" };
   assert.deepEqual(
-    await saveRecord(client, ORG, { collection: "assets", body }),
+    await saveRecord(client, ORG, asAna({ collection: "assets", body })),
     { asset: ASSET },
   );
-  await saveRecord(client, ORG, { collection: "categories", id: ID, body });
+  await saveRecord(
+    client,
+    ORG,
+    asAna({ collection: "categories", id: ID, body }),
+  );
   assert.deepEqual(routes(asked), [
+    "GET /api/v1/session",
     `POST ${ROUTE}/assets`,
+    "GET /api/v1/session",
     `PATCH ${ROUTE}/categories/${ID}`,
   ]);
-  for (const { init } of asked) {
+  for (const { init } of [asked[1], asked[3]]) {
     assert.equal(init.headers["content-type"], "application/json");
     assert.deepEqual(JSON.parse(init.body), body);
   }
   const TAKEN = "A place with that name already exists there";
-  server(t, () => answer(409, { statusCode: 409, message: TAKEN }));
+  signedIn(t, () => answer(409, { statusCode: 409, message: TAKEN }));
   await assert.rejects(
-    saveRecord(client, ORG, { collection: "places", body }),
+    saveRecord(client, ORG, asAna({ collection: "places", body })),
     refusedWith(409, TAKEN),
   );
 });
@@ -267,17 +287,19 @@ test("web: a change is sent to its record, and its refusal kept", async (t) => {
 test("web: a success without its record is not reported as saved", async (t) => {
   const { saveRecord } = await store();
   const { saveProblem } = await import("../apps/web/src/inventory/messages.ts");
+  const client = await watching(t);
   // Every change is answered with its record; a proxy's page is not one.
   for (const reply of [
     () => new Response("<!doctype html>", { status: 200 }),
     () => new Response(null, { status: 204 }),
     () => answer(201, "ok"),
   ]) {
-    server(t, reply);
-    const error = await saveRecord(new QueryClient(), ORG, {
-      collection: "assets",
-      body: {},
-    }).then(
+    signedIn(t, reply);
+    const error = await saveRecord(
+      client,
+      ORG,
+      asAna({ collection: "assets", body: {} }),
+    ).then(
       () => assert.fail("reported as saved"),
       (caught) => caught,
     );
@@ -286,4 +308,123 @@ test("web: a success without its record is not reported as saved", async (t) => 
       /^No se pudo confirmar que se guardó\./,
     );
   }
+});
+
+test("web: nothing is sent unless the screen's account still holds the session", async (t) => {
+  const { categoriesQuery, saveRecord } = await store();
+  const { SESSION_KEY } = await session();
+  const { saveProblem } = await import("../apps/web/src/inventory/messages.ts");
+  const change = asAna({ collection: "places", body: { name: "Patio" } });
+  const kept = categoriesQuery(ORG).queryKey;
+  const OTHERS = /^No se guardó: la sesión cambió\./;
+  for (const [reply, said, holds] of [
+    [() => answer(200, BETO), OTHERS, "b-1"],
+    [() => answer(403), OTHERS, undefined],
+    [() => answer(503), /^No se guardó\. El servidor tuvo un problema/, "a-1"],
+    [
+      () => new TypeError("offline"),
+      /^No se guardó\. No se pudo conectar/,
+      "a-1",
+    ],
+  ]) {
+    const client = await watching(t);
+    client.setQueryData(kept, ["kept for Ana"]);
+    const asked = server(t, reply);
+    const error = await saveRecord(client, ORG, change).then(
+      () => assert.fail("sent"),
+      (caught) => caught,
+    );
+    assert.equal(error.name, "NotSent");
+    assert.match(saveProblem(error, "places").message, said);
+    assert.deepEqual(sentToTheInventory(asked), []);
+    assert.equal(client.getQueryData(SESSION_KEY).account?.id, holds);
+    // What was read for Ana goes with Ana, and stays only with Ana.
+    assert.equal(client.getQueryData(kept) === undefined, holds !== "a-1");
+  }
+});
+
+test("web: an answer asked for before a save is not taken for the session now", async (t) => {
+  const { saveRecord } = await store();
+  const { SESSION_KEY } = await session();
+  const client = await watching(t);
+  let early;
+  const replies = [
+    new Promise((resolve) => (early = resolve)),
+    answer(200, BETO),
+  ];
+  const asked = server(t, () => replies.shift() ?? answer(200, BETO));
+  const asking = client.refetchQueries({ queryKey: SESSION_KEY });
+  const saving = saveRecord(
+    client,
+    ORG,
+    asAna({ collection: "places", body: {} }),
+  );
+  const refused = assert.rejects(saving, { name: "NotSent" });
+  setImmediate(() => early(answer(200, ANA)));
+  await Promise.all([refused, asking]);
+  assert.deepEqual(sentToTheInventory(asked), []);
+});
+
+test("web: a second save does not let the first one through unchecked", async (t) => {
+  const { saveRecord } = await store();
+  const client = await watching(t);
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const asked = server(t, async () => {
+    await gate;
+    return answer(200, BETO);
+  });
+  const save = () =>
+    saveRecord(client, ORG, asAna({ collection: "places", body: {} }));
+  const first = assert.rejects(save(), { name: "NotSent" });
+  await turn();
+  const second = assert.rejects(save(), { name: "NotSent" });
+  await turn();
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(sentToTheInventory(asked), []);
+});
+
+test("web: signing out while a save is being checked sends nothing", async (t) => {
+  const { saveRecord } = await store();
+  const { SESSION_KEY, signOut } = await session();
+  const client = await watching(t);
+  // The check is answered before the session closes, and arrives after.
+  let release;
+  const late = new Promise((resolve) => (release = resolve));
+  let closed = false;
+  const asked = server(t, (path) => {
+    if (path === "/api/v1/logout") {
+      closed = true;
+      return answer(204);
+    }
+    return closed ? answer(403) : late.then(() => answer(200, ANA));
+  });
+  const saving = assert.rejects(
+    saveRecord(client, ORG, asAna({ collection: "places", body: {} })),
+    { name: "NotSent" },
+  );
+  await turn();
+  await signOut(client);
+  release();
+  await saving;
+  assert.deepEqual(sentToTheInventory(asked), []);
+  assert.deepEqual(client.getQueryData(SESSION_KEY), {
+    status: "signed-out",
+    ended: false,
+  });
+});
+
+test("web: the session is asked before a save even if the clock stepped back", async (t) => {
+  const { saveRecord } = await store();
+  const client = await watching(t);
+  const earlier = Date.now() - 60_000;
+  t.mock.method(Date, "now", () => earlier);
+  const asked = server(t, () => answer(200, BETO));
+  await assert.rejects(
+    saveRecord(client, ORG, asAna({ collection: "places", body: {} })),
+    { name: "NotSent" },
+  );
+  assert.deepEqual(sentToTheInventory(asked), []);
+  assert.equal(routes(asked)[0], "GET /api/v1/session");
 });

@@ -35,7 +35,7 @@ export function RecordForm(props: RecordFormProps) {
   const { collection, id, read, after, notice, cancel, children } = props;
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { organization, canManage } = useOrganization();
+  const { accountId, organization, canManage } = useOrganization();
   const form = useRef<HTMLFormElement>(null);
   // Set at once, unlike the state of the mutation: a double click sends once.
   const sending = useRef(false);
@@ -71,7 +71,7 @@ export function RecordForm(props: RecordFormProps) {
     }
     sending.current = true;
     save.mutate(
-      { collection, id, body: reading.body },
+      { account: accountId, collection, id, body: reading.body },
       {
         // Neither runs once the form is gone, so a late answer leads nowhere.
         onSuccess: (saved) =>

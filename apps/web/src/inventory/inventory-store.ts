@@ -5,7 +5,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { isRecord } from "../api/answers.ts";
 import { ApiError, request } from "../api/http.ts";
-import { SESSION_KEY } from "../session/session-store.ts";
+import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
 import { readAsset, readAssets } from "./assets/asset.ts";
 import { readCategories } from "./categories/category.ts";
 import type { Collection } from "./messages.ts";
@@ -89,6 +89,8 @@ export const placesQuery = (organizationId: string) => ({
 });
 
 export interface Change {
+  /** Whose screen it was typed on. */
+  account: string;
   collection: Collection;
   /** The record to change; left out to create one. */
   id?: string;
@@ -98,8 +100,9 @@ export interface Change {
 export async function saveRecord(
   client: QueryClient,
   organizationId: string,
-  { collection, id, body }: Change,
+  { account, collection, id, body }: Change,
 ) {
+  await confirmAccount(client, account);
   const saved = await call(client, address(organizationId, collection, id), {
     method: id ? "PATCH" : "POST",
     headers: { "content-type": "application/json" },

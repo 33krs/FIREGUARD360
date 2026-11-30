@@ -1,12 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation, useOutletContext } from "react-router";
 import { Button } from "#components/ui/button";
 import { Problem } from "../components/problem.tsx";
 import { Screen } from "../components/screen.tsx";
 import { serverProblem } from "./messages.ts";
 import { SESSION_KEY, sessionQuery } from "./session-store.ts";
-import type { SignedIn } from "./session.ts";
+import { accountId, type SignedIn } from "./session.ts";
+
+const OTHER_ACCOUNT =
+  "Este navegador ahora usa la sesión de otra cuenta. Revise si sus últimos cambios quedaron guardados.";
 
 /** For the screens inside `SignedInLayout`. */
 export const useSignedIn = () => useOutletContext<SignedIn>();
@@ -24,6 +27,19 @@ export function SignedInLayout() {
       { cancelRefetch: false },
     );
   }, [client, pathname]);
+
+  // Whoever is at this window is told when what it shows becomes another
+  // account's: what was typed on it is gone, and a save already on its way may
+  // or may not have been made. The warning stays on that screen.
+  const account = accountId(session.data);
+  const [shown, setShown] = useState<{
+    account: string | null;
+    warnedAt?: string;
+  }>({ account });
+  if (account && account !== shown.account)
+    setShown({ account, warnedAt: shown.account ? pathname : undefined });
+  else if (shown.warnedAt && shown.warnedAt !== pathname)
+    setShown({ account: shown.account });
 
   if (session.data?.status === "signed-out")
     return <Navigate to="/ingresar" replace />;
@@ -55,6 +71,11 @@ export function SignedInLayout() {
 
   return (
     <>
+      {shown.warnedAt && (
+        <div className="mx-auto w-full max-w-3xl p-4 pb-0">
+          <Problem message={OTHER_ACCOUNT} />
+        </div>
+      )}
       {session.isError && (
         <div className="mx-auto flex w-full max-w-sm flex-col gap-2 p-4 pb-0">
           <Problem

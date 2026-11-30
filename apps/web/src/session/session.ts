@@ -44,6 +44,17 @@ export function sessionFromAnswer(status: number, body: unknown): Session {
   return { status: "signed-in", account, organizations };
 }
 
+/**
+ * Nothing was sent in an account's name: the session is no longer that
+ * account's, or, with a `cause`, it could not be asked whose it is.
+ */
+export class NotSent extends Error {
+  constructor(cause?: unknown) {
+    super("Nothing was sent", { cause });
+    this.name = "NotSent";
+  }
+}
+
 export const accountId = (session: Session | undefined) =>
   session?.status === "signed-in" ? session.account.id : null;
 

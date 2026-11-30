@@ -6,6 +6,7 @@ import { ApiError, request } from "../api/http.ts";
 import {
   accountId,
   followSession,
+  NotSent,
   sessionFromAnswer,
   type Session,
 } from "./session.ts";
@@ -35,6 +36,30 @@ export const sessionQuery = {
     return followSession(previous, next);
   },
 };
+
+/**
+ * Asks the server who is signed in before sending something in an account's
+ * name. The cookie, not the screen, says in whose name a request goes, and a
+ * window that stayed in view has not heard of a sign-in made in another one. A
+ * sign-in between this answer and the request still passes: only the API could
+ * close that.
+ */
+export async function confirmAccount(
+  client: QueryClient,
+  expected: string,
+): Promise<void> {
+  // Asked here, not through the cache: a cancelled query answers with what it
+  // held, which is what is in doubt.
+  const now = await readSession().catch((error: unknown) => {
+    throw new NotSent(error);
+  });
+  // This window too may have signed out while the answer was on its way.
+  const shown = client.getQueryData<Session>(SESSION_KEY);
+  if (accountId(now) === expected && accountId(shown) === expected) return;
+  // The screens ask for themselves, and show what they find.
+  await client.invalidateQueries({ queryKey: SESSION_KEY });
+  throw new NotSent();
+}
 
 export async function signIn(
   client: QueryClient,

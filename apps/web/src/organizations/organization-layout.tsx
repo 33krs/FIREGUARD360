@@ -21,6 +21,8 @@ import {
 } from "./organizations.ts";
 
 export interface OrganizationContext {
+  /** Whose screens these are: a save confirms it first. */
+  accountId: string;
   organization: Organization;
   /** Whether to offer changes to the inventory. */
   canManage: boolean;
@@ -62,6 +64,7 @@ export function OrganizationLayout() {
     );
 
   const context: OrganizationContext = {
+    accountId: account.id,
     organization,
     canManage: canManageInventory(organization.role),
     paths: inventoryPaths(organization.id),

@@ -828,6 +828,75 @@ const MARKED = "No se guardó. Revise los campos marcados.";
     await alerts(NO_ACCESS);
     await absent("ALAMO-01", "ALAMO-02", alamo.name);
 
+    // Another window of this browser changes who is signed in. A window that
+    // stays in view is not told, so each save asks first.
+    const relief = await person([]);
+    await db.user.create({
+      data: {
+        organizationId: station.id,
+        accountId: relief.id,
+        role: "EncargadoMaterial",
+      },
+    });
+    await button("Cerrar sesión").click();
+    await at("/ingresar");
+    await ui.signIn(keeper);
+    await ui.inside(station.name);
+    const other = await newPage();
+    const second = onPage(() => other, origin);
+    await other.goto(`${origin}${home}`);
+    await second.inside(station.name);
+    const takeOver = async (who) => {
+      await second.button("Cerrar sesión").click();
+      await second.at("/ingresar");
+      await second.signIn(who);
+      await second.inside(station.name);
+    };
+    const typed = "A nombre de quien no fue";
+    const form = `${origin}${home}/categorias/nueva`;
+    const writes = () => sent("POST");
+    await page.goto(form);
+    await choose("Grupo", "EPP y ERA");
+    await label("Nombre").fill(typed);
+    await quiet();
+    const before = writes();
+
+    // Who is signed in cannot be asked: nothing is sent, and nothing is lost.
+    await page.route("**/api/v1/session", (route) =>
+      route.fulfill({ status: 503, body: "" }),
+    );
+    await save().click();
+    await alerts(/^No se guardó\. El servidor tuvo un problema/);
+    assert.equal(await label("Nombre").inputValue(), typed);
+    assert.equal(writes(), before);
+    await page.unroute("**/api/v1/session");
+
+    await takeOver(relief);
+    await save().click();
+    await alerts(/ahora usa la sesión de otra cuenta/);
+    await says(relief.email);
+    await absent(keeper.email);
+    assert.equal(await label("Nombre").inputValue(), "");
+    assert.equal(writes(), before);
+    assert.equal(await category(station, typed), null);
+    await fits();
+    // The warning belongs to the screen it happened on.
+    await link("Lugares").click();
+    await heading("Lugares");
+    await none(page.getByRole("alert"));
+
+    // Coming back to a window tells too, and takes what was typed with it.
+    await page.goto(form);
+    await label("Nombre").fill(typed);
+    await quiet();
+    await takeOver(keeper);
+    await ui.comeBack();
+    await alerts(/ahora usa la sesión de otra cuenta/);
+    await says(keeper.email);
+    assert.equal(await label("Nombre").inputValue(), "");
+    assert.equal(writes(), before);
+    await other.close();
+
     await ui.keepsNothing();
     assert.deepEqual(web.problems, []);
     console.log("PASS the inventory screens in Chromium");

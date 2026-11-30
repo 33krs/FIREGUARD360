@@ -1,6 +1,7 @@
 // What a person is told when the inventory cannot be read or saved.
 import { ApiError } from "../api/http.ts";
 import { serverProblem } from "../session/messages.ts";
+import { NotSent } from "../session/session.ts";
 
 /** The kinds of record, as the API addresses them. */
 export type Collection = "assets" | "categories" | "places";
@@ -50,6 +51,13 @@ export function saveProblem(
   error: unknown,
   collection: Collection,
 ): SaveProblem {
+  if (error instanceof NotSent)
+    return {
+      message:
+        error.cause === undefined
+          ? "No se guardó: la sesión cambió."
+          : `No se guardó. ${serverProblem(error.cause)}`,
+    };
   switch (statusOf(error)) {
     case 400:
       return {
