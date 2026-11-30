@@ -69,10 +69,7 @@ async function createRole(name, attributes, memberOf) {
     await db.user.create({
       data: { organizationId: organization, role: "Consulta" },
     });
-    await db.asset.create({
-      data: { organizationId: organization, code: "X", name: "x" },
-    });
-    await db.category.create({
+    const category = await db.category.create({
       data: {
         organizationId: organization,
         group: "EppEra",
@@ -80,8 +77,19 @@ async function createRole(name, attributes, memberOf) {
         nameKey: "x",
       },
     });
-    await db.place.create({
+    const place = await db.place.create({
       data: { organizationId: organization, name: "x", nameKey: "x" },
+    });
+    await db.asset.create({
+      data: {
+        organizationId: organization,
+        code: "X",
+        codeKey: "x",
+        name: "x",
+        categoryId: category.id,
+        placeId: place.id,
+        state: "OPERATIVO",
+      },
     });
     await db.invitation.create({
       data: {
@@ -104,7 +112,7 @@ async function createRole(name, attributes, memberOf) {
         entityId: organization,
       },
     });
-    seed[key] = { invitationId };
+    seed[key] = { invitationId, categoryId: category.id, placeId: place.id };
   }
   // A membership of the second organization, to see whether the API's user can
   // rewrite it through the account it belongs to.
@@ -176,18 +184,6 @@ async function createRole(name, attributes, memberOf) {
   await assert.rejects(
     inA((q) =>
       q(
-        `INSERT INTO "Asset" (id, "organizationId", code, name) VALUES ('${randomUUID()}', '${ids.b}', 'Y', 'y')`,
-      ),
-    ),
-    refused,
-  );
-  await assert.rejects(
-    inA((q) => q(`UPDATE "Asset" SET "organizationId" = '${ids.b}'`)),
-    refused,
-  );
-  await assert.rejects(
-    inA((q) =>
-      q(
         `INSERT INTO "InvitationOutbox" ("invitationId", "encryptedToken") VALUES ('${seed.b.invitationId}', 'x')`,
       ),
     ),
@@ -202,6 +198,9 @@ async function createRole(name, attributes, memberOf) {
     refused,
   );
   for (const statement of [
+    // Complete, with the other organization's category and place: only the
+    // policy can refuse it.
+    `INSERT INTO "Asset" (id, "organizationId", code, "codeKey", name, "categoryId", "placeId", state) VALUES ('${randomUUID()}', '${ids.b}', 'Y', 'y', 'y', '${seed.b.categoryId}', '${seed.b.placeId}', 'OPERATIVO')`,
     `INSERT INTO "Category" (id, "organizationId", "group", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'EppEra', 'y', 'y')`,
     `INSERT INTO "Place" (id, "organizationId", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'y', 'y')`,
   ])
@@ -210,7 +209,7 @@ async function createRole(name, attributes, memberOf) {
       refused,
       statement,
     );
-  for (const table of ["Category", "Place"]) {
+  for (const table of ["Asset", "Category", "Place"]) {
     // Inventory rows are never removed, nor moved between organizations.
     for (const statement of [
       `DELETE FROM "${table}"`,
@@ -223,14 +222,30 @@ async function createRole(name, attributes, memberOf) {
         statement,
       );
   }
+  // An asset keeps the day it was registered; all else about it may change.
+  const fixed = await rows(
+    db,
+    `SELECT attname AS column FROM pg_attribute
+     WHERE attrelid = '"Asset"'::regclass AND attnum > 0 AND NOT attisdropped
+       AND NOT has_column_privilege('fireguard_app', attrelid, attnum, 'UPDATE')
+     ORDER BY 1`,
+  );
+  assert.deepEqual(
+    fixed.map(({ column }) => column),
+    ["createdAt", "id", "organizationId"],
+  );
+  await assert.rejects(
+    inA((q) => q(`UPDATE "Asset" SET "createdAt" = now()`)),
+    /permission denied/,
+  );
   for (const statement of [
+    `UPDATE "Asset" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Category" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Place" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "InvitationOutbox" SET attempts = 99 WHERE "invitationId" = '${seed.b.invitationId}' RETURNING 1`,
     `UPDATE "Invitation" SET "consumedAt" = now() WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "User" SET role = 'Administrador' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `DELETE FROM "User" WHERE "organizationId" = '${ids.b}' RETURNING 1`,
-    `DELETE FROM "Asset" WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Organization" SET id = id WHERE id = '${ids.b}' RETURNING 1`,
   ])
     assert.deepEqual(await inA((q) => q(statement)), [], statement);
@@ -288,7 +303,7 @@ async function createRole(name, attributes, memberOf) {
     `SELECT count(*)::int AS public_can
      FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
      WHERE p.pronamespace = 'public'::regnamespace
-       AND p.proname IN ('enter_organization', 'organization_of_invitation_token', 'claim_due_invitation')
+       AND p.proname IN ('enter_organization', 'organization_of_invitation_token', 'claim_due_invitation', 'organizations_of_account')
        AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'`,
   );
   assert.equal(public_can, 0, "PUBLIC may execute an organization function");
@@ -297,6 +312,7 @@ async function createRole(name, attributes, memberOf) {
     `SELECT enter_organization('${ids.a}')`,
     `SELECT organization_of_invitation_token('rls-a-${suffix}')`,
     `SELECT * FROM claim_due_invitation()`,
+    `SELECT organizations_of_account('${account.id}')`,
   ])
     await assert.rejects(rows(stranger, call), /permission denied/, call);
 
@@ -311,11 +327,40 @@ async function createRole(name, attributes, memberOf) {
     `SELECT organization_of_invitation_token('rls-none-${suffix}') AS missing`,
   );
   assert.equal(missing, null);
+  // Only the identifiers of one account's organizations, and nothing else.
+  const memberships = async (client, accountId) =>
+    (
+      await rows(
+        client,
+        `SELECT organizations_of_account('${accountId}') AS id`,
+      )
+    ).map(({ id }) => id);
+  assert.deepEqual(await memberships(appDb, account.id), [ids.b]);
+  assert.deepEqual(await memberships(appDb, randomUUID()), []);
+  const [{ returns }] = await rows(
+    db,
+    `SELECT pg_get_function_result('organizations_of_account'::regproc) AS returns`,
+  );
+  assert.equal(returns, "SETOF uuid");
 
   // S5: a temporary table cannot stand in for a table the functions read, so
   // nothing the caller defines runs with the owner's privileges.
   await assert.rejects(
     appDb.$transaction(async (tx) => {
+      const stranger = randomUUID();
+      await tx.$executeRawUnsafe(
+        `CREATE TEMP TABLE "User" ("organizationId" uuid, "accountId" uuid) ON COMMIT DROP`,
+      );
+      await tx.$executeRawUnsafe(
+        `INSERT INTO pg_temp."User" VALUES (gen_random_uuid(), '${stranger}')`,
+      );
+      assert.deepEqual(
+        await tx.$queryRawUnsafe(
+          `SELECT organizations_of_account('${stranger}') AS id`,
+        ),
+        [],
+        "a temporary table stood in for the memberships",
+      );
       await tx.$executeRawUnsafe(
         `CREATE TEMP TABLE "Invitation" ("id" uuid, "organizationId" uuid, "consumedAt" timestamp, "expiresAt" timestamp) ON COMMIT DROP`,
       );

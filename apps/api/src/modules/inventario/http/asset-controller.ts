@@ -1,0 +1,149 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Req,
+} from "@nestjs/common";
+import type { PrismaClient } from "../../../generated/prisma/client";
+import {
+  REQUEST_ORGANIZATION,
+  RequirePermission,
+  SESSION_ACCOUNT,
+} from "../../identidad";
+import { NotAnInventoryManager, PlaceNotFound } from "../../organizaciones";
+import {
+  assertTrustedOrigin,
+  readJsonObject,
+} from "../../../common/json-request";
+import { canonicalOrganizationId as canonicalUuid } from "../../../common/organization-scope";
+import {
+  AssetCodeTaken,
+  AssetNotFound,
+  createAsset,
+  InvalidAsset,
+  listAssets,
+  readAsset,
+  updateAsset,
+} from "../aplicacion/assets";
+import { CategoryNotFound } from "../aplicacion/categories";
+
+interface OrganizationRequest {
+  [SESSION_ACCOUNT]?: string;
+  [REQUEST_ORGANIZATION]?: string;
+}
+
+function refusal(error: unknown): unknown {
+  if (error instanceof NotAnInventoryManager) return new ForbiddenException();
+  if (error instanceof InvalidAsset)
+    return new BadRequestException("Invalid request");
+  if (
+    error instanceof AssetNotFound ||
+    error instanceof CategoryNotFound ||
+    error instanceof PlaceNotFound
+  )
+    return new NotFoundException();
+  if (error instanceof AssetCodeTaken)
+    return new ConflictException(error.message);
+  return error;
+}
+
+/** From the guard, never from the raw parameters. */
+function organization(request: OrganizationRequest): string {
+  const organizationId = request[REQUEST_ORGANIZATION];
+  if (!organizationId) throw new ForbiddenException();
+  return organizationId;
+}
+
+/** Both come from the guard, never from the request body or raw parameters. */
+function changer(request: OrganizationRequest) {
+  const organizationId = organization(request);
+  const actorAccountId = request[SESSION_ACCOUNT];
+  if (!actorAccountId) throw new ForbiddenException();
+  return { organizationId, actorAccountId };
+}
+
+/** What cannot be an identifier names no asset. */
+function assetIdentifier(value: string): string {
+  const assetId = canonicalUuid(value);
+  if (!assetId) throw new NotFoundException();
+  return assetId;
+}
+
+@Controller("api/v1/organizations/:organizationId/assets")
+export class AssetController {
+  constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
+
+  /** The newest ones only; searching and paging come later. */
+  @Get()
+  @RequirePermission("read")
+  async list(@Req() request: OrganizationRequest) {
+    return { assets: await listAssets(this.db, organization(request)) };
+  }
+
+  @Get(":assetId")
+  @RequirePermission("read")
+  async read(
+    @Param("assetId") identifier: string,
+    @Req() request: OrganizationRequest,
+  ) {
+    const organizationId = organization(request);
+    const assetId = assetIdentifier(identifier);
+    try {
+      return { asset: await readAsset(this.db, organizationId, assetId) };
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+
+  @Post()
+  @RequirePermission("inventory:manage")
+  async create(
+    @Body() body: unknown,
+    @Req() request: OrganizationRequest,
+    @Headers("content-type") contentType: string | undefined,
+    @Headers("origin") origin: string | undefined,
+  ) {
+    assertTrustedOrigin(origin);
+    const who = changer(request);
+    const fields = readJsonObject(contentType, body);
+    try {
+      return { asset: await createAsset(this.db, { ...who, fields }) };
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+
+  /** Only the fields sent change; null empties an optional one. */
+  @Patch(":assetId")
+  @HttpCode(200)
+  @RequirePermission("inventory:manage")
+  async update(
+    @Param("assetId") identifier: string,
+    @Body() body: unknown,
+    @Req() request: OrganizationRequest,
+    @Headers("content-type") contentType: string | undefined,
+    @Headers("origin") origin: string | undefined,
+  ) {
+    assertTrustedOrigin(origin);
+    const who = changer(request);
+    const assetId = assetIdentifier(identifier);
+    const fields = readJsonObject(contentType, body);
+    try {
+      return {
+        asset: await updateAsset(this.db, { ...who, assetId, fields }),
+      };
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+}

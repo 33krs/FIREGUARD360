@@ -1,0 +1,734 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  fakeDatabase,
+  load,
+  plain,
+} = require("../scripts/fixtures/inventory-load.cjs");
+
+const MODULE = "modules/inventario";
+const shared = load("common/display-name.ts");
+const domain = () =>
+  load(`${MODULE}/dominio/asset.ts`, {
+    "../../../common/display-name": shared,
+  });
+const { canonicalOrganizationId } = load("common/organization-scope.ts", {
+  "../generated/prisma/client": { Prisma: {} },
+});
+
+/** Every value of `cases` is refused for that field. */
+function refuses(field, cases) {
+  const { assetValues } = domain();
+  for (const value of cases)
+    assert.equal(
+      assetValues({ [field]: value }),
+      null,
+      `${field}: ${JSON.stringify(value)} (${typeof value})`,
+    );
+}
+
+/** Each value sent is stored as the second of its pair. */
+function stores(field, cases) {
+  const { assetValues } = domain();
+  for (const [sent, stored] of cases)
+    assert.deepEqual(
+      plain(assetValues({ [field]: sent })),
+      { [field]: stored },
+      `${field}: ${JSON.stringify(sent)}`,
+    );
+}
+
+test("a code is letters, numbers and - _ . / up to 50 characters", () => {
+  const { assetCode } = domain();
+  for (const [typed, stored] of [
+    ["BX-04", "BX-04"],
+    ["bx-04", "bx-04"],
+    ["  BX-04 \n", "BX-04"],
+    ["Ab_9./-", "Ab_9./-"],
+    ["áéíóúüñÁÉÍÓÚÜÑ", "áéíóúüñÁÉÍÓÚÜÑ"],
+    // Typed apart, stored composed.
+    ["Piña-ü", "Piña-ü"],
+    ["x".repeat(50), "x".repeat(50)],
+    ["ñ".repeat(50), "ñ".repeat(50)],
+    ["-", "-"],
+  ])
+    assert.equal(assetCode(typed), stored, JSON.stringify(typed));
+  for (const typed of [
+    "",
+    "   ",
+    "x".repeat(51),
+    "BX 04",
+    "BX\t04",
+    "BX\n04",
+    "BX#04",
+    "BX+04",
+    "BX:04",
+    "BX\\04",
+    "à",
+    "ç",
+    "ß",
+    "Α",
+    "Ａ",
+    "٤",
+    "BX\u000004",
+    "BX​04",
+    "\ud800",
+    "BX-\u{1F692}",
+  ])
+    assert.equal(assetCode(typed), null, JSON.stringify(typed));
+});
+
+test("codes that differ only in case share a key", () => {
+  const { assetCodeKey } = domain();
+  assert.equal(assetCodeKey("BX-04"), "bx-04");
+  assert.equal(assetCodeKey("PIÑA-Ü"), assetCodeKey("piña-ü"));
+  assert.equal(assetCodeKey("ÁRBOL"), "árbol");
+  assert.notEqual(assetCodeKey("arbol"), assetCodeKey("árbol"));
+});
+
+test("a date is a real calendar day from year 1000 to 9999", () => {
+  const { calendarDate } = domain();
+  for (const day of [
+    "1000-01-01",
+    "9999-12-31",
+    "2024-02-29",
+    "2000-02-29",
+    "2026-04-30",
+    "2026-01-31",
+  ])
+    assert.equal(calendarDate(day), day);
+  for (const other of [
+    "2023-02-29",
+    "1900-02-29",
+    "2026-04-31",
+    "2026-13-01",
+    "2026-00-10",
+    "2026-01-00",
+    "2026-01-32",
+    "0999-12-31",
+    "0000-01-01",
+    "10000-01-01",
+    "+002026-01-01",
+    "2026-1-1",
+    "2026/01/01",
+    "01-01-2026",
+    "2026-01-01T00:00:00Z",
+    " 2026-01-01",
+    "2026-01-01\n",
+    "2026-01-01\u0000",
+    "２０２６-01-01",
+    "",
+  ])
+    assert.equal(calendarDate(other), null, JSON.stringify(other));
+});
+
+test("the fields sent are read as they are stored, and nothing else", () => {
+  const { assetValues } = domain();
+  assert.deepEqual(plain(assetValues({})), {});
+  assert.deepEqual(plain(assetValues([])), {});
+  const sent = {
+    code: " BX-04 ",
+    name: "  Pitón   de 38 ",
+    state: "EN_MANTENCION",
+    brand: "Elkhart",
+    model: "Chief",
+    serialNumber: "SN 1",
+    acquisitionDate: "2020-03-01",
+    expiryDate: "2030-03-01",
+    cost: 150000,
+    usefulLifeMonths: 120,
+    residualValue: 1000,
+  };
+  assert.deepEqual(plain(assetValues(sent)), {
+    ...sent,
+    code: "BX-04",
+    name: "Pitón de 38",
+  });
+  // Identifiers are read where the organization is known, the rest ignored.
+  assert.deepEqual(
+    plain(
+      assetValues({
+        id: "x",
+        organizationId: "org-2",
+        categoryId: "c",
+        placeId: "p",
+        codeKey: "y",
+        deletedAt: null,
+        createdAt: "2020-01-01",
+      }),
+    ),
+    {},
+  );
+});
+
+test("optional fields are emptied by null, required ones are not", () => {
+  for (const field of ["code", "name", "state"]) refuses(field, [null]);
+  for (const field of [
+    "brand",
+    "model",
+    "serialNumber",
+    "acquisitionDate",
+    "expiryDate",
+    "cost",
+    "usefulLifeMonths",
+  ])
+    stores(field, [[null, null]]);
+  // An empty residual value is 0.
+  stores("residualValue", [[null, 0]]);
+});
+
+test("names and codes of the wrong type or form are refused", () => {
+  refuses("code", ["", "a b", 3, true, {}, ["BX"]]);
+  for (const field of ["name", "brand", "model", "serialNumber"]) {
+    refuses(field, [
+      "",
+      "   ",
+      "two\nlines",
+      "nul\u0000",
+      "\ud800",
+      "​",
+      "x".repeat(101),
+      3,
+      false,
+      {},
+      ["x"],
+    ]);
+    stores(field, [["x".repeat(100), "x".repeat(100)]]);
+  }
+});
+
+test("only OPERATIVO and EN_MANTENCION can be set", () => {
+  stores("state", [
+    ["OPERATIVO", "OPERATIVO"],
+    ["EN_MANTENCION", "EN_MANTENCION"],
+  ]);
+  refuses("state", [
+    "DE_BAJA",
+    "operativo",
+    "Operativo",
+    "toString",
+    "",
+    1,
+    ["OPERATIVO"],
+  ]);
+});
+
+test("amounts are whole pesos from 0 to 999999999999", () => {
+  for (const field of ["cost", "residualValue"]) {
+    stores(field, [
+      [0, 0],
+      [1, 1],
+      [999_999_999_999, 999_999_999_999],
+    ]);
+    refuses(field, [
+      -1,
+      0.5,
+      1.0000001,
+      1_000_000_000_000,
+      1e300,
+      Infinity,
+      NaN,
+      "10",
+      "",
+      true,
+      {},
+      [10],
+    ]);
+  }
+});
+
+test("a useful life is a whole number of months above zero", () => {
+  stores("usefulLifeMonths", [
+    [1, 1],
+    [2_147_483_647, 2_147_483_647],
+  ]);
+  refuses("usefulLifeMonths", [0, -1, 1.5, 2_147_483_648, 1e300, "12", true]);
+});
+
+test("a date field takes a date as text", () => {
+  for (const field of ["acquisitionDate", "expiryDate"])
+    refuses(field, ["2023-02-29", "", 20200101, {}, ["2020-01-01"]]);
+});
+
+test("the residual value is at most the cost, and 0 without one", () => {
+  const { amountsAgree } = domain();
+  for (const [cost, residual, agree] of [
+    [null, 0, true],
+    [null, 1, false],
+    [0, 0, true],
+    [0, 1, false],
+    [10, 10, true],
+    [10, 11, false],
+    [10, 0, true],
+  ])
+    assert.equal(amountsAgree(cost, residual), agree, `${cost} ${residual}`);
+});
+
+class NotAnInventoryManager extends Error {}
+class PlaceNotFound extends Error {}
+class CategoryNotFound extends Error {}
+
+const CATEGORY = "11111111-1111-4111-8111-111111111111";
+const OTHER_CATEGORY = "22222222-2222-4222-8222-222222222222";
+const PLACE = "33333333-3333-4333-8333-33333333333a";
+const OTHER_PLACE = "44444444-4444-4444-8444-444444444444";
+const FOREIGN = "55555555-5555-4555-8555-555555555555";
+
+function service(assets = []) {
+  const own = (id, organizationId = "org-1") => ({ id, organizationId });
+  const fake = fakeDatabase({
+    asset: assets,
+    category: [own(CATEGORY), own(OTHER_CATEGORY), own(FOREIGN, "org-2")],
+    place: [own(PLACE), own(OTHER_PLACE), own(FOREIGN, "org-2")],
+  });
+  const actorRole = { manages: true };
+  const loaded = load(`${MODULE}/aplicacion/assets.ts`, {
+    ...fake.modules,
+    "../../../common/organization-scope": {
+      ...fake.modules["../../../common/organization-scope"],
+      canonicalOrganizationId,
+    },
+    "../dominio/asset": domain(),
+    "./categories": { CategoryNotFound },
+    "../../organizaciones": {
+      PlaceNotFound,
+      lockOrganization: async (_tx, organizationId) => {
+        fake.log.push(["lock", organizationId]);
+      },
+      assertStillManagesInventory: async (_tx, organizationId, accountId) => {
+        fake.log.push(["recheck", organizationId, accountId]);
+        if (!actorRole.manages) throw new NotAnInventoryManager();
+      },
+      assertPlaceExists: async (tx, organizationId, placeId) => {
+        const place = await tx.place.findFirst({
+          where: { id: placeId, organizationId },
+        });
+        if (!place) throw new PlaceNotFound();
+      },
+    },
+  });
+  return { ...fake, ...loaded, actorRole };
+}
+
+const actor = { organizationId: "org-1", actorAccountId: "account-1" };
+const steps = (log) => log.map(([step]) => step);
+const required = {
+  code: "BX-04",
+  name: "Pitón",
+  categoryId: CATEGORY,
+  placeId: PLACE,
+  state: "OPERATIVO",
+};
+const empty = {
+  brand: null,
+  model: null,
+  serialNumber: null,
+  acquisitionDate: null,
+  expiryDate: null,
+  cost: null,
+  usefulLifeMonths: null,
+  residualValue: 0,
+};
+const full = {
+  ...required,
+  brand: "Elkhart",
+  model: "Chief",
+  serialNumber: "SN-1",
+  acquisitionDate: "2020-03-01",
+  expiryDate: "2030-12-31",
+  cost: 999_999_999_999,
+  usefulLifeMonths: 120,
+  residualValue: 1000,
+};
+
+/** An asset as the database holds it. */
+function row(id, record = {}, organizationId = "org-1") {
+  const values = { ...required, ...empty, ...record };
+  const day = (text) => text && new Date(`${text}T00:00:00.000Z`);
+  return {
+    ...values,
+    id,
+    organizationId,
+    codeKey: values.code.toLowerCase(),
+    acquisitionDate: day(values.acquisitionDate),
+    expiryDate: day(values.expiryDate),
+    cost: values.cost === null ? null : BigInt(values.cost),
+    residualValue: BigInt(values.residualValue),
+    deletedAt: record.deletedAt ?? null,
+  };
+}
+
+const without = (record, ...keys) =>
+  Object.fromEntries(
+    Object.entries(record).filter(([key]) => !keys.includes(key)),
+  );
+
+/** The stored columns a test looks at, with dates and bigints readable. */
+const stored = (asset) =>
+  without(plain(asset), "id", "organizationId", "deletedAt");
+
+test("creating an asset stores its columns and records it", async () => {
+  const { db, createAsset, tables, audit, log, transactions } = service();
+  const created = await createAsset(db, {
+    ...actor,
+    fields: {
+      ...full,
+      code: " BX-04 ",
+      placeId: PLACE.toUpperCase(),
+      organizationId: "org-2",
+      codeKey: "intruder",
+      deletedAt: "2020-01-01",
+    },
+  });
+  assert.deepEqual(plain(created), { id: "new-1", ...full });
+  // In the order the API answers them.
+  assert.deepEqual(Object.keys(created), [
+    "id",
+    "code",
+    "name",
+    "categoryId",
+    "placeId",
+    "state",
+    "brand",
+    "model",
+    "serialNumber",
+    "acquisitionDate",
+    "expiryDate",
+    "cost",
+    "usefulLifeMonths",
+    "residualValue",
+  ]);
+  assert.deepEqual(stored(tables.asset[0]), {
+    ...full,
+    codeKey: "bx-04",
+    acquisitionDate: "2020-03-01T00:00:00.000Z",
+    expiryDate: "2030-12-31T00:00:00.000Z",
+    cost: "999999999999n",
+    residualValue: "1000n",
+  });
+  assert.equal(tables.asset[0].organizationId, "org-1");
+  assert.equal("deletedAt" in tables.asset[0], false);
+  assert.deepEqual(audit, [
+    { ...actor, action: "asset.created", entityId: "new-1", after: full },
+  ]);
+  // The code is checked only once the organization is locked.
+  assert.deepEqual(steps(log), [
+    "lock",
+    "recheck",
+    "category.findFirst",
+    "place.findFirst",
+    "asset.findFirst",
+    "asset.create",
+    "audit",
+  ]);
+  assert.deepEqual(plain(transactions), [
+    { isolationLevel: "ReadCommitted", maxWait: 60_000, timeout: 60_000 },
+  ]);
+});
+
+test("optional fields start empty and the residual value at 0", async () => {
+  const { db, createAsset, audit } = service();
+  const bare = { id: "new-1", ...required, ...empty };
+  assert.deepEqual(
+    plain(await createAsset(db, { ...actor, fields: required })),
+    bare,
+  );
+  const nulls = Object.fromEntries(
+    Object.keys(empty).map((key) => [key, null]),
+  );
+  assert.deepEqual(
+    plain(
+      await createAsset(db, {
+        ...actor,
+        fields: { ...required, ...nulls, code: "BX-05" },
+      }),
+    ),
+    { ...bare, id: "new-2", code: "BX-05" },
+  );
+  assert.deepEqual(audit[0].after, { ...required, ...empty });
+});
+
+test("an incomplete or unusable asset opens no transaction", async () => {
+  const { db, createAsset, InvalidAsset, transactions, audit } = service();
+  const attempts = [
+    ...Object.keys(required).flatMap((field) => [
+      without(required, field),
+      { ...required, [field]: null },
+    ]),
+    { ...required, code: "a b" },
+    { ...required, state: "DE_BAJA" },
+    { ...required, categoryId: "nope" },
+    { ...required, placeId: 3 },
+    { ...required, cost: "10" },
+    { ...required, cost: 10, residualValue: 11 },
+    { ...required, residualValue: 1 },
+    { ...required, cost: null, residualValue: 1 },
+  ];
+  for (const fields of attempts)
+    await assert.rejects(
+      createAsset(db, { ...actor, fields }),
+      (error) => error instanceof InvalidAsset,
+      JSON.stringify(fields),
+    );
+  assert.deepEqual(transactions, []);
+  assert.deepEqual(audit, []);
+});
+
+test("the category and the place must be of the organization", async () => {
+  const { db, createAsset, updateAsset, tables, audit } = service([row("a1")]);
+  for (const [fields, refusal] of [
+    [{ categoryId: FOREIGN }, CategoryNotFound],
+    [{ placeId: FOREIGN }, PlaceNotFound],
+  ]) {
+    await assert.rejects(
+      createAsset(db, {
+        ...actor,
+        fields: { ...required, code: "BX-05", ...fields },
+      }),
+      (error) => error instanceof refusal,
+    );
+    await assert.rejects(
+      updateAsset(db, { ...actor, assetId: "a1", fields }),
+      (error) => error instanceof refusal,
+    );
+  }
+  assert.equal(tables.asset.length, 1);
+  assert.deepEqual(audit, []);
+});
+
+test("a code is unique among the assets not deleted, ignoring case", async () => {
+  const { db, createAsset, AssetCodeTaken, tables, audit } = service([
+    row("a1"),
+    row("a2", { code: "BX-05", deletedAt: new Date(0) }),
+    row("a3", { code: "BX-06" }, "org-2"),
+  ]);
+  for (const code of ["BX-04", "bx-04", " Bx-04 "])
+    await assert.rejects(
+      createAsset(db, { ...actor, fields: { ...required, code } }),
+      (error) =>
+        error instanceof AssetCodeTaken &&
+        error.message === "An asset with that code already exists",
+      code,
+    );
+  assert.deepEqual(audit, []);
+  // A deleted asset's code, and one only another organization uses, are free.
+  for (const code of ["bx-05", "BX-06"])
+    await createAsset(db, { ...actor, fields: { ...required, code } });
+  assert.equal(tables.asset.length, 5);
+});
+
+test("an update changes only what is sent and records before and after", async () => {
+  const { db, updateAsset, tables, audit, log, transactions } = service([
+    row("a1", full),
+  ]);
+  const updated = await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { name: " Pitón de 38 ", brand: null, state: "EN_MANTENCION" },
+  });
+  const after = {
+    ...full,
+    name: "Pitón de 38",
+    brand: null,
+    state: "EN_MANTENCION",
+  };
+  assert.deepEqual(plain(updated), { id: "a1", ...after });
+  assert.deepEqual(stored(tables.asset[0]), {
+    ...after,
+    codeKey: "bx-04",
+    acquisitionDate: "2020-03-01T00:00:00.000Z",
+    expiryDate: "2030-12-31T00:00:00.000Z",
+    cost: "999999999999n",
+    residualValue: "1000n",
+  });
+  assert.deepEqual(audit, [
+    {
+      ...actor,
+      action: "asset.updated",
+      entityId: "a1",
+      before: full,
+      after,
+    },
+  ]);
+  // Neither the category nor the place changed, so neither is looked up.
+  assert.deepEqual(steps(log), [
+    "lock",
+    "recheck",
+    "asset.findFirst",
+    "asset.findFirst",
+    "asset.update",
+    "audit",
+  ]);
+  assert.deepEqual(plain(transactions), [
+    { isolationLevel: "ReadCommitted", maxWait: 60_000, timeout: 60_000 },
+  ]);
+});
+
+test("an update moves an asset and empties its optional fields", async () => {
+  const { db, updateAsset, tables } = service([row("a1", full)]);
+  const nulls = Object.fromEntries(
+    Object.keys(empty).map((key) => [key, null]),
+  );
+  assert.deepEqual(
+    plain(
+      await updateAsset(db, {
+        ...actor,
+        assetId: "a1",
+        fields: {
+          ...nulls,
+          categoryId: OTHER_CATEGORY,
+          placeId: OTHER_PLACE,
+        },
+      }),
+    ),
+    {
+      id: "a1",
+      ...required,
+      ...empty,
+      categoryId: OTHER_CATEGORY,
+      placeId: OTHER_PLACE,
+    },
+  );
+  assert.equal(tables.asset[0].cost, null);
+  assert.equal(tables.asset[0].expiryDate, null);
+  assert.equal(tables.asset[0].residualValue, 0n);
+});
+
+test("every rule applies to the asset an update would leave", async () => {
+  const { db, updateAsset, InvalidAsset, tables, audit } = service([
+    row("a1", { cost: 100, residualValue: 50 }),
+    row("a2", { code: "BX-05" }),
+  ]);
+  const before = plain(tables.asset);
+  for (const [assetId, fields] of [
+    ["a1", { cost: 49 }],
+    ["a1", { cost: null }],
+    ["a1", { residualValue: 101 }],
+    ["a2", { residualValue: 1 }],
+    // Nothing to change, or a value that cannot be.
+    ["a1", {}],
+    ["a1", { organizationId: "org-2", id: "a9" }],
+    ["a1", { code: null }],
+    ["a1", { name: null }],
+    ["a1", { categoryId: null }],
+    ["a1", { placeId: null }],
+    ["a1", { state: null }],
+    ["a1", { state: "DE_BAJA" }],
+    ["a1", { categoryId: "nope" }],
+  ])
+    await assert.rejects(
+      updateAsset(db, { ...actor, assetId, fields }),
+      (error) => error instanceof InvalidAsset,
+      JSON.stringify(fields),
+    );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+  // Together they agree.
+  await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { cost: null, residualValue: null },
+  });
+  assert.equal(tables.asset[0].cost, null);
+});
+
+test("asking for what an asset already has changes nothing", async () => {
+  const { db, updateAsset, audit, log } = service([row("a1", full)]);
+  const same = await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { ...full, code: " BX-04 ", categoryId: CATEGORY.toUpperCase() },
+  });
+  assert.deepEqual(plain(same), { id: "a1", ...full });
+  assert.deepEqual(steps(log), ["lock", "recheck", "asset.findFirst"]);
+  assert.deepEqual(audit, []);
+});
+
+test("an update cannot take another's code, only change its own case", async () => {
+  const { db, updateAsset, AssetCodeTaken, tables } = service([
+    row("a1"),
+    row("a2", { code: "BX-05" }),
+  ]);
+  await assert.rejects(
+    updateAsset(db, { ...actor, assetId: "a1", fields: { code: "bx-05" } }),
+    (error) => error instanceof AssetCodeTaken,
+  );
+  await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { code: "bx-04" },
+  });
+  assert.equal(tables.asset[0].code, "bx-04");
+});
+
+test("a missing, deleted or foreign asset is not found", async () => {
+  const { db, updateAsset, readAsset, AssetNotFound, audit } = service([
+    row("a1", { deletedAt: new Date(0) }),
+    row("a2", {}, "org-2"),
+  ]);
+  for (const assetId of ["a1", "a2", "missing"]) {
+    await assert.rejects(
+      readAsset(db, "org-1", assetId),
+      (error) => error instanceof AssetNotFound,
+      assetId,
+    );
+    await assert.rejects(
+      updateAsset(db, { ...actor, assetId, fields: { name: "Mía" } }),
+      (error) => error instanceof AssetNotFound,
+      assetId,
+    );
+  }
+  assert.deepEqual(audit, []);
+});
+
+test("the list is the newest 50 assets not deleted", async () => {
+  const { db, listAssets, readAsset, log, transactions } = service([
+    row("a1", full),
+    row("a2", { code: "BX-05", deletedAt: new Date(0) }),
+  ]);
+  assert.deepEqual(plain(await listAssets(db, "org-1")), [
+    { id: "a1", ...full },
+  ]);
+  assert.deepEqual(log, [
+    [
+      "asset.findMany",
+      {
+        where: { deletedAt: null },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      },
+    ],
+  ]);
+  assert.deepEqual(plain(await readAsset(db, "org-1", "a1")), {
+    id: "a1",
+    ...full,
+  });
+  assert.deepEqual(plain(transactions), [
+    { maxWait: 60_000, timeout: 60_000 },
+    { maxWait: 60_000, timeout: 60_000 },
+  ]);
+});
+
+test("whoever stopped managing inventory changes no asset", async () => {
+  const { db, createAsset, updateAsset, actorRole, tables, audit, log } =
+    service([row("a1")]);
+  actorRole.manages = false;
+  for (const attempt of [
+    () => createAsset(db, { ...actor, fields: { ...required, code: "BX-05" } }),
+    () => updateAsset(db, { ...actor, assetId: "a1", fields: { name: "x" } }),
+    // Not even to learn what is there or what is taken.
+    () => createAsset(db, { ...actor, fields: required }),
+    () => updateAsset(db, { ...actor, assetId: "no", fields: { name: "x" } }),
+  ])
+    await assert.rejects(
+      attempt(),
+      (error) => error instanceof NotAnInventoryManager,
+    );
+  assert.equal(tables.asset.length, 1);
+  assert.deepEqual(audit, []);
+  assert.deepEqual(
+    [...new Set(steps(log))],
+    ["lock", "recheck"],
+    "nothing is read or written after the refusal",
+  );
+});

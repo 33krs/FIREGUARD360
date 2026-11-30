@@ -33,6 +33,11 @@ necesita `CREATEROLE`. Si la migración falla por no tenerlo, otórguelo y márq
 como revertida antes de reintentar, con `corepack pnpm --filter @fireguard/api
 exec prisma migrate resolve --rolled-back 9_row_level_security`.
 
+La migración `9b_inventory_assets` se detiene sin cambiar nada si la tabla de
+activos ya tiene filas, porque no tienen categoría, lugar ni estado. Retírelas,
+márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
+migrate resolve --rolled-back 9b_inventory_assets` y vuelva a migrar.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
@@ -146,6 +151,10 @@ antes de llegar a la API. No hay recuperación de contraseña.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
 de la cuenta continúan.
 
+`GET /api/v1/session` dice de quién es la sesión: `account` (`id` y `email`) y
+`organizations` (`id`, `name` y `role` de cada una), ordenadas por nombre. Solo
+requiere una sesión válida; sin organizaciones, la lista está vacía.
+
 Las categorías y los lugares del inventario usan rutas bajo
 `/api/v1/organizations/:organizationId/`, disponibles con el login habilitado.
 Cualquier miembro puede leerlos. Crear y modificar exige el rol `Administrador`
@@ -181,6 +190,26 @@ el lugar superior o ambos; `"parentId": null` lo convierte en raíz. El nombre e
 único entre los lugares del mismo nivel, raíces incluidas, sin distinguir
 mayúsculas (409). Un lugar no puede moverse dentro de sí mismo ni de uno que
 contiene (409).
+
+Los activos usan la misma dirección base, con las mismas condiciones de acceso.
+`GET assets` lista los 50 más recientes y `GET assets/:assetId` entrega uno; los
+eliminados no aparecen y responden 404. `POST assets` crea uno y exige `code`,
+`name`, `categoryId`, `placeId` y `state`. `PATCH assets/:assetId` cambia solo
+los campos enviados, y las reglas se aplican al activo que resulta. Los demás
+campos son opcionales y `null` los vacía. La auditoría registra el activo
+completo, antes y después de cada cambio.
+
+- `code`: de 1 a 50 letras (de la `a` a la `z`, `á`, `é`, `í`, `ó`, `ú`, `ü` y
+  `ñ`, en minúscula o mayúscula), números y `-`, `_`, `.` o `/`. Se guarda como
+  se escribe, sin espacios en los extremos, y es único entre los activos no
+  eliminados de la organización sin distinguir mayúsculas (409).
+- `name`, `brand`, `model` y `serialNumber`: la regla de los nombres.
+- `state`: `OPERATIVO` o `EN_MANTENCION`.
+- `acquisitionDate` y `expiryDate`: una fecha real `AAAA-MM-DD`, de los años
+  1000 a 9999.
+- `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
+  es 0 si no se indica, no supera el costo y sin costo debe ser 0.
+- `usefulLifeMonths`: meses, un número entero mayor que 0.
 
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
@@ -228,10 +257,11 @@ organización dentro de una transacción que declara cuál es
 (`app.organization_id`). La seguridad a nivel de fila (RLS) de PostgreSQL
 limita a esa organización todo lo que lee y escribe, incluidas las consultas
 SQL directas, y una extensión de Prisma filtra además miembros, invitaciones,
-activos, categorías, lugares y auditoría. Solo dos funciones de la base leen
+activos, categorías, lugares y auditoría. Solo tres funciones de la base leen
 fuera de una
-organización: la que encuentra la organización de una invitación por su token y
-la que toma el próximo correo pendiente. Las cuentas, las sesiones y los
+organización: la que encuentra la organización de una invitación por su token,
+la que toma el próximo correo pendiente y la que da los identificadores de las
+organizaciones de una cuenta. Las cuentas, las sesiones y los
 intentos de login no pertenecen a ninguna organización: la API los alcanza sin
 ese límite. Los identificadores de cuentas y organizaciones no pueden
 cambiarse. La política protege contra consultas que olvidan filtrar, no contra

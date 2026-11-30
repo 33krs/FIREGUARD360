@@ -84,6 +84,20 @@ const tree = () => [
   row("x1", "Ajeno", null, "org-2"),
 ];
 
+test("a place can be required to be of the organization", async () => {
+  const { db, modules, assertPlaceExists, PlaceNotFound } = service(tree());
+  const { inOrganization } = modules["../../../common/organization-scope"];
+  await inOrganization(db, "org-1", async (tx) => {
+    await assertPlaceExists(tx, "org-1", "p2");
+    for (const placeId of ["x1", "missing"])
+      await assert.rejects(
+        assertPlaceExists(tx, "org-1", placeId),
+        (error) => error instanceof PlaceNotFound,
+        placeId,
+      );
+  });
+});
+
 test("creating a root or a child stores it and records it", async () => {
   const { db, createPlace, tables, audit, log, transactions } = service();
   const root = await createPlace(db, {

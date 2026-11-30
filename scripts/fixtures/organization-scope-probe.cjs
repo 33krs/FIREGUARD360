@@ -50,7 +50,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
   class AssetController {
     async get(request) {
       const asset = calls(appDb, request[REQUEST_ORGANIZATION], "asset");
-      const found = await asset.findUnique({
+      const found = await asset.findFirst({
         where: { id: request.params.assetId },
       });
       if (!found) throw new NotFoundException();
@@ -119,11 +119,30 @@ async function checkRoutes(db, mine, other, dualAccountId) {
     async function seed(name, role) {
       const { id } = await db.organization.create({ data: { name } });
       // The same person belongs to both organizations.
-      await db.user.create({
+      const member = await db.user.create({
         data: { organizationId: id, accountId: account.id, role },
       });
+      const nameKey = name.toLowerCase();
+      const category = await db.category.create({
+        data: { organizationId: id, group: "EppEra", name, nameKey },
+      });
+      const place = await db.place.create({
+        data: { organizationId: id, name, nameKey },
+      });
+      // What every new asset of this organization needs besides its code.
+      const columns = {
+        name,
+        categoryId: category.id,
+        placeId: place.id,
+        state: "OPERATIVO",
+      };
       const asset = await db.asset.create({
-        data: { organizationId: id, code: `${name}-1`, name },
+        data: {
+          ...columns,
+          organizationId: id,
+          code: `${name}-1`,
+          codeKey: `${nameKey}-1`,
+        },
       });
       const invitation = await db.invitation.create({
         data: {
@@ -134,7 +153,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
           expiresAt: new Date(Date.now() + 60_000),
         },
       });
-      return { id, asset, invitation };
+      return { id, member, category, place, columns, asset, invitation };
     }
     const mine = await seed("Mine", "Operador");
     const other = await seed("Other", "Administrador");
@@ -154,74 +173,68 @@ async function checkRoutes(db, mine, other, dualAccountId) {
     const asset = calls(appDb, mine.id, "asset");
     const invitation = calls(appDb, mine.id, "invitation");
     const user = calls(appDb, mine.id, "user");
-    const foreign = { id: other.asset.id };
+    // Memberships offer every operation, assets only what the application does.
+    const foreign = { id: other.member.id };
+    const compound = (organizationId) => ({
+      organizationId_accountId: { organizationId, accountId: account.id },
+    });
+    const ids = (rows) => rows.map((row) => row.id);
 
     // Reads never leave the organization.
-    assert.deepEqual(
-      (await asset.findMany()).map((row) => row.code),
-      ["Mine-1"],
-    );
-    assert.equal(await asset.count(), 1);
-    assert.deepEqual(await asset.count({ select: { _all: true } }), {
+    assert.deepEqual(ids(await user.findMany()), [mine.member.id]);
+    assert.equal(await user.count(), 1);
+    assert.deepEqual(await user.count({ select: { _all: true } }), {
       _all: 1,
     });
-    assert.equal(await asset.findUnique({ where: foreign }), null);
-    assert.equal(await asset.findFirst({ where: foreign }), null);
+    assert.equal(await user.findUnique({ where: foreign }), null);
+    assert.equal(await user.findFirst({ where: foreign }), null);
     assert.equal(
-      await asset.findFirst({ where: { organizationId: other.id } }),
+      await user.findFirst({ where: { organizationId: other.id } }),
       null,
     );
-    assert.equal(
-      await asset.findUnique({
-        where: {
-          organizationId_code: { organizationId: other.id, code: "Other-1" },
-        },
-      }),
-      null,
-    );
-    await assert.rejects(asset.findUniqueOrThrow({ where: foreign }), MISSING);
-    await assert.rejects(asset.findFirstOrThrow({ where: foreign }), MISSING);
+    assert.equal(await user.findUnique({ where: compound(other.id) }), null);
+    await assert.rejects(user.findUniqueOrThrow({ where: foreign }), MISSING);
+    await assert.rejects(user.findFirstOrThrow({ where: foreign }), MISSING);
     assert.deepEqual(
-      (
-        await asset.findMany({
-          where: { OR: [{ organizationId: other.id }, { code: "Mine-1" }] },
-        })
-      ).map((row) => row.code),
-      ["Mine-1"],
+      ids(
+        await user.findMany({
+          where: {
+            OR: [{ organizationId: other.id }, { id: mine.member.id }],
+          },
+        }),
+      ),
+      [mine.member.id],
     );
     // A cursor is looked up on its own: it must not resolve a foreign row.
     for (const cursor of [
       foreign,
-      { organizationId_code: { organizationId: other.id, code: "Other-1" } },
-      { id: other.asset.id, name: "Other" },
+      compound(other.id),
+      { id: other.member.id, role: "Administrador" },
     ]) {
-      const query = { cursor, orderBy: [{ name: "desc" }, { id: "asc" }] };
-      assert.equal(await asset.count(query), 0);
-      assert.deepEqual(await asset.findMany(query), []);
-      assert.equal(await asset.findFirst(query), null);
+      const query = { cursor, orderBy: [{ role: "desc" }, { id: "asc" }] };
+      assert.equal(await user.count(query), 0);
+      assert.deepEqual(await user.findMany(query), []);
+      assert.equal(await user.findFirst(query), null);
       assert.equal(
-        (await asset.aggregate({ ...query, _count: true }))._count,
+        (await user.aggregate({ ...query, _count: true }))._count,
         0,
       );
     }
-    for (const cursor of [
-      { id: mine.asset.id },
-      { organizationId_code: { organizationId: mine.id, code: "Mine-1" } },
-    ]) {
-      assert.equal(await asset.count({ cursor }), 1);
+    for (const cursor of [{ id: mine.member.id }, compound(mine.id)]) {
+      assert.equal(await user.count({ cursor }), 1);
       assert.deepEqual(
-        await asset.findMany({
+        await user.findMany({
           cursor,
-          distinct: ["name"],
-          orderBy: { name: "asc" },
-          select: { code: true },
+          distinct: ["role"],
+          orderBy: { role: "asc" },
+          select: { id: true },
         }),
-        [{ code: "Mine-1" }],
+        [{ id: mine.member.id }],
       );
     }
-    assert.equal((await asset.aggregate({ _count: true }))._count, 1);
+    assert.equal((await user.aggregate({ _count: true }))._count, 1);
     assert.deepEqual(
-      (await asset.groupBy({ by: ["organizationId"], _count: true })).map(
+      (await user.groupBy({ by: ["organizationId"], _count: true })).map(
         (row) => row.organizationId,
       ),
       [mine.id],
@@ -238,48 +251,91 @@ async function checkRoutes(db, mine, other, dualAccountId) {
     );
 
     // Rows of another organization cannot be changed or removed.
-    const rename = { name: "changed" };
+    const demote = { role: "Consulta" };
     assert.equal(
-      (await asset.updateMany({ where: foreign, data: rename })).count,
+      (await user.updateMany({ where: foreign, data: demote })).count,
       0,
     );
     assert.deepEqual(
-      await asset.updateManyAndReturn({ where: foreign, data: rename }),
+      await user.updateManyAndReturn({ where: foreign, data: demote }),
       [],
     );
     await assert.rejects(
-      asset.update({ where: foreign, data: rename }),
+      user.update({ where: foreign, data: demote }),
       MISSING,
     );
-    await assert.rejects(asset.delete({ where: foreign }), MISSING);
-    assert.equal((await asset.deleteMany({ where: foreign })).count, 0);
-    const upserted = await asset.upsert({
+    await assert.rejects(user.delete({ where: foreign }), MISSING);
+    assert.equal((await user.deleteMany({ where: foreign })).count, 0);
+    const upserted = await user.upsert({
       where: foreign,
-      create: { code: "Mine-2", name: "created" },
-      update: rename,
+      create: demote,
+      update: demote,
     });
     assert.equal(upserted.organizationId, mine.id);
-    assert.notEqual(upserted.id, other.asset.id);
+    assert.notEqual(upserted.id, other.member.id);
 
     // Own rows work, and creations belong to the organization.
-    const updated = await asset.update({
-      where: { id: mine.asset.id },
-      data: rename,
+    const updated = await user.update({
+      where: { id: mine.member.id },
+      data: { role: "EncargadoMaterial" },
     });
-    assert.equal(updated.name, "changed");
-    const created = await asset.create({
-      data: { code: "Mine-3", name: "created" },
-    });
+    assert.equal(updated.role, "EncargadoMaterial");
+    const created = await user.create({ data: demote });
     assert.equal(created.organizationId, mine.id);
-    await asset.createMany({ data: [{ code: "Mine-4", name: "created" }] });
-    const [returned] = await asset.createManyAndReturn({
-      data: { code: "Mine-5", name: "created" },
-    });
+    await user.createMany({ data: [demote] });
+    const [returned] = await user.createManyAndReturn({ data: demote });
     assert.equal(returned.organizationId, mine.id);
     await assert.rejects(
-      asset.create({
-        data: { organizationId: other.id, code: "Other-2", name: "x" },
+      user.create({ data: { organizationId: other.id, role: "Consulta" } }),
+      OUTSIDE,
+    );
+    await assert.rejects(
+      user.update({
+        where: { id: mine.member.id },
+        data: { organizationId: other.id },
       }),
+      OUTSIDE,
+    );
+
+    // Assets are listed, found, added and changed, within the organization.
+    await inOrganization(appDb, mine.id, async (tx) => {
+      assert.deepEqual(Object.keys(tx.asset).sort(), [
+        "create",
+        "findFirst",
+        "findMany",
+        "update",
+      ]);
+    });
+    const codes = (rows) => rows.map((row) => row.code);
+    const theirs = { id: other.asset.id };
+    assert.deepEqual(codes(await asset.findMany()), ["Mine-1"]);
+    assert.equal(await asset.findFirst({ where: theirs }), null);
+    assert.equal(
+      await asset.findFirst({ where: { organizationId: other.id } }),
+      null,
+    );
+    assert.deepEqual(
+      codes(
+        await asset.findMany({
+          where: { OR: [{ organizationId: other.id }, { code: "Mine-1" }] },
+        }),
+      ),
+      ["Mine-1"],
+    );
+    assert.deepEqual(await asset.findMany({ cursor: theirs }), []);
+    await assert.rejects(
+      asset.update({ where: theirs, data: { name: "changed" } }),
+      MISSING,
+    );
+    const changed = await asset.update({
+      where: { id: mine.asset.id },
+      data: { name: "changed" },
+    });
+    assert.equal(changed.name, "changed");
+    const added = { ...mine.columns, code: "Mine-2", codeKey: "mine-2" };
+    assert.equal((await asset.create({ data: added })).organizationId, mine.id);
+    await assert.rejects(
+      asset.create({ data: { ...added, organizationId: other.id } }),
       OUTSIDE,
     );
     await assert.rejects(
@@ -289,6 +345,27 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       }),
       OUTSIDE,
     );
+    // Its category and place must be of the same organization.
+    for (const foreignColumn of [
+      { categoryId: other.category.id },
+      { placeId: other.place.id },
+    ]) {
+      await assert.rejects(
+        asset.create({
+          data: {
+            ...added,
+            code: "Mine-3",
+            codeKey: "mine-3",
+            ...foreignColumn,
+          },
+        }),
+        { code: "P2003" },
+      );
+      await assert.rejects(
+        asset.update({ where: { id: mine.asset.id }, data: foreignColumn }),
+        { code: "P2003" },
+      );
+    }
 
     // Relations and the unrestricted client are out of reach.
     await assert.rejects(
@@ -299,6 +376,8 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       (tx) => tx.user.findFirst().account(),
       (tx) => tx.user.findFirst().account().users(),
       (tx) => tx.asset.findFirst().organization(),
+      (tx) => tx.asset.findFirst().category(),
+      (tx) => tx.asset.findFirst().place(),
       (tx) => tx.invitation.findFirst().outbox(),
       (tx) => tx.account.findUnique({ where: { id: account.id } }).users(),
     ]) {
@@ -315,7 +394,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       assert.equal(tx.$transaction, undefined);
       assert.equal(tx.$executeRawUnsafe, undefined);
     });
-    assert.equal((await asset.deleteMany()).count, 5);
+    assert.equal((await user.deleteMany()).count, 5);
     assert.deepEqual(await snapshot(), before);
     await assert.rejects(
       inOrganization(appDb, undefined, async () => {}),

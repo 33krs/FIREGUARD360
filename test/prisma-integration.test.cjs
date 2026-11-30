@@ -39,6 +39,8 @@ const PROBES = [
   ["Member removal", "member-removal-probe.cjs"],
   ["Member role change", "member-role-probe.cjs"],
   ["Categories and places", "inventory-probe.cjs"],
+  ["Assets", "asset-probe.cjs"],
+  ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],
@@ -182,12 +184,12 @@ test(
     const match = /^127\.0\.0\.1:(\d+)\s*$/.exec(port.stdout);
     assert.ok(match, "Database port is not bound to loopback");
     const databaseUrl = `postgresql://fireguard_test:${password}@127.0.0.1:${match[1]}/fireguard_test`;
-    const prisma = (args, url = databaseUrl) =>
+    const prisma = (args, url = databaseUrl, cwd = api) =>
       spawnSync(
         process.execPath,
         [path.join(api, "node_modules/prisma/build/index.js"), ...args],
         {
-          cwd: api,
+          cwd,
           env: { ...env, DATABASE_URL: url },
           encoding: "utf8",
           timeout: 30000,
@@ -416,28 +418,88 @@ test(
         assert.equal(dropTrigger.status, 0, dropTrigger.stderr);
       }
     });
+    // The identifiers of this section, numbered.
+    const uuid = (n) =>
+      `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    /** Organization 1 or 2 has category 5x and place 6x. */
+    const insertAsset = (n, organization, code, columns = {}) => {
+      const row = {
+        id: `'${uuid(n)}'`,
+        organizationId: `'${uuid(organization)}'`,
+        code: `'${code}'`,
+        codeKey: `'${code.toLowerCase()}'`,
+        name: `'Asset ${n}'`,
+        categoryId: `'${uuid(50 + organization)}'`,
+        placeId: `'${uuid(60 + organization)}'`,
+        state: `'OPERATIVO'`,
+        ...columns,
+      };
+      const names = Object.keys(row).map((column) => `"${column}"`);
+      return `INSERT INTO "Asset" (${names}) VALUES (${Object.values(row)})`;
+    };
     const setup = sql(`
       INSERT INTO "Organization" ("id", "name") VALUES
         ('00000000-0000-4000-8000-000000000001', 'First'),
         ('00000000-0000-4000-8000-000000000002', 'Second');
-      INSERT INTO "Asset" ("id", "organizationId", "code", "name") VALUES
-        ('00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000001', 'A-1', 'One'),
-        ('00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-000000000002', 'A-1', 'Two');
+      INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES
+        ('${uuid(51)}', '${uuid(1)}', 'EppEra', 'ERA', 'era'),
+        ('${uuid(52)}', '${uuid(2)}', 'EppEra', 'ERA', 'era');
+      INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES
+        ('${uuid(61)}', '${uuid(1)}', 'Bodega', 'bodega'),
+        ('${uuid(62)}', '${uuid(2)}', 'Bodega', 'bodega');
+      ${insertAsset(11, 1, "A-1")};
+      ${insertAsset(12, 2, "A-1")};
     `);
     assert.equal(
       setup.status,
       0,
-      "Could not create test organizations and assets",
+      `Could not create test organizations and assets ${setup.stderr}`,
     );
-    const duplicate = sql(
-      `INSERT INTO "Asset" ("id", "organizationId", "code", "name") VALUES ('00000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-000000000001', 'A-1', 'Duplicate')`,
+    const refuses = (statement, constraint) => {
+      const result = sql(statement);
+      assert.notEqual(result.status, 0, `Accepted: ${statement}`);
+      assert.match(result.stderr, new RegExp(`"${constraint}"`), statement);
+    };
+    // I-04: one code per organization, ignoring case, until it is deleted.
+    refuses(insertAsset(13, 1, "a-1"), "Asset_organizationId_codeKey_key");
+    const reused = sql(
+      `UPDATE "Asset" SET "deletedAt" = now() WHERE "id" = '${uuid(11)}'; ${insertAsset(13, 1, "a-1")}`,
     );
-    assert.notEqual(
-      duplicate.status,
-      0,
-      "Duplicate asset code was accepted within one organization",
+    assert.equal(reused.status, 0, reused.stderr);
+    refuses(insertAsset(15, 1, "A-1"), "Asset_organizationId_codeKey_key");
+    // A category or a place of another organization cannot be referenced, and
+    // one an asset uses cannot be removed.
+    for (const [column, other] of [
+      ["categoryId", uuid(52)],
+      ["placeId", uuid(62)],
+    ])
+      refuses(
+        insertAsset(16, 1, "B-1", { [column]: `'${other}'` }),
+        `Asset_organizationId_${column}_fkey`,
+      );
+    refuses(
+      `DELETE FROM "Category" WHERE "id" = '${uuid(51)}'`,
+      "Asset_organizationId_categoryId_fkey",
     );
-    assert.match(duplicate.stderr, /Asset_organizationId_code_key/);
+    refuses(
+      `DELETE FROM "Place" WHERE "id" = '${uuid(61)}'`,
+      "Asset_organizationId_placeId_fkey",
+    );
+    const most = "999999999999";
+    for (const [columns, constraint] of [
+      [{ cost: "-1" }, "Asset_cost_check"],
+      [{ cost: "1000000000000" }, "Asset_cost_check"],
+      [{ residualValue: "-1" }, "Asset_residualValue_check"],
+      [{ cost: "10", residualValue: "11" }, "Asset_residualValue_check"],
+      [{ residualValue: "1" }, "Asset_residualValue_check"],
+      [{ usefulLifeMonths: "0" }, "Asset_usefulLifeMonths_check"],
+      [{ usefulLifeMonths: "-1" }, "Asset_usefulLifeMonths_check"],
+    ])
+      refuses(insertAsset(16, 1, "B-1", columns), constraint);
+    const limits = sql(
+      `${insertAsset(16, 1, "B-1", { cost: most, residualValue: most, usefulLifeMonths: "1" })}; ${insertAsset(17, 1, "B-2", { cost: "0", residualValue: "0" })}`,
+    );
+    assert.equal(limits.status, 0, limits.stderr);
     const orphan = sql(
       `INSERT INTO "User" ("id", "organizationId") VALUES ('00000000-0000-4000-8000-000000000014', '00000000-0000-4000-8000-000000000099')`,
     );
@@ -604,5 +666,87 @@ test(
     );
     assert.equal(scopedRoles.status, 0);
     assert.match(scopedRoles.stdout, /\b2\b/);
+
+    await check("Assets migration refuses a database with assets", () => {
+      // The migrations as they were before this one.
+      const earlier = fs.mkdtempSync(
+        path.join(os.tmpdir(), "fireguard-earlier-"),
+      );
+      t.after(() => fs.rmSync(earlier, { recursive: true, force: true }));
+      fs.cpSync(path.join(api, "prisma"), path.join(earlier, "prisma"), {
+        recursive: true,
+      });
+      fs.copyFileSync(
+        path.join(api, "prisma.config.ts"),
+        path.join(earlier, "prisma.config.ts"),
+      );
+      fs.symlinkSync(
+        path.join(api, "node_modules"),
+        path.join(earlier, "node_modules"),
+        "dir",
+      );
+      const migrations = path.join(earlier, "prisma/migrations");
+      for (const entry of fs.readdirSync(migrations, { withFileTypes: true }))
+        if (entry.isDirectory() && entry.name >= "9b_")
+          fs.rmSync(path.join(migrations, entry.name), { recursive: true });
+
+      assert.equal(sql('CREATE DATABASE "fireguard_assets"').status, 0);
+      const url = databaseUrl.replace(/\/fireguard_test$/, "/fireguard_assets");
+      const succeeds = (result) => {
+        assert.ifError(result.error);
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout;
+      };
+      succeeds(prisma(["migrate", "deploy"], url, earlier));
+      succeeds(
+        sql(
+          `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(1)}', 'First');
+           INSERT INTO "Asset" ("id", "organizationId", "code", "name") VALUES ('${uuid(11)}', '${uuid(1)}', 'A-1', 'One')`,
+          "fireguard_assets",
+        ),
+      );
+      const state = () => {
+        const schema = succeeds(
+          docker([
+            "exec",
+            name,
+            "pg_dump",
+            "--schema-only",
+            "-U",
+            "fireguard_test",
+            "-d",
+            "fireguard_assets",
+          ]),
+        );
+        const data = succeeds(
+          sql(
+            `SELECT (SELECT json_agg(t) FROM "Organization" t), (SELECT json_agg(t) FROM "Asset" t)`,
+            "fireguard_assets",
+          ),
+        );
+        assert.match(schema, /CREATE TABLE public\."Asset"/);
+        assert.match(data, /"A-1"/);
+        // pg_dump guards its output with a key that is new every time.
+        return schema.replace(/^\\(un)?restrict .*$/gm, "") + data;
+      };
+      const before = state();
+      const refused = prisma(["migrate", "deploy"], url);
+      assert.ifError(refused.error);
+      assert.notEqual(refused.status, 0, "The assets migration ran");
+      assert.match(
+        refused.stdout + refused.stderr,
+        /"Asset" has rows[\s\S]*Nothing was changed/,
+      );
+      assert.equal(state(), before, "The refused migration changed something");
+      // Once the rows are gone, the operator can apply it.
+      succeeds(sql('DELETE FROM "Asset"', "fireguard_assets"));
+      succeeds(
+        prisma(
+          ["migrate", "resolve", "--rolled-back", "9b_inventory_assets"],
+          url,
+        ),
+      );
+      succeeds(prisma(["migrate", "deploy"], url));
+    });
   },
 );

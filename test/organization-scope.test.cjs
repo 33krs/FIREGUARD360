@@ -149,6 +149,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   // column, and the inventory ones, whose rows are never removed.
   const inventory = ["create", "findFirst", "findMany", "update"];
   const narrow = {
+    asset: inventory,
     category: inventory,
     place: inventory,
     account: [
@@ -174,8 +175,15 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   assert.deepEqual((await auditEvent.findMany()).where, mine);
 
   // S2: inventory rows are filtered here too, not only by the database.
-  for (const model of [scope.category, scope.place])
+  for (const model of [asset, scope.category, scope.place]) {
     assert.deepEqual((await model.findMany()).where, mine);
+    assert.deepEqual((await model.findFirst()).where, mine);
+    assert.deepEqual((await model.update({ where: { id: "a" } })).where, {
+      id: "a",
+      AND: [mine],
+    });
+    assert.deepEqual((await model.create({ data: {} })).data, mine);
+  }
   // Without an organization column, arguments pass through unchanged.
   for (const [operation, args] of [
     [account.findMany, {}],
@@ -201,10 +209,10 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "updateMany",
     "updateManyAndReturn",
   ]) {
-    assert.deepEqual((await asset[operation]()).where, mine, operation);
-    const filter = { OR: [{ organizationId: OTHER }, { code: "X" }] };
+    assert.deepEqual((await user[operation]()).where, mine, operation);
+    const filter = { OR: [{ organizationId: OTHER }, { role: "X" }] };
     assert.deepEqual(
-      (await asset[operation]({ where: filter })).where,
+      (await user[operation]({ where: filter })).where,
       { AND: [filter, mine] },
       operation,
     );
@@ -217,21 +225,21 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "update",
   ]) {
     assert.deepEqual(
-      (await asset[operation]({ where: { id: "a" } })).where,
+      (await user[operation]({ where: { id: "a" } })).where,
       { id: "a", AND: [mine] },
       operation,
     );
   }
   const compound = {
-    organizationId_code: { organizationId: OTHER, code: "X" },
+    organizationId_accountId: { organizationId: OTHER, accountId: "X" },
   };
   assert.deepEqual(
     (
-      await asset.findUnique({
-        where: { ...compound, AND: { name: "n" } },
+      await user.findUnique({
+        where: { ...compound, AND: { role: "n" } },
       })
     ).where,
-    { ...compound, AND: [{ name: "n" }, mine] },
+    { ...compound, AND: [{ role: "n" }, mine] },
   );
   assert.deepEqual(
     (await user.findUnique({ where: { organizationId_accountId: {} } })).where,
@@ -239,52 +247,52 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   );
 
   // Creations belong to the organization.
-  assert.deepEqual((await asset.create({ data: { code: "X" } })).data, {
-    code: "X",
+  assert.deepEqual((await user.create({ data: { role: "X" } })).data, {
+    role: "X",
     ...mine,
   });
   for (const operation of ["createMany", "createManyAndReturn"]) {
     assert.deepEqual(
-      (await asset[operation]({ data: [{ code: "X" }, { ...mine }] })).data,
-      [{ code: "X", ...mine }, mine],
+      (await user[operation]({ data: [{ role: "X" }, { ...mine }] })).data,
+      [{ role: "X", ...mine }, mine],
     );
-    assert.deepEqual((await asset[operation]({ data: { code: "X" } })).data, {
-      code: "X",
+    assert.deepEqual((await user[operation]({ data: { role: "X" } })).data, {
+      role: "X",
       ...mine,
     });
   }
-  const upserted = await asset.upsert({
+  const upserted = await user.upsert({
     where: { id: "a" },
-    create: { code: "X" },
-    update: { name: "n" },
+    create: { role: "X" },
+    update: { role: "n" },
   });
   assert.deepEqual(upserted.where, { id: "a", AND: [mine] });
-  assert.deepEqual(upserted.create, { code: "X", ...mine });
-  assert.deepEqual(upserted.update, { name: "n" });
+  assert.deepEqual(upserted.create, { role: "X", ...mine });
+  assert.deepEqual(upserted.update, { role: "n" });
 
   // Prisma resolves a cursor apart from the filter, so it is limited too.
   for (const operation of ["findMany", "findFirst", "count", "aggregate"]) {
     assert.deepEqual(
-      (await asset[operation]({ cursor: { id: "a", organizationId: OTHER } }))
+      (await user[operation]({ cursor: { id: "a", organizationId: OTHER } }))
         .cursor,
       { id: "a", ...mine },
       operation,
     );
-    assert.equal("cursor" in (await asset[operation]()), false, operation);
+    assert.equal("cursor" in (await user[operation]()), false, operation);
   }
 
   // Allowed shapes pass through.
-  await asset.findMany({
-    select: { id: true, code: true },
-    omit: { name: false },
-    orderBy: [{ code: "asc" }],
+  await user.findMany({
+    select: { id: true, role: true },
+    omit: { accountId: false },
+    orderBy: [{ role: "asc" }],
     cursor: { id: "a" },
-    distinct: ["code"],
+    distinct: ["role"],
     take: 1,
     skip: 1,
   });
-  await asset.count({ select: { _all: true, code: true } });
-  await asset.aggregate({ _count: true, _min: { code: true } });
+  await user.count({ select: { _all: true, role: true } });
+  await user.aggregate({ _count: true, _min: { role: true } });
   await user.groupBy({
     by: ["role"],
     having: { role: { in: ["Consulta"] } },
@@ -298,19 +306,25 @@ test("an organization scope limits every query and rejects the rest", async (t) 
 
   sent.length = 0;
   const rejected = [
-    [asset.create, { data: { code: "X", organizationId: OTHER } }],
-    [asset.createMany, { data: [{ code: "X" }, { organizationId: OTHER }] }],
-    [asset.create, { data: { code: "X", organization: { connect: {} } } }],
-    [asset.update, { where: { id: "a" }, data: { organizationId: OTHER } }],
-    [asset.updateMany, { data: { organizationId: { set: OTHER } } }],
+    [user.create, { data: { role: "X", organizationId: OTHER } }],
+    [user.createMany, { data: [{ role: "X" }, { organizationId: OTHER }] }],
+    [user.create, { data: { role: "X", organization: { connect: {} } } }],
+    [user.update, { where: { id: "a" }, data: { organizationId: OTHER } }],
+    [user.updateMany, { data: { organizationId: { set: OTHER } } }],
     [
-      asset.upsert,
+      user.upsert,
       { where: { id: "a" }, create: {}, update: { organizationId: OTHER } },
     ],
     [
-      asset.upsert,
+      user.upsert,
       { where: { id: "a" }, create: { organizationId: OTHER }, update: {} },
     ],
+    [asset.create, { data: { code: "X", organizationId: OTHER } }],
+    [asset.update, { where: { id: "a" }, data: { organizationId: OTHER } }],
+    [asset.findFirst, { include: { category: true } }],
+    [asset.findMany, { select: { place: true } }],
+    [asset.findMany, { where: { category: { is: {} } } }],
+    [asset.create, { data: { place: { connect: {} } } }],
     [user.findMany, { include: { account: true } }],
     [user.findMany, { select: { account: true } }],
     [user.findUnique, { where: { id: "a" }, select: { account: {} } }],

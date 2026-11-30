@@ -36,9 +36,9 @@ function useCases(errors, results) {
   const module = Object.fromEntries(
     Object.entries(results).map(([name, result]) => [
       name,
-      async (_db, input) => {
+      async (_db, ...inputs) => {
         if (state.failure) throw state.failure;
-        calls.push([name, plain(input)]);
+        calls.push([name, ...plain(inputs)]);
         return result;
       },
     ]),
@@ -110,6 +110,35 @@ function places() {
     },
   );
   return { controller: new PlaceController({}), place, ...service };
+}
+
+class PlaceNotFound extends Error {}
+class CategoryNotFound extends Error {}
+
+function assets() {
+  const asset = { id: ID, code: "BX-04" };
+  const service = useCases(
+    ["InvalidAsset", "AssetNotFound", "AssetCodeTaken"],
+    {
+      listAssets: [asset],
+      readAsset: asset,
+      createAsset: asset,
+      updateAsset: asset,
+    },
+  );
+  const { AssetController } = load(
+    "modules/inventario/http/asset-controller.ts",
+    {
+      "@nestjs/common": nest,
+      "../../identidad": identidad,
+      "../../organizaciones": { NotAnInventoryManager, PlaceNotFound },
+      "../../../common/json-request": jsonRequest,
+      "../../../common/organization-scope": { canonicalOrganizationId },
+      "../aplicacion/assets": service.module,
+      "../aplicacion/categories": { CategoryNotFound },
+    },
+  );
+  return { controller: new AssetController({}), asset, ...service };
 }
 
 /** Every change needs a trusted origin and a JSON object, in that order. */
@@ -354,6 +383,109 @@ test("place refusals become 400, 403, 404 and 409", async () => {
       state.failure = new module[name]();
       await assert.rejects(attempt(), status(404, "Not Found"));
     }
+    state.failure = new Error("database down");
+    await assert.rejects(attempt(), (error) => error === state.failure);
+  }
+});
+
+test("assets are read for the organization the guard allowed", async () => {
+  const { controller, asset, calls, module, state } = assets();
+  assert.deepEqual(plain(await controller.list(request)), {
+    assets: [asset],
+  });
+  assert.deepEqual(plain(await controller.read(ID.toUpperCase(), request)), {
+    asset,
+  });
+  assert.deepEqual(calls, [
+    ["listAssets", "org-1"],
+    ["readAsset", "org-1", ID],
+  ]);
+  await assert.rejects(controller.list({}), status(403));
+  await assert.rejects(controller.read(ID, {}), status(403));
+  for (const id of ["nope", "", `${ID}0`, "\ud800", "\u0000"])
+    await assert.rejects(
+      controller.read(id, request),
+      status(404),
+      JSON.stringify(id),
+    );
+  assert.equal(calls.length, 2);
+  state.failure = new module.AssetNotFound();
+  await assert.rejects(controller.read(ID, request), status(404, "Not Found"));
+});
+
+test("creating an asset passes what was sent, and who sent it", async () => {
+  const { controller, asset, calls } = assets();
+  const send = (body, ...rest) => controller.create(body, ...rest);
+  await refusesUntrusted(send, calls);
+  const body = {
+    code: "BX-04",
+    organizationId: "org-2",
+    actorAccountId: "intruder",
+  };
+  assert.deepEqual(plain(await send(body, request, JSON_TYPE, ORIGIN)), {
+    asset,
+  });
+  assert.deepEqual(calls, [
+    [
+      "createAsset",
+      { organizationId: "org-1", actorAccountId: "account-1", fields: body },
+    ],
+  ]);
+});
+
+test("changing an asset needs its id", async () => {
+  const { controller, asset, calls } = assets();
+  const send = (body, ...rest) => controller.update(ID, body, ...rest);
+  await refusesUntrusted(send, calls);
+  await assert.rejects(
+    controller.update("nope", { name: "x" }, request, JSON_TYPE, ORIGIN),
+    status(404),
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(
+    plain(
+      await controller.update(
+        ID.toUpperCase(),
+        { name: "x", id: "other", assetId: "other" },
+        request,
+        JSON_TYPE,
+        ORIGIN,
+      ),
+    ),
+    { asset },
+  );
+  assert.deepEqual(calls, [
+    [
+      "updateAsset",
+      {
+        organizationId: "org-1",
+        actorAccountId: "account-1",
+        assetId: ID,
+        fields: { name: "x", id: "other", assetId: "other" },
+      },
+    ],
+  ]);
+});
+
+test("asset refusals become 400, 403, 404 and 409", async () => {
+  const { controller, module, state } = assets();
+  const create = () => controller.create({}, request, JSON_TYPE, ORIGIN);
+  const update = () => controller.update(ID, {}, request, JSON_TYPE, ORIGIN);
+  for (const attempt of [create, update]) {
+    state.failure = new module.InvalidAsset();
+    await assert.rejects(attempt(), status(400, "Invalid request"));
+    state.failure = new module.AssetCodeTaken();
+    await assert.rejects(attempt(), status(409, "AssetCodeTaken"));
+    for (const missing of [
+      new module.AssetNotFound(),
+      new CategoryNotFound(),
+      new PlaceNotFound(),
+    ]) {
+      state.failure = missing;
+      await assert.rejects(attempt(), status(404, "Not Found"));
+    }
+    state.failure = new NotAnInventoryManager();
+    await assert.rejects(attempt(), status(403, "Forbidden"));
     state.failure = new Error("database down");
     await assert.rejects(attempt(), (error) => error === state.failure);
   }

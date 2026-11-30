@@ -5,6 +5,7 @@ export {
   assertStillManagesInventory,
 } from "./aplicacion/inventory-manager";
 export { lockOrganization } from "./aplicacion/organization-lock";
+export { PlaceNotFound, assertPlaceExists } from "./aplicacion/places";
 export {
   InvitationConflict,
   InvitationLimitReached,
@@ -23,5 +24,6 @@ export { InvitationSenderModule } from "./http/invitation-sender-module";
 export { MemberModule } from "./http/member-module";
 export { PendingInvitationModule } from "./http/pending-invitation-module";
 export { PlaceModule } from "./http/place-module";
+export { SessionModule } from "./http/session-module";
 export { createConfiguredOutboxCipher } from "./infraestructura/outbox-encryption";
 export { createConfiguredSmtpMailer } from "./infraestructura/smtp-mailer";

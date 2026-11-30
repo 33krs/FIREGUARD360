@@ -14,6 +14,14 @@ enum UserRole {
   Consulta
 }
 
+/// Whether a piece of the inventory can be used. DE_BAJA comes with a date and a
+/// reason, which no route sets yet.
+enum AssetState {
+  OPERATIVO
+  EN_MANTENCION
+  DE_BAJA
+}
+
 /// The three fixed groups of the inventory; every category belongs to one.
 enum AssetGroup {
   MaterialMayor
@@ -87,14 +95,35 @@ model User {
   @@index([accountId])
 }
 
+/// One physical piece. Its code is unique among those not deleted, ignoring
+/// case: a partial index in the migration, which Prisma cannot declare. The
+/// migration also checks the amounts.
 model Asset {
-  id             String       @id @default(uuid()) @db.Uuid
-  organizationId String       @db.Uuid
-  code           String
-  name           String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-
-  @@unique([organizationId, code])
+  id               String       @id @default(uuid()) @db.Uuid
+  organizationId   String       @db.Uuid
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  code             String
+  /// The code as compared (common/display-name), so "BX-04" and "bx-04" are one.
+  codeKey          String
+  name             String
+  /// Both foreign keys include the organization, as a place's parent does.
+  categoryId       String       @db.Uuid
+  category         Category     @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
+  placeId          String       @db.Uuid
+  place            Place        @relation(fields: [organizationId, placeId], references: [organizationId, id], onDelete: Restrict)
+  state            AssetState
+  brand            String?
+  model            String?
+  serialNumber     String?
+  acquisitionDate  DateTime?    @db.Date
+  expiryDate       DateTime?    @db.Date
+  /// Whole Chilean pesos.
+  cost             BigInt?
+  residualValue    BigInt       @default(0)
+  usefulLifeMonths Int?
+  createdAt        DateTime     @default(now())
+  /// Set when it was registered by mistake: it is no longer listed.
+  deletedAt        DateTime?
 }
 
 model Category {
@@ -105,7 +134,9 @@ model Category {
   name           String
   /// The name as compared (common/display-name), so "ERA" and "era" are one.
   nameKey        String
+  assets         Asset[]
 
+  @@unique([organizationId, id])
   @@unique([organizationId, nameKey])
 }
 
@@ -121,6 +152,7 @@ model Place {
   name           String
   /// The name as compared (common/display-name), so "Bodega" and "bodega" are one.
   nameKey        String
+  assets         Asset[]
 
   @@unique([organizationId, id])
   /// Siblings. Roots are covered by a partial index in the migration, because
