@@ -27,7 +27,7 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Speci
 
 - T1 [S2, S3 categories and places, S5, S7] delegated (context backstop) — complete (c8b3e2c, 048e324) — model, categories and places; `Risk: items 1, 2`
 - T2 [S2 assets, S3, S5, S7] delegated (context backstop) — complete (42c776f, c622915, 18b317b, 2707a5f) — assets and the session route; `Risk: items 1, 2`
-- T3 [S1, S4, S7] pending — web base, login, choosing an organization; `Risk: item 5`
+- T3 [S1, S4, S7] delegated (context backstop), correction inline — complete (6949a56, 9db8755, 4fedead, 4346d99) — web base, login, choosing an organization; `Risk: items 2, 4, 5`
 - T4 [S4, S5, S7] pending — inventory screens and the browser test
 
 ## Log
@@ -61,3 +61,17 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Speci
 - L20 (2026-11-30, T2, awaiting the user): the plan says audit records hold identifiers, roles and dates; asset records keep the whole asset before and after, with name, brand, model and serial number.
 - L21 (2026-11-30, review): from `76c07d6` the six commits are high risk (31 files, 3,570 changed lines). The user granted the native review ("1"; risk, resilience and reliability): approved and acknowledged at `914f179`. Non-blocking: `GET /api/v1/session` reads each organization in its own transaction, one after another, so it grows with their number and fails as a whole (R4-001, R3-002); an asset set to `DE_BAJA` outside the application can be edited out of it (R3-001, see L19).
 - L22 (2026-11-30, delivery): asked whether to publish `feat/inventory-assets` with a size exception, keeping the asset audit records (L20) and the rules of L17 as they are, the user answered "si, hazlo". The plan's sentence on what audit records hold now says so.
+- L23 (2026-11-30): "PR 78 mergeado". Merged as `fb404a7`; `feat/web-login` created from it. CI on `main` passed.
+- L24 (2026-11-30, T3, finding before writing): the API loads login only with an `https:` `APP_PUBLIC_URL` (`common/public-url.ts`), and S1 makes that the Vite address in development, so Vite must serve HTTPS there. The rule of the API stays as it is. T3 needs downloads from `registry.npmjs.org` and `ui.shadcn.com`; asked for authorization before them.
+- L25 (2026-11-30, authorization): asked to allow anonymous downloads without install scripts from `registry.npmjs.org` (React 19, Vite, Tailwind CSS 4, React Router, TanStack Query, shadcn with its helpers, the Vite local certificate plugin) and from `ui.shadcn.com` (button, input, label and card through the shadcn CLI), the user answered "Sí, ambas (Recomendado)". The registry shows no install scripts on the direct packages; `cn` is published by shadcn with provenance.
+- L26 (2026-11-30, T3 route and assumptions): one bounded writer (context backstop). The web declares the types of the responses it reads, and the API and `packages/shared` stay unchanged (settles L5 for now); web paths are in Spanish like `/invitacion`; one organization opens directly and none shows a message; the development proxy forwards `/api` and `/invitacion`; `lucide-react` is pinned to a release older than a week.
+- L27 (2026-11-30, T3, writer done, `Risk: items 2, 4, 5`): `apps/web` with login, closing the session, organization choice and a minimal organization home; about 1,700 authored changed lines plus lockfile and generated components. Reported: all checks clean, unit 165 pass, 1 skipped; integration 36/36; the parent repeated the unit tests with the same result. `lucide-react`, `tw-animate-css` and `radix-ui` were not needed. Independent verification pending. Noted: a 403 from `GET /api/v1/session` reads as signed out, so a failed session lookup looks like an ended session; the organization home has no link to switch organization (for T4).
+- L28 (2026-11-30, T3 verification):
+  - Independent verification confirmed the writer's numbers and found one blocker, B1: when the session lookup failed, the guard answered 403, so "Cerrar sesión" was reported done while the cookie and the session stayed.
+  - Correction, inline: the guard answers 503 when it cannot check a session; 403 now means there is no valid one. This changes L26 ("the API stays unchanged"). README says so; the verifier's probes for B1, offline behaviour and the 20 s limit were added.
+  - Checks after it: typecheck, architecture, eslint and prettier clean; unit 166 pass, 1 skipped; integration 36/36. Recheck of B1 pending.
+  - Not blockers, left open: other tabs of the same browser are not told when the session changes (N1); the Vite development server also serves other files of the repository, `docs_plan/` included, to pages on localhost (N4); the login email and password stay in memory for some minutes (N10); a failed membership lookup still answers 403; no link to switch organization (T4).
+- L29 (2026-11-30, T3 close):
+  - Recheck: B1 closed with its original reproduction; the correction showed no defect of its own, and 403 and 503 stay apart under load.
+  - It found the browser probe failing about once in nine runs, from a race in the probe itself; fixed, and the integration suite passed twice more, 36/36.
+  - Four commits: the guard fix, the session logic, the screens and the browser probe. Each one alone passes typecheck, lint, architecture and the unit tests (153, 165, 166, 166).
