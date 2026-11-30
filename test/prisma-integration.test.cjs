@@ -295,23 +295,22 @@ test(
         }),
       );
     if (process.env.FIREGUARD_BROWSER_INTEGRATION === "1")
-      await check("Invitation page browser", () =>
-        runProbe(
-          "Invitation page browser",
-          path.join(
-            __dirname,
-            "../scripts/fixtures/invitation-page-browser-probe.cjs",
-          ),
-          {
+      for (const [title, file, options] of [
+        ["Invitation page browser", "invitation-page-browser-probe.cjs"],
+        // Starts the web's dev server as well.
+        ["Web login browser", "web-login-browser-probe.cjs", { limit: 120000 }],
+      ])
+        await check(title, () =>
+          runProbe(title, path.join(__dirname, "../scripts/fixtures", file), {
             env: {
               ...env,
               DATABASE_URL: databaseUrl,
               APP_DATABASE_URL: appDatabaseUrl,
               RUNTIME_DIR: runtimeDir,
             },
-          },
-        ),
-      );
+            ...options,
+          }),
+        );
     const diff = prisma([
       "migrate",
       "diff",
