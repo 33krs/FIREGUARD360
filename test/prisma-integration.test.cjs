@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
 const { randomBytes } = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -40,6 +41,7 @@ const PROBES = [
   ["Member role change", "member-role-probe.cjs"],
   ["Categories and places", "inventory-probe.cjs"],
   ["Assets", "asset-probe.cjs"],
+  ["QR codes", "qr-probe.cjs"],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],
@@ -248,6 +250,9 @@ test(
     );
     assert.ifError(build.error);
     assert.equal(build.status, 0, "API runtime build failed");
+    const { issueQrToken, readQrToken } = require(
+      path.join(runtimeDir, "modules/inventario/dominio/qr-token.js"),
+    );
     fs.symlinkSync(
       path.join(api, "node_modules"),
       path.join(runtimeDir, "node_modules"),
@@ -436,6 +441,7 @@ test(
         categoryId: `'${uuid(50 + organization)}'`,
         placeId: `'${uuid(60 + organization)}'`,
         state: `'OPERATIVO'`,
+        qrToken: `'${issueQrToken()}'`,
         ...columns,
       };
       const names = Object.keys(row).map((column) => `"${column}"`);
@@ -671,8 +677,16 @@ test(
     assert.equal(scopedRoles.status, 0);
     assert.match(scopedRoles.stdout, /\b2\b/);
 
-    await check("Assets migration refuses a database with assets", () => {
-      // The migrations as they were before this one.
+    const succeeds = (result) => {
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    /**
+     * A Prisma project holding the migrations as they were before `first`, and
+     * an empty database to apply them to.
+     */
+    const databaseBefore = (first, database) => {
       const earlier = fs.mkdtempSync(
         path.join(os.tmpdir(), "fireguard-earlier-"),
       );
@@ -691,17 +705,17 @@ test(
       );
       const migrations = path.join(earlier, "prisma/migrations");
       for (const entry of fs.readdirSync(migrations, { withFileTypes: true }))
-        if (entry.isDirectory() && entry.name >= "9b_")
+        if (entry.isDirectory() && entry.name >= first)
           fs.rmSync(path.join(migrations, entry.name), { recursive: true });
 
-      assert.equal(sql('CREATE DATABASE "fireguard_assets"').status, 0);
-      const url = databaseUrl.replace(/\/fireguard_test$/, "/fireguard_assets");
-      const succeeds = (result) => {
-        assert.ifError(result.error);
-        assert.equal(result.status, 0, result.stderr);
-        return result.stdout;
-      };
+      assert.equal(sql(`CREATE DATABASE "${database}"`).status, 0);
+      const url = databaseUrl.replace(/\/fireguard_test$/, `/${database}`);
       succeeds(prisma(["migrate", "deploy"], url, earlier));
+      return url;
+    };
+
+    await check("Assets migration refuses a database with assets", () => {
+      const url = databaseBefore("9b_", "fireguard_assets");
       succeeds(
         sql(
           `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(1)}', 'First');
@@ -733,7 +747,7 @@ test(
         // pg_dump guards its output with a key that is new every time.
         return schema.replace(/^\\(un)?restrict .*$/gm, "") + data;
       };
-      const before = state();
+      const unchanged = state();
       const refused = prisma(["migrate", "deploy"], url);
       assert.ifError(refused.error);
       assert.notEqual(refused.status, 0, "The assets migration ran");
@@ -741,7 +755,11 @@ test(
         refused.stdout + refused.stderr,
         /"Asset" has rows[\s\S]*Nothing was changed/,
       );
-      assert.equal(state(), before, "The refused migration changed something");
+      assert.equal(
+        state(),
+        unchanged,
+        "The refused migration changed something",
+      );
       // Once the rows are gone, the operator can apply it.
       succeeds(sql('DELETE FROM "Asset"', "fireguard_assets"));
       succeeds(
@@ -751,6 +769,111 @@ test(
         ),
       );
       succeeds(prisma(["migrate", "deploy"], url));
+    });
+
+    await check("QR migration gives each asset a token of its own", () => {
+      const database = "fireguard_qr";
+      const url = databaseBefore("9c_", database);
+      /** The rows a query answers, one line each. */
+      const lines = (query) =>
+        succeeds(
+          docker([
+            "exec",
+            name,
+            "psql",
+            "-At",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-U",
+            "fireguard_test",
+            "-d",
+            database,
+            "-c",
+            query,
+          ]),
+        )
+          .trim()
+          .split("\n");
+      // 250 assets in each of two organizations, every tenth one deleted.
+      for (const organization of [1, 2])
+        succeeds(
+          sql(
+            `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(organization)}', 'x');
+             INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES ('${uuid(50 + organization)}', '${uuid(organization)}', 'EppEra', 'x', 'x');
+             INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES ('${uuid(60 + organization)}', '${uuid(organization)}', 'x', 'x');
+             INSERT INTO "Asset" ("id", "organizationId", "code", "codeKey", "name", "categoryId", "placeId", "state", "deletedAt")
+             SELECT gen_random_uuid(), '${uuid(organization)}', 'A-' || n, 'a-' || n, 'x', '${uuid(50 + organization)}', '${uuid(60 + organization)}', 'OPERATIVO',
+               CASE WHEN n % 10 = 0 THEN now() END
+             FROM generate_series(1, 250) n`,
+            database,
+          ),
+        );
+      const assets = () =>
+        lines(
+          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+        );
+      const unchanged = assets();
+      // One that stops midway leaves nothing behind, so it can be run again once
+      // the cause is gone. Here its last object already exists.
+      succeeds(
+        sql(
+          `CREATE FUNCTION "organization_of_qr_token"(text) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'`,
+          database,
+        ),
+      );
+      const stopped = prisma(["migrate", "deploy"], url);
+      assert.ifError(stopped.error);
+      assert.notEqual(stopped.status, 0, "The QR migration ran");
+      assert.deepEqual(
+        lines(
+          `SELECT count(*) FROM information_schema.columns WHERE table_name = 'Asset' AND column_name = 'qrToken'`,
+        ),
+        ["0"],
+        "The stopped migration left its column",
+      );
+      succeeds(sql(`DROP FUNCTION "organization_of_qr_token"(text)`, database));
+      succeeds(
+        prisma(
+          ["migrate", "resolve", "--rolled-back", "9c_asset_qr_token"],
+          url,
+        ),
+      );
+      succeeds(prisma(["migrate", "deploy"], url));
+      assert.deepEqual(assets(), unchanged, "The migration changed an asset");
+
+      // As the application writes them, and all 128 bits of each at random.
+      const tokens = lines('SELECT "qrToken" FROM "Asset"');
+      assert.equal(tokens.length, 500);
+      assert.equal(new Set(tokens).size, 500);
+      const ones = Array(128).fill(0);
+      for (const token of tokens) {
+        assert.equal(readQrToken(token), token);
+        const bytes = Buffer.from(token, "base64url");
+        assert.equal(bytes.length, 16);
+        for (let bit = 0; bit < 128; bit++)
+          ones[bit] += (bytes[bit >> 3] >> (bit & 7)) & 1;
+      }
+      // About once in 10^17 runs for a fair bit; always for a fixed one.
+      ones.forEach((count, bit) =>
+        assert.ok(count > 150 && count < 350, `bit ${bit}: ${count}`),
+      );
+
+      // No asset without a token, and no token twice, even a deleted one's in
+      // another organization.
+      for (const [statement, refusal] of [
+        [
+          `UPDATE "Asset" SET "qrToken" = NULL`,
+          /null value in column "qrToken"/,
+        ],
+        [
+          insertAsset(1, 2, "B-1", { qrToken: `'${tokens[0]}'` }),
+          /"Asset_qrToken_key"/,
+        ],
+      ]) {
+        const result = sql(statement, database);
+        assert.notEqual(result.status, 0, `Accepted: ${statement}`);
+        assert.match(result.stderr, refusal);
+      }
     });
   },
 );

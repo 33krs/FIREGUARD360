@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const {
   fakeDatabase,
   load,
@@ -14,6 +15,9 @@ const domain = () =>
   });
 const { canonicalOrganizationId } = load("common/organization-scope.ts", {
   "../generated/prisma/client": { Prisma: {} },
+});
+const qrTokens = load(`${MODULE}/dominio/qr-token.ts`, {
+  "node:crypto": crypto,
 });
 
 /** Every value of `cases` is refused for that field. */
@@ -289,6 +293,7 @@ function service(assets = []) {
       canonicalOrganizationId,
     },
     "../dominio/asset": domain(),
+    "../dominio/qr-token": qrTokens,
     "./categories": { CategoryNotFound },
     "../../organizaciones": {
       PlaceNotFound,
@@ -341,6 +346,9 @@ const full = {
   residualValue: 1000,
 };
 
+/** A token a test can tell apart: that of the asset with that identifier. */
+const tokenOf = (id) => `${id.padEnd(21, "A")}A`;
+
 /** An asset as the database holds it. */
 function row(id, record = {}, organizationId = "org-1") {
   const values = { ...required, ...empty, ...record };
@@ -349,6 +357,7 @@ function row(id, record = {}, organizationId = "org-1") {
     ...values,
     id,
     organizationId,
+    qrToken: tokenOf(id),
     codeKey: values.code.toLowerCase(),
     acquisitionDate: day(values.acquisitionDate),
     expiryDate: day(values.expiryDate),
@@ -363,9 +372,12 @@ const without = (record, ...keys) =>
     Object.entries(record).filter(([key]) => !keys.includes(key)),
   );
 
-/** The stored columns a test looks at, with dates and bigints readable. */
+/**
+ * The stored columns a test looks at, with dates and bigints readable. The
+ * token, which is random, is looked at on its own.
+ */
 const stored = (asset) =>
-  without(plain(asset), "id", "organizationId", "deletedAt");
+  without(plain(asset), "id", "organizationId", "deletedAt", "qrToken");
 
 test("creating an asset stores its columns and records it", async () => {
   const { db, createAsset, tables, audit, log, transactions } = service();
@@ -699,9 +711,11 @@ test("the list is the newest 50 assets not deleted", async () => {
       },
     ],
   ]);
+  // Only the asset read by itself carries the token of its QR.
   assert.deepEqual(plain(await readAsset(db, "org-1", "a1")), {
     id: "a1",
     ...full,
+    qrToken: tokenOf("a1"),
   });
   assert.deepEqual(plain(transactions), [
     { maxWait: 60_000, timeout: 60_000 },
@@ -731,4 +745,165 @@ test("whoever stopped managing inventory changes no asset", async () => {
     ["lock", "recheck"],
     "nothing is read or written after the refusal",
   );
+});
+
+/** Make the next writes of an asset fail, as the database would. */
+function failing(tx, operation, errors) {
+  const write = tx.asset[operation];
+  const tried = [];
+  tx.asset[operation] = async (args) => {
+    tried.push(args.data.qrToken);
+    const error = errors.shift();
+    if (error) throw error;
+    return write(args);
+  };
+  return tried;
+}
+
+const taken = () =>
+  Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+
+test("creating an asset gives it a token of its own", async () => {
+  const { db, createAsset, tables, audit } = service();
+  for (const code of ["BX-04", "BX-05"])
+    await createAsset(db, {
+      ...actor,
+      // A client cannot choose it.
+      fields: { ...required, code, qrToken: tokenOf("mine") },
+    });
+  const tokens = tables.asset.map(({ qrToken }) => qrToken);
+  for (const token of tokens) {
+    assert.equal(qrTokens.readQrToken(token), token);
+    assert.notEqual(token, tokenOf("mine"));
+    assert.ok(!JSON.stringify(audit).includes(token), "the audit has it");
+  }
+  assert.notEqual(tokens[0], tokens[1]);
+});
+
+test("an update keeps the token, and neither answers nor records it", async () => {
+  const { db, updateAsset, tables, audit } = service([row("a1")]);
+  const updated = await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { name: "Otro", qrToken: tokenOf("mine") },
+  });
+  assert.equal(tables.asset[0].qrToken, tokenOf("a1"));
+  assert.equal("qrToken" in updated, false);
+  assert.ok(!JSON.stringify(audit).includes("qrToken"));
+});
+
+test("a new token replaces the old one and is recorded without it", async () => {
+  const { db, regenerateQrToken, tables, audit, log, transactions } = service([
+    row("a1", full),
+    row("a2", { code: "BX-05" }),
+  ]);
+  const answered = await regenerateQrToken(db, { ...actor, assetId: "a1" });
+  const token = tables.asset[0].qrToken;
+  assert.equal(qrTokens.readQrToken(token), token);
+  assert.notEqual(token, tokenOf("a1"));
+  assert.deepEqual(plain(answered), { id: "a1", ...full, qrToken: token });
+  // Nothing else of this asset, and nothing of the others, changes.
+  assert.deepEqual(plain(tables.asset), [
+    plain({ ...row("a1", full), qrToken: token }),
+    plain(row("a2", { code: "BX-05" })),
+  ]);
+  assert.deepEqual(audit, [
+    { ...actor, action: "asset.qr_regenerated", entityId: "a1" },
+  ]);
+  assert.deepEqual(steps(log), [
+    "lock",
+    "recheck",
+    "asset.findFirst",
+    "asset.update",
+    "audit",
+  ]);
+  assert.deepEqual(plain(transactions), [
+    { isolationLevel: "ReadCommitted", maxWait: 60_000, timeout: 60_000 },
+  ]);
+});
+
+test("no new token for who may not, a missing asset or one DE_BAJA", async () => {
+  const {
+    db,
+    regenerateQrToken,
+    actorRole,
+    AssetNotFound,
+    AssetDecommissioned,
+    tables,
+    audit,
+  } = service([
+    row("a1", { deletedAt: new Date(0) }),
+    row("a2", {}, "org-2"),
+    row("a3", { code: "BX-05", state: "DE_BAJA" }),
+    row("a4", { code: "BX-06" }),
+  ]);
+  const before = plain(tables.asset);
+  const regenerate = (assetId) => regenerateQrToken(db, { ...actor, assetId });
+  for (const assetId of ["a1", "a2", "missing"])
+    await assert.rejects(
+      regenerate(assetId),
+      (error) => error instanceof AssetNotFound,
+      assetId,
+    );
+  await assert.rejects(
+    regenerate("a3"),
+    (error) =>
+      error instanceof AssetDecommissioned &&
+      error.message === "A decommissioned asset cannot get a new QR",
+  );
+  actorRole.manages = false;
+  await assert.rejects(
+    regenerate("a4"),
+    (error) => error instanceof NotAnInventoryManager,
+  );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+});
+
+test("a token already taken is tried once more with another", async () => {
+  for (const [operation, write] of [
+    [
+      "create",
+      (service) =>
+        service.createAsset(service.db, {
+          ...actor,
+          fields: { ...required, code: "BX-05" },
+        }),
+    ],
+    [
+      "update",
+      (service) =>
+        service.regenerateQrToken(service.db, { ...actor, assetId: "a1" }),
+    ],
+  ]) {
+    const once = service([row("a1")]);
+    const tried = failing(once.tx, operation, [taken()]);
+    const answered = await write(once);
+    assert.equal(tried.length, 2, operation);
+    assert.notEqual(tried[0], tried[1], operation);
+    assert.equal(once.tables.asset.at(-1).qrToken, tried[1], operation);
+    // A whole new transaction, and one record.
+    assert.equal(once.transactions.length, 2, operation);
+    assert.equal(once.audit.length, 1, operation);
+    assert.ok(answered.id, operation);
+
+    // Only once, and only for something taken.
+    const other = new Error("database down");
+    for (const [errors, attempts] of [
+      [[taken(), taken(), taken()], 2],
+      [[other], 1],
+    ]) {
+      const twice = service([row("a1")]);
+      const [first] = errors;
+      const again = errors[1];
+      const refused = failing(twice.tx, operation, errors);
+      await assert.rejects(
+        write(twice),
+        (error) => error === (again ?? first),
+        operation,
+      );
+      assert.equal(refused.length, attempts, operation);
+      assert.deepEqual(twice.audit, [], operation);
+    }
+  }
 });

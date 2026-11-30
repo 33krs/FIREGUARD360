@@ -20,6 +20,7 @@ import {
   assetValues,
   type AssetValues,
 } from "../dominio/asset";
+import { issueQrToken } from "../dominio/qr-token";
 import { CategoryNotFound } from "./categories";
 
 /** A value cannot be stored, one is missing, or they do not agree. */
@@ -32,6 +33,13 @@ export class AssetNotFound extends Error {}
 export class AssetCodeTaken extends Error {
   constructor() {
     super("An asset with that code already exists");
+  }
+}
+
+/** The asset is DE_BAJA, so no new label is made for it. */
+export class AssetDecommissioned extends Error {
+  constructor() {
+    super("A decommissioned asset cannot get a new QR");
   }
 }
 
@@ -58,6 +66,12 @@ const SELECT = {
   usefulLifeMonths: true,
   residualValue: true,
 } as const;
+
+/**
+ * One asset read by itself also has the token of its QR. It is no part of the
+ * record, so neither the list nor the audit has it.
+ */
+const SELECT_WITH_TOKEN = { ...SELECT, qrToken: true } as const;
 
 /** What an asset records, as the API answers it and the audit keeps it. */
 type AssetRecord = Omit<AssetValues, "state"> & {
@@ -112,6 +126,11 @@ function toColumns(record: AssetRecord) {
 }
 
 const view = (row: Row) => ({ id: row.id, ...toRecord(row) });
+
+const viewWithToken = (row: Row & { qrToken: string }) => ({
+  ...view(row),
+  qrToken: row.qrToken,
+});
 
 /** A category or a place is named by its identifier. */
 function identifier(sent: unknown): string | undefined {
@@ -203,10 +222,10 @@ async function findAsset(
   tx: Pick<OrganizationTransaction, "asset">,
   organizationId: string,
   assetId: string,
-): Promise<Row> {
+) {
   const row = await tx.asset.findFirst({
     where: { id: assetId, organizationId, deletedAt: null },
-    select: SELECT,
+    select: SELECT_WITH_TOKEN,
   });
   if (!row) throw new AssetNotFound();
   return row;
@@ -240,7 +259,7 @@ export async function readAsset(
     (tx) => findAsset(tx, organizationId, assetId),
     WAIT_LIMITS,
   );
-  return view(row);
+  return viewWithToken(row);
 }
 
 interface AssetChange {
@@ -251,32 +270,50 @@ interface AssetChange {
   fields: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * Run a write that stores a new QR token. A unique value already taken aborts
+ * the transaction, so the whole of it runs once more, with another token.
+ */
+async function withNewQrToken<Result>(
+  write: (qrToken: string) => Promise<Result>,
+): Promise<Result> {
+  try {
+    return await write(issueQrToken());
+  } catch (error) {
+    // Prisma's code for a unique constraint.
+    if ((error as { code?: unknown }).code !== "P2002") throw error;
+    return write(issueQrToken());
+  }
+}
+
 /** The caller must authorize first; it is checked again once locked. */
 export async function createAsset(db: PrismaClient, input: AssetChange) {
   const { organizationId, actorAccountId } = input;
   const record = newRecord(input.fields);
-  return inOrganization(
-    db,
-    organizationId,
-    async (tx) => {
-      await lockOrganization(tx, organizationId);
-      await assertStillManagesInventory(tx, organizationId, actorAccountId);
-      await assertReferences(tx, organizationId, record);
-      await assertCodeFree(tx, record.code);
-      const row = await tx.asset.create({
-        data: { organizationId, ...toColumns(record) },
-        select: SELECT,
-      });
-      await recordAudit(tx, {
-        organizationId,
-        actorAccountId,
-        action: "asset.created",
-        entityId: row.id,
-        after: record,
-      });
-      return view(row);
-    },
-    options,
+  return withNewQrToken((qrToken) =>
+    inOrganization(
+      db,
+      organizationId,
+      async (tx) => {
+        await lockOrganization(tx, organizationId);
+        await assertStillManagesInventory(tx, organizationId, actorAccountId);
+        await assertReferences(tx, organizationId, record);
+        await assertCodeFree(tx, record.code);
+        const row = await tx.asset.create({
+          data: { organizationId, qrToken, ...toColumns(record) },
+          select: SELECT,
+        });
+        await recordAudit(tx, {
+          organizationId,
+          actorAccountId,
+          action: "asset.created",
+          entityId: row.id,
+          after: record,
+        });
+        return view(row);
+      },
+      options,
+    ),
   );
 }
 
@@ -329,5 +366,49 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
       return view(row);
     },
     options,
+  );
+}
+
+interface QrRegeneration {
+  organizationId: string;
+  /** Who asks, taken from their authenticated session. */
+  actorAccountId: string;
+  assetId: string;
+}
+
+/**
+ * Give an asset a new QR token, for a label lost or damaged: the old one stops
+ * working at once. The caller must authorize first; it is checked again once
+ * locked.
+ */
+export async function regenerateQrToken(
+  db: PrismaClient,
+  input: QrRegeneration,
+) {
+  const { organizationId, actorAccountId, assetId } = input;
+  return withNewQrToken((qrToken) =>
+    inOrganization(
+      db,
+      organizationId,
+      async (tx) => {
+        await lockOrganization(tx, organizationId);
+        await assertStillManagesInventory(tx, organizationId, actorAccountId);
+        const { state } = await findAsset(tx, organizationId, assetId);
+        if (state === "DE_BAJA") throw new AssetDecommissioned();
+        const row = await tx.asset.update({
+          where: { id: assetId },
+          data: { qrToken },
+          select: SELECT_WITH_TOKEN,
+        });
+        await recordAudit(tx, {
+          organizationId,
+          actorAccountId,
+          action: "asset.qr_regenerated",
+          entityId: assetId,
+        });
+        return viewWithToken(row);
+      },
+      options,
+    ),
   );
 }

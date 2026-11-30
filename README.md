@@ -38,6 +38,12 @@ activos ya tiene filas, porque no tienen categoría, lugar ni estado. Retírelas
 márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
 migrate resolve --rolled-back 9b_inventory_assets` y vuelva a migrar.
 
+La migración `9c_asset_qr_token` se aplica completa o no cambia nada. Si falla,
+corrija la causa, que queda en el registro de PostgreSQL, márquela como revertida
+con `corepack pnpm --filter @fireguard/api exec prisma migrate resolve
+--rolled-back 9c_asset_qr_token` y vuelva a migrar. Mientras se ejecuta, una
+versión anterior de la API no puede crear activos.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
@@ -216,6 +222,33 @@ completo, antes y después de cada cambio.
   es 0 si no se indica, no supera el costo y sin costo debe ser 0.
 - `usefulLifeMonths`: meses, un número entero mayor que 0.
 
+Cada activo tiene un token para su código QR: 128 bits aleatorios en base64url
+(22 caracteres), único entre todas las organizaciones. Lo genera la API, y la
+migración `9c_asset_qr_token` asigna uno a cada activo que ya existía. Se guarda
+tal cual, porque por sí solo no da acceso y la etiqueta debe poder imprimirse de
+nuevo. `GET assets/:assetId` lo entrega como `qrToken` a cualquier miembro; la
+lista, las respuestas de creación y de edición y la auditoría no lo incluyen, y
+`POST assets` y `PATCH` ignoran el que se envíe. Las respuestas que incluyen el
+token llevan `Cache-Control: no-store`.
+
+Para una etiqueta perdida o dañada, `POST assets/:assetId/qr`, sin cuerpo, con
+el permiso `inventory:manage` y desde el origen de `APP_PUBLIC_URL`, genera un
+token nuevo y responde 200 con el activo y su `qrToken`. El anterior deja de
+funcionar de inmediato. Un activo `DE_BAJA` responde 409. La auditoría registra
+`asset.qr_regenerated` con el activo, sin ningún token.
+
+Al actualizar, aplique la migración y reinicie la API: una versión anterior no
+asigna tokens, así que desde esa migración ya no puede crear activos.
+
+`GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
+organización: exige una sesión válida y responde `organizationId` y `assetId`
+cuando la cuenta puede leer la organización del activo. Un token desconocido,
+mal escrito, reemplazado, de un activo eliminado o de una organización ajena
+responde el mismo 404, de modo que la respuesta no revela si existe. Sin sesión
+responde 403 y, si no puede comprobar la sesión o la membresía, 503. Cuando la
+búsqueda falla, el registro de la API indica el tipo de error y sus códigos, sin
+el token ni el mensaje de la base.
+
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.
@@ -329,13 +362,12 @@ organización dentro de una transacción que declara cuál es
 (`app.organization_id`). La seguridad a nivel de fila (RLS) de PostgreSQL
 limita a esa organización todo lo que lee y escribe, incluidas las consultas
 SQL directas, y una extensión de Prisma filtra además miembros, invitaciones,
-activos, categorías, lugares y auditoría. Solo tres funciones de la base leen
-fuera de una
-organización: la que encuentra la organización de una invitación por su token,
-la que toma el próximo correo pendiente y la que da los identificadores de las
-organizaciones de una cuenta. Las cuentas, las sesiones y los
-intentos de login no pertenecen a ninguna organización: la API los alcanza sin
-ese límite. Los identificadores de cuentas y organizaciones no pueden
+activos, categorías, lugares y auditoría. Solo cuatro funciones de la base leen
+fuera de una organización: la que encuentra la organización de una invitación
+por su token, la que encuentra la de un activo no eliminado por el token de su
+QR, la que toma el próximo correo pendiente y la que da los identificadores de
+las organizaciones de una cuenta. Las cuentas, las sesiones y los intentos de
+login no pertenecen a ninguna organización: la API los alcanza sin ese límite. Los identificadores de cuentas y organizaciones no pueden
 cambiarse. La política protege contra consultas que olvidan filtrar, no contra
 quien pueda ejecutar SQL arbitrario con el usuario de la API, que podría
 declarar otra organización. Los comandos de operador usan el dueño y no están
