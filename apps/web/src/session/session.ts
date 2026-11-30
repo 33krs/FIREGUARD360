@@ -1,3 +1,4 @@
+import { hasStrings, isRecord } from "../api/answers.ts";
 import { ApiError } from "../api/http.ts";
 
 /** What `GET /api/v1/session` answers, as far as the web reads it. */
@@ -25,12 +26,6 @@ export interface SignedOut {
 }
 
 export type Session = SignedIn | SignedOut;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const hasStrings = (value: unknown, ...fields: string[]) =>
-  isRecord(value) && fields.every((field) => typeof value[field] === "string");
 
 const isSignedIn = (body: unknown): body is Omit<SignedIn, "status"> =>
   isRecord(body) &&
