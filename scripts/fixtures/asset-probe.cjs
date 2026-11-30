@@ -408,6 +408,31 @@ const without = (record, field) =>
         [200, 409],
       );
 
+      // An edit is judged on what an overlapping one left behind.
+      const shared = await create({ ...required("R-1"), cost: 100 });
+      assert.deepEqual(
+        await overlap(
+          db,
+          () => change(shared, { cost: 50 }),
+          () => change(shared, { residualValue: 80 }),
+        ),
+        [200, 400],
+      );
+      assert.deepEqual(
+        await overlap(
+          db,
+          () => change(shared, { brand: "B" }),
+          () => change(shared, { model: "M" }),
+        ),
+        [200, 200],
+      );
+      assert.deepEqual((await answers(await read(shared), 200)).asset, {
+        ...shared,
+        cost: 50,
+        brand: "B",
+        model: "M",
+      });
+
       // The guard answers before the organization is locked: whoever stops
       // being allowed meanwhile cannot finish the change.
       const lost = {

@@ -33,6 +33,11 @@ necesita `CREATEROLE`. Si la migración falla por no tenerlo, otórguelo y márq
 como revertida antes de reintentar, con `corepack pnpm --filter @fireguard/api
 exec prisma migrate resolve --rolled-back 9_row_level_security`.
 
+La migración `9b_inventory_assets` se detiene sin cambiar nada si la tabla de
+activos ya tiene filas, porque no tienen categoría, lugar ni estado. Retírelas,
+márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
+migrate resolve --rolled-back 9b_inventory_assets` y vuelva a migrar.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
