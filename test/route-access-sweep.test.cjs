@@ -23,6 +23,7 @@ const PUBLIC = [
 const SESSION_ONLY = [
   "InvitationAcceptanceController.accept",
   "LogoutController.logout",
+  "SessionController.session",
 ];
 // A list, not a map: two controllers sharing a name cannot hide one another.
 const PERMISSIONS = [

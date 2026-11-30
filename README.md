@@ -146,6 +146,10 @@ antes de llegar a la API. No hay recuperación de contraseña.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
 de la cuenta continúan.
 
+`GET /api/v1/session` dice de quién es la sesión: `account` (`id` y `email`) y
+`organizations` (`id`, `name` y `role` de cada una), ordenadas por nombre. Solo
+requiere una sesión válida; sin organizaciones, la lista está vacía.
+
 Las categorías y los lugares del inventario usan rutas bajo
 `/api/v1/organizations/:organizationId/`, disponibles con el login habilitado.
 Cualquier miembro puede leerlos. Crear y modificar exige el rol `Administrador`

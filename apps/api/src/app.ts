@@ -16,6 +16,7 @@ import {
   createConfiguredOutboxCipher,
   PendingInvitationModule,
   PlaceModule,
+  SessionModule,
   createConfiguredSmtpMailer,
 } from "./modules/organizaciones";
 import { AssetModule, CategoryModule } from "./modules/inventario";
@@ -112,6 +113,7 @@ export async function createApp() {
   const modules = proxies
     ? [
         LoginModule,
+        SessionModule,
         InvitationAcceptanceModule,
         PendingInvitationModule,
         MemberModule,
