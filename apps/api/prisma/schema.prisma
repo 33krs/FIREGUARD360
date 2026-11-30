@@ -124,6 +124,9 @@ model Asset {
   createdAt        DateTime     @default(now())
   /// Set when it was registered by mistake: it is no longer listed.
   deletedAt        DateTime?
+  /// What its QR carries (inventario/dominio/qr-token): unique among every
+  /// asset of every organization, and replaced when a label is lost.
+  qrToken          String       @unique
 }
 
 model Category {

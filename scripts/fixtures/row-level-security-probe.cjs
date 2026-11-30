@@ -17,6 +17,9 @@ const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const { inOrganization } = require(
   path.join(root, "common/organization-scope.js"),
 );
+const { issueQrToken } = require(
+  path.join(root, "modules/inventario/dominio/qr-token.js"),
+);
 
 const db = createDatabaseClient(process.env.DATABASE_URL);
 const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
@@ -89,6 +92,7 @@ async function createRole(name, attributes, memberOf) {
         categoryId: category.id,
         placeId: place.id,
         state: "OPERATIVO",
+        qrToken: issueQrToken(),
       },
     });
     await db.invitation.create({
@@ -200,7 +204,7 @@ async function createRole(name, attributes, memberOf) {
   for (const statement of [
     // Complete, with the other organization's category and place: only the
     // policy can refuse it.
-    `INSERT INTO "Asset" (id, "organizationId", code, "codeKey", name, "categoryId", "placeId", state) VALUES ('${randomUUID()}', '${ids.b}', 'Y', 'y', 'y', '${seed.b.categoryId}', '${seed.b.placeId}', 'OPERATIVO')`,
+    `INSERT INTO "Asset" (id, "organizationId", code, "codeKey", name, "categoryId", "placeId", state, "qrToken") VALUES ('${randomUUID()}', '${ids.b}', 'Y', 'y', 'y', '${seed.b.categoryId}', '${seed.b.placeId}', 'OPERATIVO', '${issueQrToken()}')`,
     `INSERT INTO "Category" (id, "organizationId", "group", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'EppEra', 'y', 'y')`,
     `INSERT INTO "Place" (id, "organizationId", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'y', 'y')`,
   ])

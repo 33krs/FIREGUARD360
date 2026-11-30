@@ -104,6 +104,11 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       before: AssetSnapshot;
       after: AssetSnapshot;
     }
+  | {
+      /** Neither the old token nor the new one is kept. */
+      action: "asset.qr_regenerated";
+      actorAccountId: string;
+    }
 );
 
 const ENTITY_TYPES = {
@@ -120,6 +125,7 @@ const ENTITY_TYPES = {
   "place.updated": "Place",
   "asset.created": "Asset",
   "asset.updated": "Asset",
+  "asset.qr_regenerated": "Asset",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {

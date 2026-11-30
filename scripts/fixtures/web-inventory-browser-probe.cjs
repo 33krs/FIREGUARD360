@@ -17,6 +17,9 @@ const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const { seedStartingCategories } = require(
   path.join(root, "modules/inventario/aplicacion/starting-categories.js"),
 );
+const { issueQrToken } = require(
+  path.join(root, "modules/inventario/dominio/qr-token.js"),
+);
 
 const ENDED = "Su sesión terminó. Ingrese nuevamente.";
 const NO_ACCESS = "Su cuenta no tiene acceso a esta organización.";
@@ -69,6 +72,7 @@ const MARKED = "No se guardó. Revise los campos marcados.";
           codeKey: code.toLowerCase(),
           name: `Activo ${code}`,
           state: "OPERATIVO",
+          qrToken: issueQrToken(),
           ...data,
         },
       });

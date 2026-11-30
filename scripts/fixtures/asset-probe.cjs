@@ -24,6 +24,9 @@ const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const { inOrganization } = require(
   path.join(root, "common/organization-scope.js"),
 );
+const { issueQrToken, readQrToken } = require(
+  path.join(root, "modules/inventario/dominio/qr-token.js"),
+);
 
 const TAKEN = "An asset with that code already exists";
 const INVALID = "Invalid request";
@@ -186,11 +189,13 @@ const without = (record, field) =>
           residualValue: 999999999999n,
           createdAt: null,
           deletedAt: null,
+          // Given by the API, which only answers it to a read of this asset.
+          qrToken: readQrToken(stored.qrToken),
         },
       );
       assert.ok(Math.abs(Date.now() - stored.createdAt.getTime()) < 60_000);
       assert.deepEqual(await answers(await read(first, { who: reader }), 200), {
-        asset: first,
+        asset: { ...first, qrToken: stored.qrToken },
       });
       assert.deepEqual(await events(first.id), [record("asset.created", full)]);
       const bare = await create(required("Ñ/1_a.b"), { who: admin });
@@ -426,7 +431,8 @@ const without = (record, field) =>
         ),
         [200, 200],
       );
-      assert.deepEqual((await answers(await read(shared), 200)).asset, {
+      const sharedNow = (await answers(await read(shared), 200)).asset;
+      assert.deepEqual(without(sharedNow, "qrToken"), {
         ...shared,
         cost: 50,
         brand: "B",
@@ -488,6 +494,7 @@ const without = (record, field) =>
         id: randomUUID(),
         organizationId: crowded.id,
         codeKey: `l-${index}`,
+        qrToken: issueQrToken(),
         // Three at a time share a moment.
         createdAt: new Date(start + Math.floor(index / 3) * 1000),
         // The two newest are deleted.

@@ -30,6 +30,9 @@ const { AccessGuard, REQUEST_ORGANIZATION, RequirePermission } = require(
 const { createSession } = require(
   path.join(root, "modules/identidad/aplicacion/session-service.js"),
 );
+const { issueQrToken } = require(
+  path.join(root, "modules/inventario/dominio/qr-token.js"),
+);
 
 const OUTSIDE = /organization scope/;
 const MISSING = { code: "P2025" };
@@ -142,6 +145,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
           organizationId: id,
           code: `${name}-1`,
           codeKey: `${nameKey}-1`,
+          qrToken: issueQrToken(),
         },
       });
       const invitation = await db.invitation.create({
@@ -332,7 +336,12 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       data: { name: "changed" },
     });
     assert.equal(changed.name, "changed");
-    const added = { ...mine.columns, code: "Mine-2", codeKey: "mine-2" };
+    const added = {
+      ...mine.columns,
+      code: "Mine-2",
+      codeKey: "mine-2",
+      qrToken: issueQrToken(),
+    };
     assert.equal((await asset.create({ data: added })).organizationId, mine.id);
     await assert.rejects(
       asset.create({ data: { ...added, organizationId: other.id } }),
@@ -356,6 +365,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
             ...added,
             code: "Mine-3",
             codeKey: "mine-3",
+            qrToken: issueQrToken(),
             ...foreignColumn,
           },
         }),
