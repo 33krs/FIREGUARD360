@@ -25,6 +25,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm architecture
       - run: pnpm test
+      - run: pnpm --filter @fireguard/web build
       - name: Pull PostgreSQL test image
         run: |
           config="$(mktemp -d)"

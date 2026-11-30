@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
   SetMetadata,
   type CanActivate,
   type ExecutionContext,
@@ -155,7 +156,9 @@ export class AccessGuard implements CanActivate {
       })
       .catch(() => {
         Logger.error("Session authentication dependency failed", "AccessGuard");
-        return false;
+        // Not "no session": 403 would tell the client it is signed out while
+        // the session stays open.
+        throw new ServiceUnavailableException();
       });
     if (typeof permission !== "string") return authenticated;
     // Only `RequirePermission` sets it, with a `Permission`.

@@ -156,7 +156,15 @@ test("access foundation denies unmarked and protected routes until sessions exis
   assert.equal(await sessionGuard.canActivate(sessionContext), false);
   assert.deepEqual(logs, []);
   fails = true;
-  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  // A session that could not be checked is not "no session": 403 would tell a
+  // client it is signed out while its session stays open.
+  const {
+    ServiceUnavailableException,
+  } = require("../apps/api/node_modules/@nestjs/common");
+  await assert.rejects(
+    sessionGuard.canActivate(sessionContext),
+    ServiceUnavailableException,
+  );
   assert.deepEqual(logs, [
     ["Session authentication dependency failed", "AccessGuard"],
   ]);
