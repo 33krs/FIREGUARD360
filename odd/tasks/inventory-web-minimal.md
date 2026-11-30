@@ -75,3 +75,8 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Speci
   - Recheck: B1 closed with its original reproduction; the correction showed no defect of its own, and 403 and 503 stay apart under load.
   - It found the browser probe failing about once in nine runs, from a race in the probe itself; fixed, and the integration suite passed twice more, 36/36.
   - Four commits: the guard fix, the session logic, the screens and the browser probe. Each one alone passes typecheck, lint, architecture and the unit tests (153, 165, 166, 166).
+- L30 (2026-11-30, review): from `fb404a7` the five commits are high risk (40 files, 3,222 changed lines). The user granted the native review ("granted"; risk, resilience, readability and reliability): approved and acknowledged at `c8e9832`. Non-blocking:
+  - the Vite development server does not restrict which files of the repository it serves (R1-001, see N4);
+  - the API's own 503 is shown as a connection problem of the user's (R2-001);
+  - a lost answer to logout reads as not closed until the session is read again (R4-001);
+  - untested: a network failure on that second read (R3-001) and an email with spaces around it (R3-003); the session read does not pass the abort signal on (R3-002).
