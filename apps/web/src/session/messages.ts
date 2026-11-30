@@ -11,8 +11,9 @@ const statusOf = (error: unknown) =>
 
 export function serverProblem(error: unknown): string {
   const status = statusOf(error);
-  // 502 to 504: a proxy answering for an API it cannot reach.
-  return status === null || (status >= 502 && status <= 504)
+  // 502 and 504: a proxy answering for an API it cannot reach. A 503 is the
+  // API's own, when it cannot check a session, so the connection is fine.
+  return status === null || status === 502 || status === 504
     ? UNREACHABLE
     : BROKEN;
 }

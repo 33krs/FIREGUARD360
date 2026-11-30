@@ -23,7 +23,8 @@ test("web: a failed login says what happened", async () => {
     ],
     [null, UNREACHABLE],
     [502, UNREACHABLE],
-    [503, UNREACHABLE],
+    // The API's own answer when it cannot check a session.
+    [503, SERVER],
     [504, UNREACHABLE],
     [500, SERVER],
     [404, SERVER],
@@ -39,6 +40,8 @@ test("web: other failures tell no answer from a broken one", async () => {
   for (const [status, message] of [
     [null, UNREACHABLE],
     [502, UNREACHABLE],
+    [503, SERVER],
+    [504, UNREACHABLE],
     [500, SERVER],
     [200, SERVER],
     // Nothing but a login can get a password wrong.
