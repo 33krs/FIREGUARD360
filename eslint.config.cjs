@@ -1,7 +1,7 @@
 const tseslint = require("typescript-eslint");
 
 module.exports = [
-  { ignores: ["apps/api/src/generated/**"] },
+  { ignores: ["apps/api/src/generated/**", "apps/*/dist/**"] },
   ...tseslint.configs.recommended,
   {
     // The domain is given the time; it does not read it.

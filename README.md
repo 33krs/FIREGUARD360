@@ -103,7 +103,8 @@ segundos por defecto). Si un envío queda interrumpido, se reintenta a los 5
 minutos, de modo que el mismo enlace puede llegar repetido. Una
 invitación revocada mientras se está enviando llega con un enlace que ya no
 sirve. El correo enlaza a `invitacion#token=…` bajo `APP_PUBLIC_URL`, así que
-esa dirección debe ser la pública de la propia API.
+en esa dirección debe responder la API, directamente o a través del proxy que
+publica la web.
 
 Con la misma sesión de administrador, `GET` sobre esa ruta lista las
 invitaciones vigentes (`id`, correo, rol y vencimiento) y
@@ -151,11 +152,11 @@ antes de llegar a la API. No hay recuperación de contraseña.
 Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesiones
 de la cuenta continúan.
 
-`GET /api/v1/session` dice de quién es la sesión: `account` (`id` y `email`) y
 Una ruta que exige sesión responde 403 cuando no hay una válida y 503 cuando no
 pudo comprobarla (por ejemplo, sin conexión a la base de datos); en ese caso la
 sesión sigue abierta.
 
+`GET /api/v1/session` dice de quién es la sesión: `account` (`id` y `email`) y
 `organizations` (`id`, `name` y `role` de cada una), ordenadas por nombre. Solo
 requiere una sesión válida; sin organizaciones, la lista está vacía.
 
@@ -219,11 +220,55 @@ Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.
 
+## Web
+
+La web (`apps/web`) usa React, Vite, Tailwind CSS y shadcn/ui. Permite ingresar,
+elegir una organización cuando la cuenta pertenece a varias y cerrar la sesión.
+La web y la API comparten un mismo origen, porque la API solo acepta cambios que
+vengan de `APP_PUBLIC_URL`.
+
+### En desarrollo
+
+1. Configure en la API `APP_DATABASE_URL` y
+   `APP_PUBLIC_URL=https://localhost:5173/`, y arránquela con
+   `corepack pnpm --filter @fireguard/api build` y
+   `corepack pnpm --filter @fireguard/api start`. Escucha en
+   `http://127.0.0.1:3000` (`HOST` y `PORT` lo cambian).
+2. En otra terminal, ejecute `corepack pnpm --filter @fireguard/web dev`.
+3. Abra `https://localhost:5173`, escrito igual que en `APP_PUBLIC_URL`: la API
+   rechaza el ingreso desde cualquier otra dirección.
+
+La API solo habilita el login con una dirección `https:`, así que el servidor de
+desarrollo usa HTTPS con un certificado autofirmado que genera él mismo. El
+navegador advertirá que no es de confianza: acepte la excepción solo para esa
+dirección local.
+
+El servidor usa el puerto 5173 y no arranca si está ocupado, porque otro puerto
+sería otro origen. Reenvía a la API lo que empieza por `/api` y por
+`/invitacion`, de modo que los enlaces de invitación también funcionan. Si la API
+está en otra dirección, indíquela con `API_PROXY_TARGET`, por ejemplo
+`API_PROXY_TARGET=http://127.0.0.1:3001`.
+
+### Compilación y producción
+
+`corepack pnpm --filter @fireguard/web build` genera los archivos estáticos en
+`apps/web/dist`. En producción, Caddy los servirá en la raíz del dominio de
+`APP_PUBLIC_URL`, reenviará a la API lo que empieza por `/api` o `/invitacion` y
+responderá `index.html` en las demás direcciones, como `/ingresar` u
+`/organizaciones`. El archivo de Caddy llegará con el despliegue del piloto.
+
 ## Comprobaciones de calidad
 
 Ejecutá `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `corepack pnpm format:check`, `corepack pnpm typecheck`,
-`corepack pnpm architecture`, `corepack pnpm test` y `corepack pnpm audit`.
+`corepack pnpm architecture`, `corepack pnpm test`,
+`corepack pnpm --filter @fireguard/web build` y `corepack pnpm audit`. `lint`,
+`format:check`, `typecheck` y `architecture` incluyen la web.
+
+`corepack pnpm test:integration --browser` agrega las pruebas con Chromium, entre
+ellas el recorrido de ingreso de la web. Instale antes el navegador con
+`PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/ms-playwright" corepack pnpm
+exec playwright install chromium`.
 
 La API (`apps/api/src`) se divide en `common/`, con lo compartido, y `modules/`,
 con `auditoria`, `identidad`, `inventario` y `organizaciones`. Cada módulo usa
