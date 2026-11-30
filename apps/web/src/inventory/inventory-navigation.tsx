@@ -1,0 +1,39 @@
+import { useLocation } from "react-router";
+import { LinkButton } from "../components/link-button.tsx";
+import type { inventoryPaths } from "./paths.ts";
+
+export function InventoryNavigation({
+  paths,
+}: {
+  paths: ReturnType<typeof inventoryPaths>;
+}) {
+  // `/organizaciones/:organizationId/<section>`; assets have the rest.
+  const section = useLocation().pathname.split("/")[3];
+  const other = section === "categorias" || section === "lugares";
+  const links = [
+    { to: paths.assets, label: "Activos", current: !other },
+    {
+      to: paths.categories,
+      label: "Categorías",
+      current: section === "categorias",
+    },
+    { to: paths.places, label: "Lugares", current: section === "lugares" },
+  ];
+  return (
+    <nav aria-label="Inventario">
+      <ul className="flex flex-wrap gap-2">
+        {links.map(({ to, label, current }) => (
+          <li key={to}>
+            <LinkButton
+              to={to}
+              variant={current ? "default" : "outline"}
+              aria-current={current ? "page" : undefined}
+            >
+              {label}
+            </LinkButton>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
