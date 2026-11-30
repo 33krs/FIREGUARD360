@@ -26,7 +26,7 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Speci
 ## Tasks
 
 - T1 [S2, S3 categories and places, S5, S7] delegated (context backstop) — complete (c8b3e2c, 048e324) — model, categories and places; `Risk: items 1, 2`
-- T2 [S2 assets, S3, S5, S7] delegated (context backstop) — in progress — assets and the session route; `Risk: items 1, 2`
+- T2 [S2 assets, S3, S5, S7] delegated (context backstop) — complete (42c776f, c622915, 18b317b, 2707a5f) — assets and the session route; `Risk: items 1, 2`
 - T3 [S1, S4, S7] pending — web base, login, choosing an organization; `Risk: item 5`
 - T4 [S4, S5, S7] pending — inventory screens and the browser test
 
@@ -53,3 +53,9 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Speci
 - L15 (2026-11-29, T2, from the plan and the code): the plan requires a date and a reason for `DE_BAJA`, which arrive with delivery 3. An `Asset` table with only code and name exists since the first migration; `9b_inventory_assets` completes it and refuses to run when it holds rows, which the application never allowed creating. Asset writes pass the long transaction limits, so they do not repeat R3-001.
 - L16 (2026-11-29, correction): the plan puts closing the session in delivery 1 and S4 omitted it; added to S4 (T3). The route already exists.
 - L17 (2026-11-29, T2, assumptions awaiting the user): accented letters and Ñ count as letters in a code; name, brand, model and serial number follow the rule for names (one line, up to 100 characters); amounts are whole pesos up to 999,999,999,999; without a cost the residual value must be 0.
+- L18 (2026-11-30, T2, `Risk: items 1, 2, 4`): three commits, database, assets and session route, plus `2707a5f`.
+  - Independent verification: no blockers. Upgrading a database with data left its rows unchanged; the refused migration changed nothing and recovered as its message says; the restricted user could not cross organizations; 300 concurrent creations over five codes gave one asset each; categories, places, members, login and logout behaved as before.
+  - Its probe for overlapping edits and a README note on the refused migration were added in `2707a5f`.
+  - Checks: typecheck, architecture, eslint and prettier clean; unit 153 pass, 1 skipped; integration 35/35.
+- L19 (2026-11-30, T2, left as later work): an asset set to `DE_BAJA` outside the application can still be edited, so delivery 3 must refuse that; hundreds of simultaneous requests make the session guard answer 403 and category writes 500, from the default limits.
+- L20 (2026-11-30, T2, awaiting the user): the plan says audit records hold identifiers, roles and dates; asset records keep the whole asset before and after, with name, brand, model and serial number.
