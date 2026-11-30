@@ -38,7 +38,14 @@ test("web: the development server serves nothing else of the repository", async 
     `/@fs${pathToFileURL(path.join(root, file)).pathname}`;
 
   assert.equal(await status("/src/main.tsx"), 200);
-  for (const file of ["README.md", "package.json", "apps/api/package.json"]) {
+  // The one package of the repository the web imports.
+  assert.equal(await status(outside("packages/shared/src/index.ts")), 200);
+  for (const file of [
+    "README.md",
+    "package.json",
+    "apps/api/package.json",
+    "packages/shared/package.json",
+  ]) {
     assert.equal(await status(outside(file)), 403, file);
     assert.equal(await status(`${outside(file)}?raw`), 403, `${file}?raw`);
   }
