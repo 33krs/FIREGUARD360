@@ -118,12 +118,13 @@ class CategoryNotFound extends Error {}
 function assets() {
   const asset = { id: ID, code: "BX-04" };
   const service = useCases(
-    ["InvalidAsset", "AssetNotFound", "AssetCodeTaken"],
+    ["InvalidAsset", "AssetNotFound", "AssetCodeTaken", "AssetDecommissioned"],
     {
       listAssets: [asset],
       readAsset: asset,
       createAsset: asset,
       updateAsset: asset,
+      regenerateQrToken: asset,
     },
   );
   const { AssetController } = load(
@@ -489,4 +490,46 @@ test("asset refusals become 400, 403, 404 and 409", async () => {
     state.failure = new Error("database down");
     await assert.rejects(attempt(), (error) => error === state.failure);
   }
+});
+
+test("a new QR needs a trusted origin and an asset id, and no body", async () => {
+  const { controller, asset, calls } = assets();
+  for (const origin of [undefined, "https://evil.test"])
+    await assert.rejects(
+      controller.regenerateQr(ID, request, origin),
+      status(403),
+    );
+  await assert.rejects(
+    controller.regenerateQr(ID, {}, ORIGIN),
+    status(403),
+    "no session",
+  );
+  await assert.rejects(
+    controller.regenerateQr("nope", request, ORIGIN),
+    status(404),
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(
+    plain(await controller.regenerateQr(ID.toUpperCase(), request, ORIGIN)),
+    { asset },
+  );
+  assert.deepEqual(calls, [
+    [
+      "regenerateQrToken",
+      { organizationId: "org-1", actorAccountId: "account-1", assetId: ID },
+    ],
+  ]);
+});
+
+test("a new QR is refused with 403, 404 or 409", async () => {
+  const { controller, module, state } = assets();
+  const attempt = () => controller.regenerateQr(ID, request, ORIGIN);
+  state.failure = new module.AssetNotFound();
+  await assert.rejects(attempt(), status(404, "Not Found"));
+  state.failure = new module.AssetDecommissioned();
+  await assert.rejects(attempt(), status(409, "AssetDecommissioned"));
+  state.failure = new NotAnInventoryManager();
+  await assert.rejects(attempt(), status(403, "Forbidden"));
+  state.failure = new Error("database down");
+  await assert.rejects(attempt(), (error) => error === state.failure);
 });

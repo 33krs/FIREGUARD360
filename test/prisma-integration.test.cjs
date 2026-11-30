@@ -41,6 +41,7 @@ const PROBES = [
   ["Member role change", "member-role-probe.cjs"],
   ["Categories and places", "inventory-probe.cjs"],
   ["Assets", "asset-probe.cjs"],
+  ["QR codes", "qr-probe.cjs"],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],

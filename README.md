@@ -230,8 +230,21 @@ nuevo. `GET assets/:assetId` lo entrega como `qrToken` a cualquier miembro; la
 lista, las respuestas de creación y de edición y la auditoría no lo incluyen, y
 `POST assets` y `PATCH` ignoran el que se envíe.
 
+Para una etiqueta perdida o dañada, `POST assets/:assetId/qr`, sin cuerpo, con
+el permiso `inventory:manage` y desde el origen de `APP_PUBLIC_URL`, genera un
+token nuevo y responde 200 con el activo y su `qrToken`. El anterior deja de
+funcionar de inmediato. Un activo `DE_BAJA` responde 409. La auditoría registra
+`asset.qr_regenerated` con el activo, sin ningún token.
+
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
 asigna tokens, así que desde esa migración ya no puede crear activos.
+
+`GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
+organización: exige una sesión válida y responde `organizationId` y `assetId`
+cuando la cuenta puede leer la organización del activo. Un token desconocido,
+mal escrito, reemplazado, de un activo eliminado o de una organización ajena
+responde el mismo 404, de modo que la respuesta no revela si existe. Sin sesión
+responde 403 y, si no puede comprobar la sesión o la membresía, 503.
 
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración

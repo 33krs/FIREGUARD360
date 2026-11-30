@@ -28,11 +28,13 @@ import {
 import { canonicalOrganizationId as canonicalUuid } from "../../../common/organization-scope";
 import {
   AssetCodeTaken,
+  AssetDecommissioned,
   AssetNotFound,
   createAsset,
   InvalidAsset,
   listAssets,
   readAsset,
+  regenerateQrToken,
   updateAsset,
 } from "../aplicacion/assets";
 import { CategoryNotFound } from "../aplicacion/categories";
@@ -52,7 +54,7 @@ function refusal(error: unknown): unknown {
     error instanceof PlaceNotFound
   )
     return new NotFoundException();
-  if (error instanceof AssetCodeTaken)
+  if (error instanceof AssetCodeTaken || error instanceof AssetDecommissioned)
     return new ConflictException(error.message);
   return error;
 }
@@ -141,6 +143,27 @@ export class AssetController {
     try {
       return {
         asset: await updateAsset(this.db, { ...who, assetId, fields }),
+      };
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+
+  /** For a label lost or damaged. It takes no body. */
+  @Post(":assetId/qr")
+  @HttpCode(200)
+  @RequirePermission("inventory:manage")
+  async regenerateQr(
+    @Param("assetId") identifier: string,
+    @Req() request: OrganizationRequest,
+    @Headers("origin") origin: string | undefined,
+  ) {
+    assertTrustedOrigin(origin);
+    const who = changer(request);
+    const assetId = assetIdentifier(identifier);
+    try {
+      return {
+        asset: await regenerateQrToken(this.db, { ...who, assetId }),
       };
     } catch (error) {
       throw refusal(error);
