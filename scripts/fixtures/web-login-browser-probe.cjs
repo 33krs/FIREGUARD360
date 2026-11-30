@@ -9,202 +9,61 @@ process.exitCode = 1;
 // inspects; the API connects as the user row-level security restricts.
 const console = require("node:console");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const net = require("node:net");
-const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { pathToFileURL, URL } = require("node:url");
-const { chromium } = require("playwright");
+const { accounts, onPage, startWeb } = require("./web-harness.cjs");
 const root = process.env.RUNTIME_DIR;
-const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "common/database.js"));
-const { hashPassword } = require(
-  path.join(root, "modules/identidad/infraestructura/password.js"),
-);
 
-const web = path.resolve(__dirname, "../../apps/web");
-const PASSWORD = "contraseña segura";
 const WRONG = "El correo o la contraseña no son correctos.";
 const UNREACHABLE = /No se pudo conectar con el servidor/;
 const BROKEN = /El servidor tuvo un problema/;
 const ENDED = "Su sesión terminó. Ingrese nuevamente.";
 
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "localhost", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-
-/** An account with that password, member of each organization with a role. */
-async function person(db, passwordHash, memberships) {
-  const account = await db.account.create({
-    data: {
-      emailCanonical: `persona.de.nombre.bastante.largo.${randomUUID()}@example.test`,
-      passwordHash,
-    },
-  });
-  const organizations = [];
-  for (const [name, role] of memberships) {
-    const organization = await db.organization.create({ data: { name } });
-    await db.user.create({
-      data: {
-        organizationId: organization.id,
-        accountId: account.id,
-        role,
-      },
-    });
-    organizations.push(organization);
-  }
-  return { id: account.id, email: account.emailCanonical, organizations };
-}
-
 (async () => {
   const db = createDatabaseClient(process.env.DATABASE_URL);
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-web-"));
-  let app;
-  let vite;
-  let browser;
+  let web;
   try {
-    const passwordHash = await hashPassword(PASSWORD);
+    const person = await accounts(db);
     // A name without a place to break, as long as the API allows.
     const longName = `Compañía${"x".repeat(92)}`;
-    const one = await person(db, passwordHash, [
-      [longName, "EncargadoMaterial"],
-    ]);
-    const several = await person(db, passwordHash, [
+    const one = await person([[longName, "EncargadoMaterial"]]);
+    const several = await person([
       ["Álamo (web)", "Administrador"],
       ["Zorzal (web)", "Consulta"],
     ]);
-    const none = await person(db, passwordHash, []);
+    const none = await person([]);
     const [home] = one.organizations;
     const [alamo, zorzal] = several.organizations;
     const sessions = (who) =>
       db.session.count({ where: { accountId: who.id } });
 
-    // Any HTTPS address enables login; the real one is known once Vite listens,
-    // and the API reads it again on every request.
-    process.env.APP_PUBLIC_URL = "https://localhost/";
-    app = await createApp();
-    await app.listen(0, "127.0.0.1");
-    process.env.API_PROXY_TARGET = `http://127.0.0.1:${app.getHttpServer().address().port}`;
-
-    const { createServer } = await import(
-      pathToFileURL(path.join(web, "node_modules/vite/dist/node/index.js")).href
-    );
-    const port = await freePort();
-    vite = await createServer({
-      root: web,
-      configFile: path.join(web, "vite.config.ts"),
-      // Its cache, certificate included, stays out of the worktree.
-      cacheDir: path.join(scratch, "vite"),
-      server: { port },
-      logLevel: "silent",
-    });
-    await vite.listen();
-    const origin = `https://localhost:${port}`;
-    process.env.APP_PUBLIC_URL = `${origin}/`;
-
-    browser = await chromium.launch({
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--no-proxy-server"],
-    });
-    const context = await browser.newContext({
-      ignoreHTTPSErrors: true,
-      viewport: { width: 360, height: 740 },
-    });
-    context.setDefaultTimeout(10000);
-    const problems = [];
-    const asked = [];
-    const pending = new Set();
-    context.on("request", (request) => {
-      const { pathname } = new URL(request.url());
-      asked.push(`${request.method()} ${pathname}`);
-      if (pathname.startsWith("/api/")) pending.add(request);
-    });
-    for (const event of ["requestfinished", "requestfailed"])
-      context.on(event, (request) => pending.delete(request));
-    /** Until the page has stopped asking the API. */
-    const quiet = async () => {
-      for (let calm = 0; calm < 5;) {
-        await delay(50);
-        calm = pending.size ? 0 : calm + 1;
-      }
-    };
-    /** The server ends every session of the account, behind the page's back. */
-    const endSessions = async (who) => {
-      await quiet();
-      await db.session.deleteMany({ where: { accountId: who.id } });
-    };
+    web = await startWeb(db);
+    const { origin, context, asked, quiet, endSessions, newPage } = web;
     const logins = () =>
       asked.filter((line) => line === "POST /api/v1/login").length;
-    const newPage = async () => {
-      const page = await context.newPage();
-      page.on("pageerror", (error) => problems.push(error.message));
-      return page;
-    };
     let page = await newPage();
-
-    const heading = (name) =>
-      page.getByRole("heading", { level: 1, name }).waitFor();
-    const alerts = (text) =>
-      page.getByRole("alert").filter({ hasText: text }).waitFor();
-    const says = (text) => page.getByText(text).waitFor();
-    const email = () => page.getByLabel("Correo electrónico");
-    const password = () => page.getByLabel("Contraseña", { exact: true });
-    const enter = () => page.getByRole("button", { name: "Ingresar" });
-    const leave = () => page.getByRole("button", { name: "Cerrar sesión" });
-    const retry = () => page.getByRole("button", { name: "Reintentar" });
-    const at = (route) => page.waitForURL(`${origin}${route}`);
-    const signIn = async (who, value = PASSWORD) => {
-      await email().fill(who.email ?? who);
-      await password().fill(value);
-      await password().press("Enter");
-    };
-    /** Nothing about these accounts is on the page. */
-    const shows = async (...accounts) => {
-      const text = await page.locator("body").innerText();
-      for (const who of accounts)
-        for (const secret of [
-          who.email,
-          ...who.organizations.map(({ name }) => name),
-        ])
-          assert.ok(!text.includes(secret), `${page.url()} shows ${secret}`);
-    };
-    const fits = async () =>
-      assert.ok(
-        await page.evaluate(
-          () =>
-            globalThis.document.documentElement.scrollWidth <=
-            globalThis.innerWidth,
-        ),
-        `${page.url()} scrolls sideways`,
-      );
-    /** Move within the page, as a link would. */
-    const visit = (route) =>
-      page.evaluate((target) => {
-        globalThis.history.pushState({}, "", target);
-        globalThis.dispatchEvent(new globalThis.PopStateEvent("popstate"));
-      }, route);
-    const comeBack = () =>
-      page.evaluate(() =>
-        globalThis.dispatchEvent(new globalThis.Event("visibilitychange")),
-      );
-    /** Nothing about a session is left where a script can read it. */
-    const keepsNothing = async () => {
-      assert.deepEqual(
-        await page.evaluate(() => [
-          globalThis.localStorage.length,
-          globalThis.sessionStorage.length,
-          globalThis.document.cookie,
-        ]),
-        [0, 0, ""],
-      );
-    };
+    const {
+      heading,
+      alerts,
+      says,
+      label,
+      button,
+      at,
+      signIn,
+      inside,
+      shows,
+      fits,
+      visit,
+      comeBack,
+      keepsNothing,
+    } = onPage(() => page, origin);
+    const email = () => label("Correo electrónico");
+    const password = () => label("Contraseña");
+    const enter = () => button("Ingresar");
+    const leave = () => button("Cerrar sesión");
+    const retry = () => button("Reintentar");
 
     // Without a session, the way in. The form is checked before it is sent and
     // is usable with the keyboard alone.
@@ -232,7 +91,7 @@ async function person(db, passwordHash, memberships) {
     // One organization opens directly.
     await signIn(one);
     await at(`/organizaciones/${home.id}`);
-    await heading(home.name);
+    await inside(home.name);
     await says("Encargado de material");
     await says(one.email);
     await fits();
@@ -244,7 +103,7 @@ async function person(db, passwordHash, memberships) {
     );
     // The session outlives the page.
     await page.reload();
-    await heading(home.name);
+    await inside(home.name);
     // Signed in, the way in leads back inside.
     await page.goto(`${origin}/ingresar`);
     await at(`/organizaciones/${home.id}`);
@@ -260,17 +119,17 @@ async function person(db, passwordHash, memberships) {
     await at(`/organizaciones/${home.id}`);
     // The address ignores case, as the API does.
     await page.goto(`${origin}/organizaciones/${home.id.toUpperCase()}`);
-    await heading(home.name);
+    await inside(home.name);
     await page.goto(`${origin}/no/existe`);
     await heading("Página no encontrada");
     await page.getByRole("link", { name: "Volver al inicio" }).click();
-    await heading(home.name);
+    await inside(home.name);
 
     // Closing the session ends it on the server, and going back to the screens
     // it showed, still in this page's history, shows nothing of them.
     await visit(`/organizaciones/${alamo.id}`);
     await visit(`/organizaciones/${home.id}`);
-    await heading(home.name);
+    await inside(home.name);
     await leave().click();
     await at("/ingresar");
     await heading("Ingresar a FireGuard360");
@@ -299,7 +158,7 @@ async function person(db, passwordHash, memberships) {
     // Several organizations: the choice, and its address.
     await page.getByRole("link", { name: /Zorzal/ }).click();
     await at(`/organizaciones/${zorzal.id}`);
-    await heading(zorzal.name);
+    await inside(zorzal.name);
     await says("Consulta");
     await says(several.email);
     await page.goBack();
@@ -329,7 +188,7 @@ async function person(db, passwordHash, memberships) {
 
     // And closing a session the server no longer has is simply closed.
     await signIn(one);
-    await heading(home.name);
+    await inside(home.name);
     await endSessions(one);
     await leave().click();
     await at("/ingresar");
@@ -338,13 +197,13 @@ async function person(db, passwordHash, memberships) {
 
     // The server cannot reach its sessions: closing must not be reported done.
     await signIn(one);
-    await heading(home.name);
+    await inside(home.name);
     await quiet();
     await db.$executeRawUnsafe('ALTER TABLE "Session" RENAME TO "SessionAway"');
     try {
       await leave().click();
       await alerts(/No se pudo cerrar la sesión/);
-      await heading(home.name);
+      await inside(home.name);
     } finally {
       await db.$executeRawUnsafe(
         'ALTER TABLE "SessionAway" RENAME TO "Session"',
@@ -357,7 +216,7 @@ async function person(db, passwordHash, memberships) {
     // Offline, asking about the session fails at once and says so, and a
     // failure is not retried behind the message.
     await signIn(one);
-    await heading(home.name);
+    await inside(home.name);
     await quiet();
     await context.setOffline(true);
     await comeBack();
@@ -393,7 +252,7 @@ async function person(db, passwordHash, memberships) {
 
     // Another tab changes the account: this one drops the former on return.
     await signIn(one);
-    await heading(home.name);
+    await inside(home.name);
     const first = page;
     page = await newPage();
     await page.goto(origin);
@@ -505,23 +364,19 @@ async function person(db, passwordHash, memberships) {
     );
 
     // The API down: the proxy answers for it, and the web says so.
-    await app.close();
-    app = undefined;
+    await web.stopApi();
     await signIn(one);
     await alerts(UNREACHABLE);
     await page.goto(origin);
     await alerts(UNREACHABLE);
     await retry().waitFor();
 
-    assert.deepEqual(problems, []);
+    assert.deepEqual(web.problems, []);
     console.log("PASS signing in, choosing and signing out in Chromium");
     process.exitCode = 0;
   } finally {
-    await browser?.close();
-    await vite?.close();
-    await app?.close();
+    await web?.close();
     await db.$disconnect();
-    fs.rmSync(scratch, { recursive: true, force: true });
   }
 })().catch((error) => {
   console.error(error);

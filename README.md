@@ -223,9 +223,27 @@ es para desarrollo local, no para producción.
 ## Web
 
 La web (`apps/web`) usa React, Vite, Tailwind CSS y shadcn/ui. Permite ingresar,
-elegir una organización cuando la cuenta pertenece a varias y cerrar la sesión.
-La web y la API comparten un mismo origen, porque la API solo acepta cambios que
-vengan de `APP_PUBLIC_URL`.
+elegir una organización cuando la cuenta pertenece a varias, administrar su
+inventario y cerrar la sesión. La web y la API comparten un mismo origen, porque
+la API solo acepta cambios que vengan de `APP_PUBLIC_URL`.
+
+### Inventario
+
+Dentro de una organización, la página de inicio es la lista de activos. Las
+direcciones siguientes parten de `/organizaciones/:organizationId`:
+
+- Activos: la lista en la raíz, con los 50 más recientes; `activos/nuevo`,
+  `activos/:assetId` y `activos/:assetId/editar`.
+- Categorías, por grupo: `categorias`, `categorias/nueva` y
+  `categorias/:categoryId/editar`.
+- Lugares, en árbol: `lugares`, `lugares/nuevo` y `lugares/:placeId/editar`.
+
+Solo `Administrador` y `EncargadoMaterial` ven las acciones para crear y editar,
+y la API rechaza de todos modos los cambios de los demás roles. Un activo
+`DE_BAJA` no se puede editar. Las fechas son días de calendario, sin zona
+horaria, y se muestran como `DD-MM-AAAA`; los montos son pesos chilenos enteros.
+La web no guarda datos de la sesión ni del inventario en `localStorage` ni
+`sessionStorage`. Todavía no permite eliminar, dar de baja, buscar ni filtrar.
 
 ### En desarrollo
 
@@ -266,7 +284,8 @@ Ejecutá `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `format:check`, `typecheck` y `architecture` incluyen la web.
 
 `corepack pnpm test:integration --browser` agrega las pruebas con Chromium, entre
-ellas el recorrido de ingreso de la web. Instale antes el navegador con
+ellas los recorridos de ingreso y de inventario de la web. Instale antes el
+navegador con
 `PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/ms-playwright" corepack pnpm
 exec playwright install chromium`.
 
