@@ -18,10 +18,12 @@ async function readSession(): Promise<Session> {
   return sessionFromAnswer(response.status, body);
 }
 
+/** Queries read for the account, and the changes sent in its name. */
 function forgetAccountData(client: QueryClient): void {
   client.removeQueries({
     predicate: (query) => query.queryKey[0] !== SESSION_KEY[0],
   });
+  client.getMutationCache().clear();
 }
 
 export const sessionQuery = {
@@ -45,9 +47,10 @@ export async function signIn(
   });
   if (!response.ok) throw new ApiError(response.status);
   // Whoever this is gets asked again, with nothing kept from before, not even
-  // an answer still on its way.
+  // an answer still on its way. The credentials are not kept either.
   await client.cancelQueries();
   client.removeQueries();
+  client.getMutationCache().clear();
 }
 
 export async function signOut(client: QueryClient): Promise<void> {
