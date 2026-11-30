@@ -2,7 +2,8 @@ import { Link, Navigate, type RouteObject } from "react-router";
 import { Button } from "#components/ui/button";
 import { Problem } from "./components/problem.tsx";
 import { Screen } from "./components/screen.tsx";
-import { OrganizationPage } from "./organizations/organization-page.tsx";
+import { inventoryRoutes } from "./inventory/routes.tsx";
+import { OrganizationLayout } from "./organizations/organization-layout.tsx";
 import { OrganizationsPage } from "./organizations/organizations-page.tsx";
 import { LoginPage } from "./session/login-page.tsx";
 import { SignedInLayout } from "./session/signed-in-layout.tsx";
@@ -42,7 +43,8 @@ export const routes: RouteObject[] = [
           { path: "/organizaciones", Component: OrganizationsPage },
           {
             path: "/organizaciones/:organizationId",
-            Component: OrganizationPage,
+            Component: OrganizationLayout,
+            children: inventoryRoutes,
           },
         ],
       },

@@ -20,6 +20,8 @@ export function LoginPage() {
     mutationFn: (credentials: { email: string; password: string }) =>
       signIn(client, credentials),
     onSuccess: () => navigate("/organizaciones", { replace: true }),
+    // A failed attempt is not kept either, once nothing shows it.
+    gcTime: 0,
   });
 
   if (session?.status === "signed-in")

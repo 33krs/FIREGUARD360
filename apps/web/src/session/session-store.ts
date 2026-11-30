@@ -6,6 +6,7 @@ import { ApiError, request } from "../api/http.ts";
 import {
   accountId,
   followSession,
+  NotSent,
   sessionFromAnswer,
   type Session,
 } from "./session.ts";
@@ -18,10 +19,12 @@ async function readSession(): Promise<Session> {
   return sessionFromAnswer(response.status, body);
 }
 
+/** Queries read for the account, and the changes sent in its name. */
 function forgetAccountData(client: QueryClient): void {
   client.removeQueries({
     predicate: (query) => query.queryKey[0] !== SESSION_KEY[0],
   });
+  client.getMutationCache().clear();
 }
 
 export const sessionQuery = {
@@ -34,6 +37,30 @@ export const sessionQuery = {
   },
 };
 
+/**
+ * Asks the server who is signed in before sending something in an account's
+ * name. The cookie, not the screen, says in whose name a request goes, and a
+ * window that stayed in view has not heard of a sign-in made in another one. A
+ * sign-in between this answer and the request still passes: only the API could
+ * close that.
+ */
+export async function confirmAccount(
+  client: QueryClient,
+  expected: string,
+): Promise<void> {
+  // Asked here, not through the cache: a cancelled query answers with what it
+  // held, which is what is in doubt.
+  const now = await readSession().catch((error: unknown) => {
+    throw new NotSent(error);
+  });
+  // This window too may have signed out while the answer was on its way.
+  const shown = client.getQueryData<Session>(SESSION_KEY);
+  if (accountId(now) === expected && accountId(shown) === expected) return;
+  // The screens ask for themselves, and show what they find.
+  await client.invalidateQueries({ queryKey: SESSION_KEY });
+  throw new NotSent();
+}
+
 export async function signIn(
   client: QueryClient,
   credentials: { email: string; password: string },
@@ -45,9 +72,10 @@ export async function signIn(
   });
   if (!response.ok) throw new ApiError(response.status);
   // Whoever this is gets asked again, with nothing kept from before, not even
-  // an answer still on its way.
+  // an answer still on its way. The credentials are not kept either.
   await client.cancelQueries();
   client.removeQueries();
+  client.getMutationCache().clear();
 }
 
 export async function signOut(client: QueryClient): Promise<void> {

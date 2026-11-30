@@ -1,0 +1,21 @@
+import { organizationPath } from "../organizations/organizations.ts";
+
+/** The addresses of an organization's inventory, in Spanish like the rest. */
+export function inventoryPaths(organizationId: string) {
+  const assets = organizationPath(organizationId);
+  const categories = `${assets}/categorias`;
+  const places = `${assets}/lugares`;
+  return {
+    assets,
+    newAsset: `${assets}/activos/nuevo`,
+    asset: (id: string) => `${assets}/activos/${id}`,
+    editAsset: (id: string) => `${assets}/activos/${id}/editar`,
+    categories,
+    newCategory: `${categories}/nueva`,
+    editCategory: (id: string) => `${categories}/${id}/editar`,
+    places,
+    newPlace: `${places}/nuevo`,
+    newPlaceInside: (id: string) => `${places}/nuevo?dentro=${id}`,
+    editPlace: (id: string) => `${places}/${id}/editar`,
+  };
+}

@@ -7,6 +7,12 @@ const ROLE_LABELS = new Map([
   ["Administrador", "Administrador"],
 ]);
 
+/** The roles the API grants `inventory:manage`; it decides, this only offers. */
+const INVENTORY_MANAGERS = new Set(["Administrador", "EncargadoMaterial"]);
+
+export const canManageInventory = (role: string) =>
+  INVENTORY_MANAGERS.has(role);
+
 /** A role the web does not know yet is shown as the API names it. */
 export const roleLabel = (role: string) => ROLE_LABELS.get(role) ?? role;
 

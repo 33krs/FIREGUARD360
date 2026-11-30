@@ -6,7 +6,7 @@ const { setImmediate } = require("node:timers");
 const { AbortSignal, DOMException, Response } = globalThis;
 
 // The web's own copy, as its code gets it.
-const { QueryClient } = createRequire(
+const { MutationObserver, QueryClient } = createRequire(
   require.resolve("../apps/web/package.json"),
 )("@tanstack/react-query");
 
@@ -243,4 +243,54 @@ test("web: a request gives up after 20 seconds", async (t) => {
   server(t, answer(204));
   await request("/api/v1/session");
   assert.deepEqual(limit.mock.calls[0].arguments, [20_000]);
+});
+
+/** What the mutation cache holds, as text. */
+const mutated = (client) =>
+  JSON.stringify(
+    client
+      .getMutationCache()
+      .getAll()
+      .map((mutation) => mutation.state.variables),
+  );
+
+test("web: the credentials are in no cache after signing in", async (t) => {
+  const { signIn } = await store();
+  const client = new QueryClient();
+  server(t, answer(401), answer(200, { authenticated: true }));
+  let entered = 0;
+  const login = new MutationObserver(client, {
+    mutationFn: (credentials) => signIn(client, credentials),
+    onSuccess: () => entered++,
+  });
+  const attempt = (password) =>
+    login.mutate({ email: "bea@example.test", password }).catch(() => {});
+  await attempt("wrong words");
+  await attempt("secret words");
+  assert.equal(entered, 1);
+  assert.equal(mutated(client), "[]");
+});
+
+test("web: no change made in a session outlives it", async (t) => {
+  const { sessionQuery, signOut } = await store();
+  const changed = async () => {
+    const client = await clientOfAna();
+    await new MutationObserver(client, { mutationFn: async () => {} }).mutate({
+      name: "Ana's",
+    });
+    assert.notEqual(mutated(client), "[]");
+    return client;
+  };
+  let client = await changed();
+  server(t, answer(200, { authenticated: false }));
+  await signOut(client);
+  assert.equal(mutated(client), "[]");
+
+  // The server ends it, or it is another account's now.
+  for (const reply of [answer(403), answer(200, BEA)]) {
+    client = await changed();
+    server(t, reply);
+    await client.fetchQuery(sessionQuery);
+    assert.equal(mutated(client), "[]");
+  }
 });
