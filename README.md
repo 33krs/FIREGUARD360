@@ -152,6 +152,10 @@ Requiere una sesión válida y el origen de `APP_PUBLIC_URL`; las demás sesione
 de la cuenta continúan.
 
 `GET /api/v1/session` dice de quién es la sesión: `account` (`id` y `email`) y
+Una ruta que exige sesión responde 403 cuando no hay una válida y 503 cuando no
+pudo comprobarla (por ejemplo, sin conexión a la base de datos); en ese caso la
+sesión sigue abierta.
+
 `organizations` (`id`, `name` y `role` de cada una), ordenadas por nombre. Solo
 requiere una sesión válida; sin organizaciones, la lista está vacía.
 
