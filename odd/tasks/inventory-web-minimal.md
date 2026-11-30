@@ -27,7 +27,7 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Speci
 
 - T1 [S2, S3 categories and places, S5, S7] delegated (context backstop) — complete (c8b3e2c, 048e324) — model, categories and places; `Risk: items 1, 2`
 - T2 [S2 assets, S3, S5, S7] delegated (context backstop) — complete (42c776f, c622915, 18b317b, 2707a5f) — assets and the session route; `Risk: items 1, 2`
-- T3 [S1, S4, S7] delegated (context backstop), correction inline — complete (6949a56, 9db8755, 4fedead, 4346d99) — web base, login, choosing an organization; `Risk: items 2, 4, 5`
+- T3 [S1, S4, S7] delegated (context backstop), correction inline — complete (6949a56, 9db8755, 4fedead, 4346d99, 1bffee4, 609ba63) — web base, login, choosing an organization; `Risk: items 2, 4, 5`
 - T4 [S4, S5, S7] pending — inventory screens and the browser test
 
 ## Log
@@ -80,3 +80,6 @@ Runner: `corepack pnpm test`, `corepack pnpm test:integration --browser` | Speci
   - the API's own 503 is shown as a connection problem of the user's (R2-001);
   - a lost answer to logout reads as not closed until the session is read again (R4-001);
   - untested: a network failure on that second read (R3-001) and an email with spaces around it (R3-003); the session read does not pass the abort signal on (R3-002).
+- L31 (2026-11-30, delivery): asked whether to correct two findings and then publish `feat/web-login` with a size exception, the user answered "Corregir y publicar (Recomendado)".
+  - `1bffee4`: the development server serves only `apps/web` and the installed packages (N4, R1-001). `609ba63`: the API's own 503 reads as a server problem, not as the person's connection (R2-001). `Risk: none`; each is pinned by a test.
+  - Checks: typecheck, architecture, eslint, prettier, web build and audit clean; unit 167 pass, 1 skipped; integration 36/36. Assessed from `c8e9832`: medium, under the budget, no review.
