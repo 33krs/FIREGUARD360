@@ -13,7 +13,7 @@ const MODELS = {
   },
   Asset: {
     fields: Prisma.AssetScalarFieldEnum,
-    compound: ["organizationId_code"],
+    compound: [],
     owned: true,
   },
   AuditEvent: {
@@ -23,7 +23,7 @@ const MODELS = {
   },
   Category: {
     fields: Prisma.CategoryScalarFieldEnum,
-    compound: ["organizationId_nameKey"],
+    compound: ["organizationId_id", "organizationId_nameKey"],
     owned: true,
   },
   Invitation: {
@@ -245,7 +245,7 @@ const DELEGATES = {
     "findUniqueOrThrow",
   ],
   invitationOutbox: ["create", "update", "updateMany"],
-  asset: OPERATIONS,
+  asset: KEPT,
   auditEvent: OPERATIONS,
   category: KEPT,
   invitation: OPERATIONS,

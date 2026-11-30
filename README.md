@@ -228,10 +228,11 @@ organización dentro de una transacción que declara cuál es
 (`app.organization_id`). La seguridad a nivel de fila (RLS) de PostgreSQL
 limita a esa organización todo lo que lee y escribe, incluidas las consultas
 SQL directas, y una extensión de Prisma filtra además miembros, invitaciones,
-activos, categorías, lugares y auditoría. Solo dos funciones de la base leen
+activos, categorías, lugares y auditoría. Solo tres funciones de la base leen
 fuera de una
-organización: la que encuentra la organización de una invitación por su token y
-la que toma el próximo correo pendiente. Las cuentas, las sesiones y los
+organización: la que encuentra la organización de una invitación por su token,
+la que toma el próximo correo pendiente y la que da los identificadores de las
+organizaciones de una cuenta. Las cuentas, las sesiones y los
 intentos de login no pertenecen a ninguna organización: la API los alcanza sin
 ese límite. Los identificadores de cuentas y organizaciones no pueden
 cambiarse. La política protege contra consultas que olvidan filtrar, no contra
