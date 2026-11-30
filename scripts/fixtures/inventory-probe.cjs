@@ -11,79 +11,22 @@ const console = require("node:console");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
-const { setTimeout: sleep } = require("node:timers/promises");
+const {
+  answers,
+  auditOf,
+  newMember,
+  overlap,
+  whileLocked: whileHeld,
+  withApp,
+  withTrigger,
+} = require("./inventory-http.cjs");
 const root = process.env.RUNTIME_DIR;
-const { createApp } = require(path.join(root, "app.js"));
 const { createDatabaseClient } = require(path.join(root, "common/database.js"));
-const { createSession } = require(
-  path.join(root, "modules/identidad/aplicacion/session-service.js"),
-);
-
-const ORIGIN = "https://app.example.test";
 const CATEGORY_TAKEN = "A category with that name already exists";
 const PLACE_TAKEN = "A place with that name already exists there";
 const CYCLE = "A place cannot be moved inside itself";
 /** Half an emoji, a lone surrogate and a name with nothing to see. */
 const UNUSABLE = ["Casa \u{1F692}".slice(0, 6), "\ud800", "\u200b"];
-
-async function withApp(use) {
-  process.env.APP_PUBLIC_URL = `${ORIGIN}/`;
-  process.env.TRUSTED_PROXIES = "127.0.0.1";
-  const app = await createApp();
-  await app.listen(0, "127.0.0.1");
-  const api = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1`;
-  const call = (
-    method,
-    route,
-    { cookie, origin = ORIGIN, body, type = "application/json" } = {},
-  ) =>
-    globalThis.fetch(`${api}${route}`, {
-      method,
-      headers: {
-        ...(origin && { origin }),
-        ...(cookie && { cookie }),
-        ...(body !== undefined && { "content-type": type }),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  try {
-    await use(call);
-  } finally {
-    await app.close();
-  }
-}
-
-/** Run with one statement slowed or broken by a database trigger. */
-async function withTrigger(db, { table, body }, run) {
-  await db.$executeRawUnsafe(
-    `CREATE FUNCTION injected() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${body} END; $$`,
-  );
-  await db.$executeRawUnsafe(
-    `CREATE TRIGGER injected BEFORE INSERT ON "${table}" FOR EACH ROW EXECUTE FUNCTION injected()`,
-  );
-  try {
-    return await run();
-  } finally {
-    await db.$executeRawUnsafe(`DROP TRIGGER injected ON "${table}"`);
-    await db.$executeRawUnsafe(`DROP FUNCTION injected()`);
-  }
-}
-
-/**
- * Send the second request while the first one is still inside its transaction,
- * held there by a slow insert of its audit record, its last write.
- */
-const overlap = (db, first, second) =>
-  withTrigger(
-    db,
-    { table: "AuditEvent", body: "PERFORM pg_sleep(2); RETURN NEW;" },
-    async () => {
-      const running = first();
-      await sleep(500);
-      const responses = await Promise.all([running, second()]);
-      return responses.map((response) => response.status);
-    },
-  );
 
 (async () => {
   const db = createDatabaseClient(process.env.DATABASE_URL);
@@ -92,16 +35,8 @@ const overlap = (db, first, second) =>
       (await db.organization.create({ data: { name } })).id;
     const organization = await newOrganization("inventory");
     const other = await newOrganization("inventory-other");
-    const member = async (role, organizationId = organization) => {
-      const account = await db.account.create({
-        data: { emailCanonical: `${randomUUID()}@example.test` },
-      });
-      await db.user.create({
-        data: { organizationId, accountId: account.id, role },
-      });
-      const token = await createSession(db, account.id);
-      return { id: account.id, cookie: `session=${token}` };
-    };
+    const member = (role, organizationId = organization) =>
+      newMember(db, organizationId, role);
     const admin = await member("Administrador");
     const keeper = await member("EncargadoMaterial");
     const operator = await member("Operador");
@@ -120,35 +55,7 @@ const overlap = (db, first, second) =>
       await use();
       assert.deepEqual(await rows(), before);
     };
-    const events = async (entityId) =>
-      (
-        await db.auditEvent.findMany({
-          where: { entityId },
-          orderBy: { createdAt: "asc" },
-        })
-      ).map(
-        ({
-          organizationId,
-          actorAccountId,
-          action,
-          entityType,
-          before,
-          after,
-        }) => ({
-          organizationId,
-          actorAccountId,
-          action,
-          entityType,
-          before,
-          after,
-        }),
-      );
-    const answers = async (response, status, message) => {
-      const body = await response.json();
-      assert.equal(response.status, status, JSON.stringify(body));
-      if (message) assert.equal(body.message, message);
-      return body;
-    };
+    const events = (entityId) => auditOf(db, entityId);
 
     await withApp(async (call) => {
       const send = (
@@ -537,32 +444,8 @@ const overlap = (db, first, second) =>
 
       // The guard answers before the organization is locked: whoever stops
       // being allowed meanwhile cannot finish the change.
-      const whileLocked = async (meanwhile, request) => {
-        let pending;
-        await db.$transaction(
-          async (tx) => {
-            await tx.$queryRaw`
-              SELECT id FROM "Organization"
-              WHERE id = ${organization}::uuid FOR NO KEY UPDATE
-            `;
-            pending = request();
-            // Until the request, past the guard, waits for the lock.
-            const deadline = Date.now() + 3000;
-            for (;;) {
-              const [{ waiting }] = await db.$queryRaw`
-                SELECT count(*)::int AS waiting FROM pg_stat_activity
-                WHERE wait_event_type = 'Lock'
-              `;
-              if (waiting > 0) break;
-              assert.ok(Date.now() < deadline, "nothing waited for the lock");
-              await sleep(20);
-            }
-            await meanwhile(tx);
-          },
-          { timeout: 10000 },
-        );
-        return pending;
-      };
+      const whileLocked = (meanwhile, request) =>
+        whileHeld(db, organization, meanwhile, request);
       const demote = (tx, accountId) =>
         tx.user.updateMany({
           where: { organizationId: organization, accountId },

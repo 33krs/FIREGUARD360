@@ -1,18 +1,34 @@
 import type {
   AssetGroup,
+  AssetState,
   Prisma,
   UserRole,
 } from "../../../generated/prisma/client";
 import type { OrganizationTransaction } from "../../../common/organization-scope";
 
-/** What a record keeps of a category and of a place. */
+/** What a record keeps of a category, of a place and of an asset. */
 type CategoryState = { name: string; group: AssetGroup };
 type PlaceState = { name: string; parentId: string | null };
+type AssetSnapshot = {
+  code: string;
+  name: string;
+  categoryId: string;
+  placeId: string;
+  state: AssetState;
+  brand: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  acquisitionDate: string | null;
+  expiryDate: string | null;
+  cost: number | null;
+  usefulLifeMonths: number | null;
+  residualValue: number;
+};
 
 /**
  * What each event keeps. Records cannot be changed or removed, so they hold
- * identifiers, roles, times and the names of inventory categories and places
- * only: never emails, passwords or tokens.
+ * identifiers, roles, times, the names of inventory categories and places and
+ * the record of assets only: never emails, passwords or tokens.
  */
 export type AuditEntry = { organizationId: string; entityId: string } & (
   | {
@@ -77,6 +93,17 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       before: PlaceState;
       after: PlaceState;
     }
+  | {
+      action: "asset.created";
+      actorAccountId: string;
+      after: AssetSnapshot;
+    }
+  | {
+      action: "asset.updated";
+      actorAccountId: string;
+      before: AssetSnapshot;
+      after: AssetSnapshot;
+    }
 );
 
 const ENTITY_TYPES = {
@@ -91,6 +118,8 @@ const ENTITY_TYPES = {
   "category.updated": "Category",
   "place.created": "Place",
   "place.updated": "Place",
+  "asset.created": "Asset",
+  "asset.updated": "Asset",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {

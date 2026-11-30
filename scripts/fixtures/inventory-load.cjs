@@ -28,16 +28,26 @@ function load(file, modules = {}) {
   return exports;
 }
 
-/** Values made inside the loaded code have another realm's prototypes. */
-const plain = (value) => JSON.parse(JSON.stringify(value));
+/**
+ * Values made inside the loaded code have another realm's prototypes. A bigint,
+ * which JSON refuses, is written as it would be typed.
+ */
+const plain = (value) =>
+  JSON.parse(
+    JSON.stringify(value, (_key, entry) =>
+      typeof entry === "bigint" ? `${entry}n` : entry,
+    ),
+  );
 
 /** Whether a row matches the equality and `{ not }` filters the code uses. */
 function matches(row, where = {}) {
-  return Object.entries(where).every(([field, expected]) =>
-    expected !== null && typeof expected === "object"
+  return Object.entries(where).every(([field, expected]) => {
+    // A column left out of a row is NULL.
+    if (expected === null) return (row[field] ?? null) === null;
+    return typeof expected === "object"
       ? row[field] !== expected.not
-      : row[field] === expected,
-  );
+      : row[field] === expected;
+  });
 }
 
 /**
@@ -56,8 +66,8 @@ function fakeDatabase(tables) {
       (row) => row.organizationId === scope && matches(row, where),
     );
   const delegate = (name) => ({
-    findMany: async ({ where, select, orderBy } = {}) => {
-      log.push([`${name}.findMany`, plain({ where, orderBy })]);
+    findMany: async ({ where, select, orderBy, take } = {}) => {
+      log.push([`${name}.findMany`, plain({ where, orderBy, take })]);
       return visible(name, where).map((row) => pick(row, select));
     },
     findFirst: async ({ where, select } = {}) => {

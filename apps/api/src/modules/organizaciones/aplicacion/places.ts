@@ -46,6 +46,19 @@ function validName(raw: string): string {
   return name;
 }
 
+/** Refuse an identifier that names no place of the organization. */
+export async function assertPlaceExists(
+  tx: Places,
+  organizationId: string,
+  placeId: string,
+): Promise<void> {
+  const place = await tx.place.findFirst({
+    where: { id: placeId, organizationId },
+    select: { id: true },
+  });
+  if (!place) throw new PlaceNotFound();
+}
+
 /** Call with the organization locked, so no one takes the name meanwhile. */
 async function assertNameFree(
   tx: Places,

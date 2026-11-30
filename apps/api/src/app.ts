@@ -18,7 +18,7 @@ import {
   PlaceModule,
   createConfiguredSmtpMailer,
 } from "./modules/organizaciones";
-import { CategoryModule } from "./modules/inventario";
+import { AssetModule, CategoryModule } from "./modules/inventario";
 import { readPublicUrl } from "./common/public-url";
 import { readTrustedProxies } from "./common/trusted-proxies";
 
@@ -117,6 +117,7 @@ export async function createApp() {
         MemberModule,
         PlaceModule,
         CategoryModule,
+        AssetModule,
         ...invitationModules(),
       ]
     : [];

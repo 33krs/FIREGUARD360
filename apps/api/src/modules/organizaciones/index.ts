@@ -5,6 +5,7 @@ export {
   assertStillManagesInventory,
 } from "./aplicacion/inventory-manager";
 export { lockOrganization } from "./aplicacion/organization-lock";
+export { PlaceNotFound, assertPlaceExists } from "./aplicacion/places";
 export {
   InvitationConflict,
   InvitationLimitReached,

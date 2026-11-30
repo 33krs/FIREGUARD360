@@ -39,6 +39,7 @@ const PROBES = [
   ["Member removal", "member-removal-probe.cjs"],
   ["Member role change", "member-role-probe.cjs"],
   ["Categories and places", "inventory-probe.cjs"],
+  ["Assets", "asset-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],

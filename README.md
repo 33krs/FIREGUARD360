@@ -182,6 +182,26 @@ el lugar superior o ambos; `"parentId": null` lo convierte en raíz. El nombre e
 mayúsculas (409). Un lugar no puede moverse dentro de sí mismo ni de uno que
 contiene (409).
 
+Los activos usan la misma dirección base, con las mismas condiciones de acceso.
+`GET assets` lista los 50 más recientes y `GET assets/:assetId` entrega uno; los
+eliminados no aparecen y responden 404. `POST assets` crea uno y exige `code`,
+`name`, `categoryId`, `placeId` y `state`. `PATCH assets/:assetId` cambia solo
+los campos enviados, y las reglas se aplican al activo que resulta. Los demás
+campos son opcionales y `null` los vacía. La auditoría registra el activo
+completo, antes y después de cada cambio.
+
+- `code`: de 1 a 50 letras (de la `a` a la `z`, `á`, `é`, `í`, `ó`, `ú`, `ü` y
+  `ñ`, en minúscula o mayúscula), números y `-`, `_`, `.` o `/`. Se guarda como
+  se escribe, sin espacios en los extremos, y es único entre los activos no
+  eliminados de la organización sin distinguir mayúsculas (409).
+- `name`, `brand`, `model` y `serialNumber`: la regla de los nombres.
+- `state`: `OPERATIVO` o `EN_MANTENCION`.
+- `acquisitionDate` y `expiryDate`: una fecha real `AAAA-MM-DD`, de los años
+  1000 a 9999.
+- `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
+  es 0 si no se indica, no supera el costo y sin costo debe ser 0.
+- `usefulLifeMonths`: meses, un número entero mayor que 0.
+
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.
