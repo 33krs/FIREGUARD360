@@ -1,9 +1,10 @@
 // The one place that reads and changes the inventory. Every query is keyed by
-// its organization, and what is not session is dropped with the account (see
+// its organization, except looking up a scanned code, which is how the
+// organization is learned. What is not session is dropped with the account (see
 // session-store). A change puts nothing in a cache: what is shown is read again,
 // so an answer that arrives late cannot show one account's data to another.
 import type { QueryClient } from "@tanstack/react-query";
-import { isRecord } from "../api/answers.ts";
+import { hasStrings, isRecord } from "../api/answers.ts";
 import { ApiError, request } from "../api/http.ts";
 import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
 import { readAsset, readAssets } from "./assets/asset.ts";
@@ -86,6 +87,29 @@ export const placesQuery = (organizationId: string) => ({
   queryKey: [...inventoryKey(organizationId), "places"],
   queryFn: (asking: Asking) =>
     get(asking, address(organizationId, "places"), readPlaces),
+});
+
+/** 128 bits in base64url, as the API makes them. */
+const QR_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+interface Scan {
+  organizationId: string;
+  assetId: string;
+}
+
+const readScan = (body: unknown) =>
+  hasStrings(body, "organizationId", "assetId") ? (body as Scan) : undefined;
+
+/** Where a scanned code leads. */
+export const qrQuery = (token: string) => ({
+  queryKey: ["qr", token],
+  // Nothing is kept: a code replaced since must not open from memory.
+  gcTime: 0,
+  queryFn: async (asking: Asking) => {
+    // The token comes from the address bar, so it is checked first.
+    if (!QR_TOKEN.test(token)) throw new ApiError(404);
+    return get(asking, `/api/v1/qr/${token}`, readScan);
+  },
 });
 
 export interface Change {

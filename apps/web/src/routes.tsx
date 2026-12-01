@@ -2,6 +2,7 @@ import { Link, Navigate, type RouteObject } from "react-router";
 import { Button } from "#components/ui/button";
 import { Problem } from "./components/problem.tsx";
 import { Screen } from "./components/screen.tsx";
+import { QrPage } from "./inventory/qr-page.tsx";
 import { inventoryRoutes } from "./inventory/routes.tsx";
 import { OrganizationLayout } from "./organizations/organization-layout.tsx";
 import { OrganizationsPage } from "./organizations/organizations-page.tsx";
@@ -41,6 +42,8 @@ export const routes: RouteObject[] = [
         children: [
           { path: "/", element: <Navigate to="/organizaciones" replace /> },
           { path: "/organizaciones", Component: OrganizationsPage },
+          // The address inside a QR code, so it is short and stays as it is.
+          { path: "/q/:token", Component: QrPage },
           {
             path: "/organizaciones/:organizationId",
             Component: OrganizationLayout,

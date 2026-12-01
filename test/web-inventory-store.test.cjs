@@ -428,3 +428,46 @@ test("web: the session is asked before a save even if the clock stepped back", a
   assert.deepEqual(sentToTheInventory(asked), []);
   assert.equal(routes(asked)[0], "GET /api/v1/session");
 });
+
+const TOKEN = "abcdefghij_KLMNOPQ-012";
+const SCAN = { organizationId: ORG, assetId: ID };
+
+test("web: a scanned code asks where it leads, and nothing of it is kept", async (t) => {
+  const { qrQuery } = await store();
+  const asked = server(t, () => answer(200, SCAN));
+  const query = qrQuery(TOKEN);
+  assert.deepEqual(query.queryKey, ["qr", TOKEN]);
+  // A code replaced since must not open from memory.
+  assert.equal(query.gcTime, 0);
+  assert.deepEqual(await read(new QueryClient(), query), SCAN);
+  assert.deepEqual(routes(asked), [`GET /api/v1/qr/${TOKEN}`]);
+  for (const body of [{}, { organizationId: ORG }, "<!doctype html>"]) {
+    server(t, () => answer(200, body));
+    await assert.rejects(
+      read(new QueryClient(), qrQuery(TOKEN)),
+      refusedWith(200),
+    );
+  }
+});
+
+test("web: an address that cannot be a code asks nothing of the server", async (t) => {
+  const { qrQuery } = await store();
+  const asked = server(t, () => answer(200, SCAN));
+  for (const token of [
+    "",
+    "..",
+    "../../session",
+    TOKEN.slice(1),
+    `${TOKEN}a`,
+    `${TOKEN.slice(1)}.`,
+    `${TOKEN.slice(1)}%`,
+  ])
+    await assert.rejects(
+      read(new QueryClient(), qrQuery(token)),
+      refusedWith(404),
+      token,
+    );
+  assert.deepEqual(asked, []);
+});
+
+/** A client of Ana's holding an asset with its code, as its screen does. */

@@ -294,3 +294,68 @@ test("web: no change made in a session outlives it", async (t) => {
     assert.equal(mutated(client), "[]");
   }
 });
+
+const wayBack = () => import("../apps/web/src/session/way-back.ts");
+const CODE = "/q/abcdefghij_KLMNOPQ-012";
+
+test("web: only a scanned address is a way back after signing in", async () => {
+  const { wayBackFrom, readWayBack } = await wayBack();
+  assert.deepEqual(wayBackFrom(CODE, null), { back: CODE, account: null });
+  assert.deepEqual(wayBackFrom(CODE, "a-1"), { back: CODE, account: "a-1" });
+  assert.deepEqual(readWayBack({ back: CODE, account: null }), {
+    back: CODE,
+    account: null,
+  });
+  // Every other screen is left as signing in has always left it.
+  for (const path of [
+    "/",
+    "/organizaciones",
+    "/organizaciones/o-1/activos/a-1",
+    "/ingresar",
+  ])
+    assert.equal(wayBackFrom(path, "a-1"), undefined, path);
+  for (const back of [
+    "https://evil.example/q/abc",
+    "//evil.example/q/abc",
+    "/\\evil.example",
+    "\\\\evil.example",
+    "/q/\\evil.example",
+    "/q/..",
+    "/q/../organizaciones",
+    "/q/a/b",
+    "/q/%2F%2Fevil.example",
+    "/q/abc?next=//evil.example",
+    "/q/abc#//evil.example",
+    "/q/abc\n",
+    "/q/",
+    "q/abc",
+    " /q/abc",
+    "javascript:alert(1)",
+    "/organizaciones",
+    // A pattern alone would read this one as its only text.
+    ["/q/abc"],
+    7,
+    null,
+    undefined,
+  ])
+    assert.equal(readWayBack({ back, account: null }), undefined, `${back}`);
+  for (const state of [
+    null,
+    undefined,
+    "/q/abc",
+    {},
+    { back: CODE },
+    { back: CODE, account: 7 },
+    { notice: "Activo guardado." },
+  ])
+    assert.equal(readWayBack(state), undefined, JSON.stringify(state));
+});
+
+test("web: the way back of one account is not another's", async () => {
+  const { isAnothersWayBack } = await wayBack();
+  assert.equal(isAnothersWayBack({ back: CODE, account: "a-1" }, "a-2"), true);
+  assert.equal(isAnothersWayBack({ back: CODE, account: "a-1" }, "a-1"), false);
+  // Opened without a session, it is for whoever signs in to see it.
+  assert.equal(isAnothersWayBack({ back: CODE, account: null }, "a-2"), false);
+  assert.equal(isAnothersWayBack(null, "a-2"), false);
+});
