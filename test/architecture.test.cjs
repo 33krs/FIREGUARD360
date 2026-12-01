@@ -42,6 +42,14 @@ test("architecture command accepts acyclic dependencies and rejects cycles", (t)
   const acyclic = run();
   assert.equal(acyclic.status, 0, acyclic.stderr || acyclic.stdout);
 
+  // A built web bundle may be lying around; its files are not source.
+  const bundle = path.join(scratch, "apps", "web", "dist", "assets");
+  fs.mkdirSync(bundle, { recursive: true });
+  fs.writeFileSync(path.join(bundle, "index.js"), 'require("./chunk");\n');
+  fs.writeFileSync(path.join(bundle, "chunk.js"), 'require("./index");\n');
+  const built = run();
+  assert.equal(built.status, 0, built.stderr || built.stdout);
+
   fs.symlinkSync(
     path.join(root, "apps/api/node_modules"),
     path.join(scratch, "apps/node_modules"),
