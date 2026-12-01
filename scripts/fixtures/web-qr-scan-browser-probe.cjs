@@ -323,6 +323,20 @@ async function film(page, file, text) {
     await ui.visit("/escanear");
     await alerts(/HTTPS/);
 
+    // The reading library may not arrive: a lost connection, or a page older
+    // than the last deployment. Loading the page again is what mends it.
+    const reader = /jsqr/i;
+    await page.route(reader, (route) => route.abort());
+    await page.goto(`${origin}/escanear`);
+    await alerts(
+      /^No se pudo cargar el lector de códigos\. Recargue la página/,
+    );
+    await says(HINT);
+    assert.deepEqual(await states(), []);
+    await page.unroute(reader);
+    await button("Recargar la página").click();
+    await at(assetRoute);
+
     // Whoever has several organizations scans before choosing one.
     await page.goto(`${origin}/organizaciones`);
     await ui.inside(station.name);

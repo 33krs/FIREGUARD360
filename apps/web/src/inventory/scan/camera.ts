@@ -11,6 +11,11 @@ export class CameraLost extends Error {
   override name = "CameraLost";
 }
 
+/** The reading library did not arrive; only loading the page again mends it. */
+export class ReaderNotLoaded extends Error {
+  override name = "ReaderNotLoaded";
+}
+
 const DENIED =
   "No se permitió usar la cámara. Autorícela para este sitio en los ajustes del navegador y vuelva a intentarlo.";
 const ABSENT = "No se encontró una cámara en este dispositivo.";
@@ -25,6 +30,8 @@ const PROBLEMS: Record<string, string> = {
   NotReadableError: BUSY,
   AbortError: BUSY,
   CameraLost: "Se interrumpió el uso de la cámara. Puede volver a intentarlo.",
+  ReaderNotLoaded:
+    "No se pudo cargar el lector de códigos. Recargue la página e inténtelo de nuevo.",
   NoCameraAccess:
     "Este navegador no permite usar la cámara aquí. Abra el sistema con una dirección HTTPS en un navegador actualizado.",
 };
@@ -73,7 +80,11 @@ export function readCodes(
   async function start() {
     const devices: MediaDevices | undefined = navigator.mediaDevices;
     if (!devices) throw new NoCameraAccess();
-    const { default: decode } = await import("jsqr");
+    // A browser may remember a failed load, and a new deployment renames the
+    // file: trying again within this page is not enough.
+    const { default: decode } = await import("jsqr").catch((cause: unknown) => {
+      throw new ReaderNotLoaded("the reader did not load", { cause });
+    });
     if (stopped) return;
     stream = await devices.getUserMedia({
       audio: false,

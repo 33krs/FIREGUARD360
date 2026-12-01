@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { Button } from "#components/ui/button";
 import { Problem } from "../../components/problem.tsx";
 import { Screen } from "../../components/screen.tsx";
-import { cameraProblem, readCodes } from "./camera.ts";
+import { cameraProblem, readCodes, ReaderNotLoaded } from "./camera.ts";
 import { scannedAddress } from "./scanned-code.ts";
 
 /** The camera, until it reads a code of this application or cannot be used. */
@@ -12,7 +12,10 @@ function Camera({ onRetry }: { onRetry: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [opened, setOpened] = useState(false);
   const [foreign, setForeign] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<{
+    message: string;
+    reload: boolean;
+  }>();
 
   useEffect(() => {
     if (!video.current) return;
@@ -24,20 +27,27 @@ function Camera({ onRetry }: { onRetry: () => void }) {
         else setForeign(true);
         return !!address;
       },
-      onProblem: (error) => setProblem(cameraProblem(error)),
+      onProblem: (error) =>
+        setProblem({
+          message: cameraProblem(error),
+          reload: error instanceof ReaderNotLoaded,
+        }),
     });
   }, [navigate]);
 
   if (problem)
     return (
       <>
-        <Problem message={problem} />
+        <Problem message={problem.message} />
         <p>
           También puede leer la etiqueta con la cámara del teléfono, que abre la
           ficha.
         </p>
-        <Button className="h-10" onClick={onRetry}>
-          Reintentar
+        <Button
+          className="h-10"
+          onClick={problem.reload ? () => window.location.reload() : onRetry}
+        >
+          {problem.reload ? "Recargar la página" : "Reintentar"}
         </Button>
       </>
     );

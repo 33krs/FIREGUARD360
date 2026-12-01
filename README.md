@@ -316,8 +316,8 @@ haya recargado la página, porque entonces ya no se sabe de quién era la sesió
 «Escanear código QR», en el encabezado de la organización y en la elección de
 organización, abre `/escanear`: usa la cámara trasera y, al leer el código de un
 activo, abre su ficha. La imagen se procesa en el navegador y no se envía ni se
-guarda. La cámara se libera al leer un código, al salir de la pantalla o si la
-lectura falla.
+guarda. La cámara se libera al leer el código de un activo, al salir de la
+pantalla o si la lectura falla.
 
 Solo se sigue un código que diga exactamente la dirección de la propia
 aplicación seguida de `/q/{token}`; cualquier otro se informa y no se abre. Un
@@ -327,7 +327,8 @@ leer la etiqueta con la cámara del teléfono.
 
 El navegador solo entrega la cámara en una dirección segura: HTTPS, o
 `localhost` en desarrollo. No hay manifiesto ni funcionamiento sin conexión en
-esta entrega. La lectura usa `jsqr`, que se descarga recién al abrir la cámara.
+esta entrega. La lectura usa `jsqr`, que se descarga recién al abrir la cámara;
+si no llega a cargar, la pantalla pide recargar la página.
 
 ### En desarrollo
 

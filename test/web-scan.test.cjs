@@ -39,7 +39,8 @@ test("web: any other scanned code is not followed", async () => {
 });
 
 test("web: a camera that cannot be used is explained", async () => {
-  const { cameraProblem, CameraLost, NoCameraAccess } = await camera();
+  const { cameraProblem, CameraLost, NoCameraAccess, ReaderNotLoaded } =
+    await camera();
   const says = (error, expected) =>
     assert.match(cameraProblem(error), expected, error.name);
   const named = (name) => new DOMException("", name);
@@ -51,5 +52,9 @@ test("web: a camera that cannot be used is explained", async () => {
     says(named(name), /^No se pudo usar la cámara\. Cierre otras aplicaciones/);
   says(new NoCameraAccess(), /HTTPS/);
   says(new CameraLost(), /^Se interrumpió el uso de la cámara\./);
+  says(
+    new ReaderNotLoaded(),
+    /^No se pudo cargar el lector de códigos\. Recargue la página/,
+  );
   says(new Error("anything"), /^No se pudo abrir la cámara\./);
 });
