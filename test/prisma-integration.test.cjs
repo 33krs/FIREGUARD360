@@ -302,13 +302,14 @@ test(
     if (process.env.FIREGUARD_BROWSER_INTEGRATION === "1")
       for (const [title, file, options] of [
         ["Invitation page browser", "invitation-page-browser-probe.cjs"],
-        // These two start the web's dev server as well.
+        // These start the web's dev server as well.
         ["Web login browser", "web-login-browser-probe.cjs", { limit: 120000 }],
         [
           "Web inventory browser",
           "web-inventory-browser-probe.cjs",
           { limit: 120000 },
         ],
+        ["Web QR browser", "web-qr-browser-probe.cjs", { limit: 120000 }],
       ])
         await check(title, () =>
           runProbe(title, path.join(__dirname, "../scripts/fixtures", file), {

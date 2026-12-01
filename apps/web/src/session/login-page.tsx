@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type SubmitEvent } from "react";
-import { Navigate, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
@@ -8,10 +8,15 @@ import { Problem } from "../components/problem.tsx";
 import { Screen } from "../components/screen.tsx";
 import { loginProblem } from "./messages.ts";
 import { sessionQuery, signIn } from "./session-store.ts";
+import { readWayBack } from "./way-back.ts";
 
 export function LoginPage() {
   const client = useQueryClient();
   const navigate = useNavigate();
+  // A scanned code that asked to sign in is where this leads back to.
+  const wayBack = readWayBack(useLocation().state);
+  const destination = wayBack?.back ?? "/organizaciones";
+  const carried = { replace: true, state: wayBack };
   // The form is shown whatever this says, and a failure to ask is reported
   // when the form is sent.
   const { data: session } = useQuery(sessionQuery);
@@ -19,13 +24,13 @@ export function LoginPage() {
   const login = useMutation({
     mutationFn: (credentials: { email: string; password: string }) =>
       signIn(client, credentials),
-    onSuccess: () => navigate("/organizaciones", { replace: true }),
+    onSuccess: () => navigate(destination, carried),
     // A failed attempt is not kept either, once nothing shows it.
     gcTime: 0,
   });
 
   if (session?.status === "signed-in")
-    return <Navigate to="/organizaciones" replace />;
+    return <Navigate to={destination} {...carried} />;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();

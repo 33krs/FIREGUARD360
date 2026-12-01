@@ -7,6 +7,7 @@ import { Screen } from "../components/screen.tsx";
 import { serverProblem } from "./messages.ts";
 import { SESSION_KEY, sessionQuery } from "./session-store.ts";
 import { accountId, type SignedIn } from "./session.ts";
+import { wayBackFrom } from "./way-back.ts";
 
 const OTHER_ACCOUNT =
   "Este navegador ahora usa la sesión de otra cuenta. Revise si sus últimos cambios quedaron guardados.";
@@ -42,7 +43,13 @@ export function SignedInLayout() {
     setShown({ account: shown.account });
 
   if (session.data?.status === "signed-out")
-    return <Navigate to="/ingresar" replace />;
+    return (
+      <Navigate
+        to="/ingresar"
+        replace
+        state={wayBackFrom(pathname, shown.account)}
+      />
+    );
 
   const retry = (
     <Button

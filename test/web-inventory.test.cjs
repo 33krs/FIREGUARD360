@@ -505,3 +505,53 @@ test("web: a failed read says whether it is permission or the server", async () 
   for (const error of [new ApiError(403), new ApiError(null), null])
     assert.equal(isNotFound(error), false);
 });
+
+test("web: the read by id keeps the QR code, which other answers lack", async () => {
+  const { readAsset } = await assets();
+  const coded = { ...ASSET, qrToken: "abcdefghij_KLMNOPQ-012" };
+  assert.deepEqual(readAsset({ asset: coded }), coded);
+  // The list, creating and editing answer without it.
+  assert.deepEqual(readAsset({ asset: ASSET }), ASSET);
+  for (const qrToken of [null, 7, {}])
+    assert.equal(readAsset({ asset: { ...ASSET, qrToken } }), undefined);
+});
+
+test("web: a new code that was not made says why", async () => {
+  const { ApiError } = await http();
+  const { NotSent } = await import("../apps/web/src/session/session.ts");
+  const { qrProblem } = await messages();
+  const SERVER =
+    "El servidor tuvo un problema. Inténtelo de nuevo en unos minutos.";
+  const UNREACHABLE =
+    "No se pudo conectar con el servidor. Revise su conexión e inténtelo de nuevo.";
+  const unknown = (reason) =>
+    `No se pudo confirmar que se generó un código nuevo. ${reason} Antes de usar la etiqueta, escanéela para comprobar que funciona.`;
+  for (const [status, message] of [
+    [
+      403,
+      "No se generó un código nuevo: su cuenta no tiene permiso para hacer cambios. Puede que su rol haya cambiado; si cree que es un error, inténtelo de nuevo.",
+    ],
+    [404, "No se generó un código nuevo: el activo ya no existe."],
+    [409, "No se generó un código nuevo: el activo está dado de baja."],
+    // A refusal the server states leaves no doubt that nothing changed.
+    [429, `No se pudo generar un código nuevo. ${SERVER}`],
+    // Without an answer that shows the new code or refuses, it may have been
+    // made.
+    [408, unknown(SERVER)],
+    [500, unknown(SERVER)],
+    [503, unknown(SERVER)],
+    [200, unknown(SERVER)],
+    [null, unknown(UNREACHABLE)],
+    [502, unknown(UNREACHABLE)],
+    [504, unknown(UNREACHABLE)],
+  ])
+    assert.equal(qrProblem(new ApiError(status)), message, `${status}`);
+  assert.equal(
+    qrProblem(new NotSent()),
+    "No se generó un código nuevo: la sesión cambió.",
+  );
+  assert.equal(
+    qrProblem(new NotSent(new ApiError(null))),
+    `No se generó un código nuevo. ${UNREACHABLE}`,
+  );
+});

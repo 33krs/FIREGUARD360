@@ -1,14 +1,15 @@
 // The one place that reads and changes the inventory. Every query is keyed by
-// its organization, and what is not session is dropped with the account (see
+// its organization, except looking up a scanned code, which is how the
+// organization is learned. What is not session is dropped with the account (see
 // session-store). A change puts nothing in a cache: what is shown is read again,
 // so an answer that arrives late cannot show one account's data to another.
 import type { QueryClient } from "@tanstack/react-query";
-import { isRecord } from "../api/answers.ts";
+import { hasStrings, isRecord } from "../api/answers.ts";
 import { ApiError, request } from "../api/http.ts";
 import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
-import { readAsset, readAssets } from "./assets/asset.ts";
+import { readAsset, readAssets, type Asset } from "./assets/asset.ts";
 import { readCategories } from "./categories/category.ts";
-import type { Collection } from "./messages.ts";
+import { isRefused, type Collection } from "./messages.ts";
 import { readPlaces } from "./places/place.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -88,6 +89,29 @@ export const placesQuery = (organizationId: string) => ({
     get(asking, address(organizationId, "places"), readPlaces),
 });
 
+/** 128 bits in base64url, as the API makes them. */
+const QR_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+interface Scan {
+  organizationId: string;
+  assetId: string;
+}
+
+const readScan = (body: unknown) =>
+  hasStrings(body, "organizationId", "assetId") ? (body as Scan) : undefined;
+
+/** Where a scanned code leads. */
+export const qrQuery = (token: string) => ({
+  queryKey: ["qr", token],
+  // Nothing is kept: a code replaced since must not open from memory.
+  gcTime: 0,
+  queryFn: async (asking: Asking) => {
+    // The token comes from the address bar, so it is checked first.
+    if (!QR_TOKEN.test(token)) throw new ApiError(404);
+    return get(asking, `/api/v1/qr/${token}`, readScan);
+  },
+});
+
 export interface Change {
   /** Whose screen it was typed on. */
   account: string;
@@ -112,4 +136,36 @@ export async function saveRecord(
   // page, does not show that the change was made.
   if (!isRecord(saved)) throw new ApiError(200);
   return saved;
+}
+
+/**
+ * A new code for an asset's QR: the old one stops working at once. Unless it
+ * was refused, the code held is dropped, so that it is drawn again only once
+ * the asset is read again.
+ */
+export async function regenerateQr(
+  client: QueryClient,
+  organizationId: string,
+  { account, assetId }: { account: string; assetId: string },
+): Promise<void> {
+  await confirmAccount(client, account);
+  const { queryKey } = assetQuery(organizationId, assetId);
+  const drop = async () => {
+    // A read still on its way may carry the old code.
+    await client.cancelQueries({ queryKey });
+    client.setQueryData<Asset>(
+      queryKey,
+      (held) => held && { ...held, qrToken: undefined },
+    );
+  };
+  try {
+    const path = `${address(organizationId, "assets", assetId)}/qr`;
+    const saved = await call(client, path, { method: "POST" });
+    // Anything else, such as a proxy's page, does not show it was made.
+    if (!readAsset(saved)?.qrToken) throw new ApiError(200);
+  } catch (error) {
+    if (!isRefused(error)) await drop();
+    throw error;
+  }
+  await drop();
 }

@@ -257,8 +257,9 @@ es para desarrollo local, no para producción.
 
 La web (`apps/web`) usa React, Vite, Tailwind CSS y shadcn/ui. Permite ingresar,
 elegir una organización cuando la cuenta pertenece a varias, administrar su
-inventario y cerrar la sesión. La web y la API comparten un mismo origen, porque
-la API solo acepta cambios que vengan de `APP_PUBLIC_URL`.
+inventario, abrir un activo por su código QR y cerrar la sesión. La web y la API
+comparten un mismo origen, porque la API solo acepta cambios que vengan de
+`APP_PUBLIC_URL`.
 
 ### Inventario
 
@@ -281,6 +282,34 @@ La web no guarda datos de la sesión ni del inventario en `localStorage` ni
 Antes de cada guardado, la web comprueba que la sesión siga siendo de la cuenta
 que muestra la pantalla, porque otra ventana del navegador puede haberla
 cambiado. Si cambió, no envía nada, descarta lo escrito y lo avisa.
+
+### Códigos QR
+
+La ficha de un activo muestra su QR a todos los roles, también si está
+`DE_BAJA`. El QR contiene solo la dirección pública de la aplicación seguida de
+`/q/{token}`. La web toma esa dirección del navegador: es el origen de
+`APP_PUBLIC_URL`, el único desde el que la API acepta ingresar. Por eso la web
+debe publicarse en la raíz del dominio; no admite una ruta en
+`APP_PUBLIC_URL`.
+
+`Administrador` y `EncargadoMaterial` pueden generar un código nuevo, salvo en
+un activo `DE_BAJA`. La web pide confirmarlo, porque la etiqueta anterior deja
+de funcionar de inmediato. Mientras la solicitud está en curso, la web no dibuja
+el código ni permite pedir otro, aunque se salga de la ficha y se vuelva a entrar
+sin recargar la página. Salvo que el servidor la rechace, después muestra el
+vigente solo tras volver a leerlo; si no puede confirmar que se generó, lo dice. Un código reemplazado desde otro
+dispositivo puede seguir a la vista hasta que la ficha se vuelva a leer.
+
+`/q/{token}` abre la ficha del activo y la reemplaza en el historial. Si el
+código no se puede abrir, el mensaje es el mismo exista o no; ante un fallo
+temporal, ofrece volver a cargar sin cerrar la sesión.
+
+Quien no tiene sesión ingresa y vuelve a la dirección escaneada. Solo se vuelve
+a una dirección `/q/` de la propia aplicación, guardada en la entrada del
+historial y no en la dirección, de modo que un enlace externo no puede fijarla;
+cualquier otro ingreso lleva donde siempre. Si la sesión terminó en esa
+dirección y quien ingresa es otra cuenta, tampoco la sigue, salvo que antes se
+haya recargado la página, porque entonces ya no se sabe de quién era la sesión.
 
 ### En desarrollo
 
@@ -309,8 +338,9 @@ está en otra dirección, indíquela con `API_PROXY_TARGET`, por ejemplo
 `corepack pnpm --filter @fireguard/web build` genera los archivos estáticos en
 `apps/web/dist`. En producción, Caddy los servirá en la raíz del dominio de
 `APP_PUBLIC_URL`, reenviará a la API lo que empieza por `/api` o `/invitacion` y
-responderá `index.html` en las demás direcciones, como `/ingresar` u
-`/organizaciones`. El archivo de Caddy llegará con el despliegue del piloto.
+responderá `index.html` en las demás direcciones, como `/ingresar`,
+`/organizaciones` o `/q/{token}`, que es la que llevan las etiquetas. El archivo
+de Caddy llegará con el despliegue del piloto.
 
 ## Comprobaciones de calidad
 
@@ -321,8 +351,8 @@ Ejecutá `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `format:check`, `typecheck` y `architecture` incluyen la web.
 
 `corepack pnpm test:integration --browser` agrega las pruebas con Chromium, entre
-ellas los recorridos de ingreso y de inventario de la web. Instale antes el
-navegador con
+ellas los recorridos de ingreso, de inventario y de códigos QR de la web.
+Instale antes el navegador con
 `PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/ms-playwright" corepack pnpm
 exec playwright install chromium`.
 
