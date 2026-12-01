@@ -33,8 +33,8 @@ const WIDTH = 640;
 const HEIGHT = 480;
 const SIDE = 400;
 
-/** Write the video the camera plays: the code saying `text`. */
-async function film(page, file, text) {
+/** A picture of the code saying `text`, as an address a page can load. */
+function drawing(text) {
   const svg = renderToStaticMarkup(
     createElement(QRCodeSVG, {
       value: text,
@@ -44,6 +44,11 @@ async function film(page, file, text) {
       xmlns: "http://www.w3.org/2000/svg",
     }),
   );
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+}
+
+/** Write the video the camera plays: the code saying `text`. */
+async function film(page, file, text) {
   const luma = await page.evaluate(
     async ({ source, width, height, side }) => {
       const picture = new globalThis.Image();
@@ -60,7 +65,7 @@ async function film(page, file, text) {
       return Array.from({ length: width * height }, (_, i) => data[i * 4]);
     },
     {
-      source: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
+      source: drawing(text),
       width: WIDTH,
       height: HEIGHT,
       side: SIDE,
@@ -225,6 +230,87 @@ async function film(page, file, text) {
     await set({ refuse: null });
     await film(page, video, `${origin}/q/${asset.qrToken}`);
     await button("Reintentar").click();
+    await at(assetRoute);
+
+    // A camera already given is given back when what follows fails.
+    await page.evaluate(() => {
+      const { HTMLMediaElement, Promise } = globalThis;
+      const { play } = HTMLMediaElement.prototype;
+      HTMLMediaElement.prototype.play = () => Promise.reject(new Error("play"));
+      globalThis.camera.mend = () => {
+        HTMLMediaElement.prototype.play = play;
+      };
+    });
+    await ui.visit("/escanear");
+    await alerts(/^No se pudo abrir la cámara\./);
+    assert.deepEqual([...new Set(await states())], ["ended"]);
+    await page.evaluate(() => globalThis.camera.mend());
+    await link("Volver al inicio").click();
+    await ui.inside(station.name);
+
+    // From here the picture is drawn in the page, as tall as a phone's, so that
+    // it can change while the camera stays open.
+    await page.evaluate(() => {
+      const { camera, document, navigator, setInterval } = globalThis;
+      navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 720;
+        canvas.height = 1280;
+        const context = canvas.getContext("2d");
+        const paint = () => {
+          context.fillStyle = "white";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          if (camera.picture)
+            context.drawImage(camera.picture, 160, 440, 400, 400);
+        };
+        paint();
+        setInterval(paint, 50);
+        const stream = canvas.captureStream(30);
+        camera.tracks.push(...stream.getTracks());
+        return stream;
+      };
+    });
+    const show = (text) =>
+      page.evaluate(async (source) => {
+        const picture = new globalThis.Image();
+        picture.src = source;
+        await picture.decode();
+        globalThis.camera.picture = picture;
+      }, drawing(text));
+
+    // The camera goes on looking after another system's code, and takes the
+    // asset's one when it comes into view.
+    await show(`https://otro.example/q/${asset.qrToken}`);
+    await scan();
+    await says(FOREIGN);
+    // Said where it is seen, on a short phone too.
+    await page.setViewportSize({ width: 360, height: 640 });
+    const box = await page.getByText(FOREIGN).boundingBox();
+    assert.ok(box.y + box.height <= 640, "the message is below the screen");
+    await page.setViewportSize({ width: 360, height: 740 });
+    await show(`${origin}/q/${asset.qrToken}`);
+    await at(assetRoute);
+    assert.deepEqual([...new Set(await states())], ["ended"]);
+
+    // A camera lost while reading is said, and can be tried again.
+    await page.evaluate(() => {
+      globalThis.camera.picture = undefined;
+    });
+    await scan();
+    await page.waitForFunction(
+      (opening) =>
+        globalThis.camera.tracks.at(-1)?.readyState === "live" &&
+        !globalThis.document.body.innerText.includes(opening),
+      OPENING,
+    );
+    await page.evaluate(() => {
+      const track = globalThis.camera.tracks.at(-1);
+      track.stop();
+      track.dispatchEvent(new globalThis.Event("ended"));
+    });
+    await alerts(/^Se interrumpió el uso de la cámara\./);
+    await button("Reintentar").click();
+    await show(`${origin}/q/${asset.qrToken}`);
     await at(assetRoute);
 
     // A browser that offers no camera, as over plain HTTP.

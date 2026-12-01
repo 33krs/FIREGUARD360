@@ -45,12 +45,12 @@ function Camera({ onRetry }: { onRetry: () => void }) {
     <>
       <p>Apunte la cámara al código QR de la etiqueta del activo.</p>
       {!opened && <p role="status">Abriendo la cámara…</p>}
+      {/* Half the screen at most, so that what is said below it is seen. */}
       <video
         ref={video}
         muted
         playsInline
-        aria-label="Imagen de la cámara"
-        className="w-full rounded-lg bg-black"
+        className="max-h-[50svh] w-full rounded-lg bg-black"
       />
       {foreign && (
         <Problem message="Este código QR no es de un activo de este sistema." />

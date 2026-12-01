@@ -6,6 +6,11 @@ export class NoCameraAccess extends Error {
   override name = "NoCameraAccess";
 }
 
+/** The camera stopped on its own: unplugged, or its permission taken back. */
+export class CameraLost extends Error {
+  override name = "CameraLost";
+}
+
 const DENIED =
   "No se permitió usar la cámara. Autorícela para este sitio en los ajustes del navegador y vuelva a intentarlo.";
 const ABSENT = "No se encontró una cámara en este dispositivo.";
@@ -19,6 +24,7 @@ const PROBLEMS: Record<string, string> = {
   OverconstrainedError: ABSENT,
   NotReadableError: BUSY,
   AbortError: BUSY,
+  CameraLost: "Se interrumpió el uso de la cámara. Puede volver a intentarlo.",
   NoCameraAccess:
     "Este navegador no permite usar la cámara aquí. Abra el sistema con una dirección HTTPS en un navegador actualizado.",
 };
@@ -57,6 +63,12 @@ export function readCodes(
     window.clearTimeout(timer);
     stream?.getTracks().forEach((track) => track.stop());
   };
+  const fail = (error: unknown) => {
+    // Leaving the screen is not a problem to report.
+    if (stopped) return;
+    stop();
+    onProblem(error);
+  };
 
   async function start() {
     const devices: MediaDevices | undefined = navigator.mediaDevices;
@@ -69,8 +81,14 @@ export function readCodes(
     });
     // Left while the camera was opening: it is given back at once.
     if (stopped) return stop();
+    // Not fired when this code stops them.
+    for (const track of stream.getTracks())
+      track.addEventListener("ended", () => fail(new CameraLost()));
     video.srcObject = stream;
-    await video.play();
+    // Whatever stops the picture here, it is not a permission being refused.
+    await video.play().catch((cause: unknown) => {
+      throw new Error("the picture did not play", { cause });
+    });
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("no 2d canvas");
@@ -89,19 +107,22 @@ export function readCodes(
         });
         if (found?.data && onCode(found.data)) return stop();
       }
-      timer = window.setTimeout(look, PAUSE_MS, context);
+      timer = window.setTimeout(next, PAUSE_MS, context);
+    }
+    // A picture that cannot be read ends the reading, and is said.
+    function next(context: CanvasRenderingContext2D) {
+      try {
+        look(context);
+      } catch (error) {
+        fail(error);
+      }
     }
 
     if (stopped) return;
     onReady();
-    look(context);
+    next(context);
   }
 
-  start().catch((error: unknown) => {
-    // Leaving the screen is not a problem to report.
-    if (stopped) return;
-    stop();
-    onProblem(error);
-  });
+  start().catch(fail);
   return stop;
 }
