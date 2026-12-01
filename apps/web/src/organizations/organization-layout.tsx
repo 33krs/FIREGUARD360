@@ -83,6 +83,7 @@ export function OrganizationLayout() {
           <AccountEmail email={account.email} />
         </dl>
         <div className="flex flex-wrap items-start gap-2">
+          <LinkButton to="/escanear">Escanear código QR</LinkButton>
           {organizations.length > 1 && (
             <LinkButton to="/organizaciones" variant="outline">
               Cambiar de organización

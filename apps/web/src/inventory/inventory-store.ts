@@ -11,6 +11,7 @@ import { readAsset, readAssets, type Asset } from "./assets/asset.ts";
 import { readCategories } from "./categories/category.ts";
 import { isRefused, type Collection } from "./messages.ts";
 import { readPlaces } from "./places/place.ts";
+import { QR_TOKEN } from "./qr-token.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -88,9 +89,6 @@ export const placesQuery = (organizationId: string) => ({
   queryFn: (asking: Asking) =>
     get(asking, address(organizationId, "places"), readPlaces),
 });
-
-/** 128 bits in base64url, as the API makes them. */
-const QR_TOKEN = /^[A-Za-z0-9_-]{22}$/;
 
 interface Scan {
   organizationId: string;

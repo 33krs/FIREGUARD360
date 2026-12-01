@@ -121,6 +121,9 @@ importers:
       cn:
         specifier: 0.5.2
         version: 0.5.2
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       lucide-react:
         specifier: 1.78.0
         version: 1.78.0(@types/react@19.3.3)(react@19.3.1)

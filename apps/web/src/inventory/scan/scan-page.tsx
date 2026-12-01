@@ -1,0 +1,73 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { Button } from "#components/ui/button";
+import { Problem } from "../../components/problem.tsx";
+import { Screen } from "../../components/screen.tsx";
+import { cameraProblem, readCodes } from "./camera.ts";
+import { scannedAddress } from "./scanned-code.ts";
+
+/** The camera, until it reads a code of this application or cannot be used. */
+function Camera({ onRetry }: { onRetry: () => void }) {
+  const navigate = useNavigate();
+  const video = useRef<HTMLVideoElement>(null);
+  const [opened, setOpened] = useState(false);
+  const [foreign, setForeign] = useState(false);
+  const [problem, setProblem] = useState<string>();
+
+  useEffect(() => {
+    if (!video.current) return;
+    return readCodes(video.current, {
+      onReady: () => setOpened(true),
+      onCode: (text) => {
+        const address = scannedAddress(text, window.location.origin);
+        if (address) void navigate(address);
+        else setForeign(true);
+        return !!address;
+      },
+      onProblem: (error) => setProblem(cameraProblem(error)),
+    });
+  }, [navigate]);
+
+  if (problem)
+    return (
+      <>
+        <Problem message={problem} />
+        <p>
+          También puede leer la etiqueta con la cámara del teléfono, que abre la
+          ficha.
+        </p>
+        <Button className="h-10" onClick={onRetry}>
+          Reintentar
+        </Button>
+      </>
+    );
+  return (
+    <>
+      <p>Apunte la cámara al código QR de la etiqueta del activo.</p>
+      {!opened && <p role="status">Abriendo la cámara…</p>}
+      <video
+        ref={video}
+        muted
+        playsInline
+        aria-label="Imagen de la cámara"
+        className="w-full rounded-lg bg-black"
+      />
+      {foreign && (
+        <Problem message="Este código QR no es de un activo de este sistema." />
+      )}
+    </>
+  );
+}
+
+export function ScanPage() {
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <Screen title="Escanear código QR">
+      {/* A new attempt is a new camera, with nothing of the last one. */}
+      <Camera key={attempt} onRetry={() => setAttempt((last) => last + 1)} />
+      <Link to="/" className="underline underline-offset-4">
+        Volver al inicio
+      </Link>
+    </Screen>
+  );
+}
