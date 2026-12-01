@@ -9,7 +9,7 @@ test("Testcontainers archiver glob is patched and retains file expansion behavio
   const testcontainers = createRequire(require.resolve("testcontainers"));
   const archiver = createRequire(testcontainers.resolve("archiver"));
   const utils = createRequire(archiver.resolve("archiver-utils"));
-  assert.equal(utils("glob/package.json").version, "14.0.2");
+  assert.equal(utils("glob/package.json").version, "14.0.6");
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-glob-"));
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
   fs.mkdirSync(path.join(fixture, "nested"));

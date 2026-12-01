@@ -416,7 +416,10 @@ soporte de pseudoterminales POSIX.
 Las sustituciones acotadas de `minimatch` mitigan GHSA-g3hv-75wg-m249. Usan una
 versión mayor fuera de los rangos declarados por sus dependientes: deben
 revisarse y retirarse cuando estos publiquen una versión compatible y corregida.
-La sustitución `archiver-utils@5.0.2>glob` fija `glob` 14.0.2 para mitigar
-GHSA-3g3m-2fjr-6pw4 y GHSA-g3hv-75wg-m249. También está fuera del rango de
-dependencia declarado; una prueba comprueba la expansión de archivos y debe
-retirarse cuando el upstream permita una versión corregida compatible.
+La sustitución `archiver-utils@5.0.2>glob` fija `glob` 14.0.6 para mitigar
+GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249 y GHSA-qxr8-q827-836c. También está
+fuera del rango de dependencia declarado; una prueba comprueba la expansión de
+archivos y debe retirarse cuando el upstream permita una versión corregida
+compatible.
+La sustitución `cross-spawn` fija 7.1.0 para mitigar GHSA-ghv9-86vm-4v8m, que
+solo afecta a Windows. Está dentro del rango que declaran sus dependientes.
