@@ -294,9 +294,10 @@ debe publicarse en la raíz del dominio; no admite una ruta en
 
 `Administrador` y `EncargadoMaterial` pueden generar un código nuevo, salvo en
 un activo `DE_BAJA`. La web pide confirmarlo, porque la etiqueta anterior deja
-de funcionar de inmediato. Salvo que el servidor la rechace, la web deja de
-dibujar el código anterior y muestra el vigente solo después de volver a leerlo;
-si no puede confirmar que se generó, lo dice. Un código reemplazado desde otro
+de funcionar de inmediato. Mientras la solicitud está en curso, la web no dibuja
+el código ni permite pedir otro, aunque se salga de la ficha y se vuelva a entrar
+sin recargar la página. Salvo que el servidor la rechace, después muestra el
+vigente solo tras volver a leerlo; si no puede confirmar que se generó, lo dice. Un código reemplazado desde otro
 dispositivo puede seguir a la vista hasta que la ficha se vuelva a leer.
 
 `/q/{token}` abre la ficha del activo y la reemplaza en el historial. Si el

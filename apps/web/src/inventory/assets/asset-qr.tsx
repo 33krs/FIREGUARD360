@@ -1,4 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { useRef, useState } from "react";
 import { Button } from "#components/ui/button";
@@ -27,7 +31,9 @@ export function AssetQr({
   const [confirming, setConfirming] = useState<boolean>();
   // Set at once, unlike the state of the mutation: a double click sends once.
   const sending = useRef(false);
+  const mutationKey = ["new-qr", organization.id, asset.id];
   const regenerate = useMutation({
+    mutationKey,
     mutationFn: () =>
       regenerateQr(client, organization.id, {
         account: accountId,
@@ -37,6 +43,15 @@ export function AssetQr({
     onSettled: () =>
       client.invalidateQueries({ queryKey: inventoryKey(organization.id) }),
   });
+
+  // Asked of every request, not only this screen's: one sent before the asset
+  // was left and opened again is still under way.
+  const generating = useIsMutating({ mutationKey }) > 0;
+
+  // What stands where the code would be drawn.
+  let missing = "El código vigente todavía no se ha podido leer.";
+  if (asset.qrToken) missing = "Generando un código nuevo…";
+  else if (reading || generating) missing = "Leyendo el código vigente…";
 
   function send() {
     if (sending.current) return;
@@ -59,7 +74,7 @@ export function AssetQr({
       <h2 id="qr-title" className="font-medium">
         Código QR
       </h2>
-      {asset.qrToken ? (
+      {asset.qrToken && !generating ? (
         // Black on white with its four modules of margin, whatever surrounds
         // it: what a reader needs. The origin is the application's public
         // address, the only one the API accepts a sign-in from.
@@ -71,11 +86,7 @@ export function AssetQr({
           marginSize={4}
         />
       ) : (
-        <p>
-          {reading || regenerate.isPending
-            ? "Leyendo el código vigente…"
-            : "El código vigente todavía no se ha podido leer."}
-        </p>
+        <p>{missing}</p>
       )}
       {regenerate.isSuccess && (
         <Notice message="Se generó un código nuevo. La etiqueta anterior dejó de funcionar." />
@@ -98,10 +109,10 @@ export function AssetQr({
               <Button
                 className="h-10"
                 onClick={send}
-                disabled={regenerate.isPending}
+                disabled={generating}
                 focusableWhenDisabled
               >
-                {regenerate.isPending ? "Generando…" : "Sí, generar"}
+                {generating ? "Generando…" : "Sí, generar"}
               </Button>
               {/* The safe answer has the focus. */}
               <Button
@@ -109,7 +120,7 @@ export function AssetQr({
                 variant="outline"
                 className="h-10"
                 onClick={() => setConfirming(false)}
-                disabled={regenerate.isPending}
+                disabled={generating}
               >
                 Cancelar
               </Button>
@@ -120,6 +131,8 @@ export function AssetQr({
             autoFocus={confirming === false}
             variant="outline"
             className="h-10"
+            disabled={generating}
+            focusableWhenDisabled
             onClick={() => {
               regenerate.reset();
               setConfirming(true);

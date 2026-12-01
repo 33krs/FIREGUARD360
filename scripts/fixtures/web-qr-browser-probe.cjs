@@ -28,6 +28,7 @@ const GENERATED =
 const UNCONFIRMED = /^No se pudo confirmar que se generó un código nuevo\./;
 const UNREAD = "El código vigente todavía no se ha podido leer.";
 const READING = "Leyendo el código vigente…";
+const GENERATING = "Generando un código nuevo…";
 const BROKEN = /No se pudo cargar. El servidor tuvo un problema/;
 
 (async () => {
@@ -78,6 +79,7 @@ const BROKEN = /No se pudo cargar. El servidor tuvo un problema/;
     for (const { id } of [station, other]) await seedStartingCategories(db, id);
     const axe = await stored(station, "QR-01");
     const retired = await stored(station, "QR-02", { state: "DE_BAJA" });
+    const second = await stored(station, "QR-03");
     const foreign = await stored(other, "AJENO-01");
     const tokenOf = async ({ id }) =>
       (await db.asset.findUnique({ where: { id } })).qrToken;
@@ -328,6 +330,45 @@ const BROKEN = /No se pudo cargar. El servidor tuvo un problema/;
     await says(GENERATED);
     await draws(axe);
     await page.unroute(API);
+
+    // A question left open does not follow the screen to another asset.
+    const open = async (asset) => {
+      await link("Volver a Activos").click();
+      await link(asset.code).click();
+    };
+    await open(second);
+    await draws(second);
+    await open(axe);
+    await generate().click();
+    await says(/dejará de funcionar de inmediato/);
+    // Straight from one asset to the other, as a long press of "back" does.
+    await page.evaluate(() => globalThis.history.go(-2));
+    await at(assetRoute(second));
+    await draws(second);
+    await none(confirm());
+
+    // Left while a new code is being made and opened again, the asset neither
+    // draws the code about to stop working nor offers to send another.
+    await open(axe);
+    await draws(axe);
+    const replaced = await tokenOf(axe);
+    const sentBefore = generations();
+    let finish;
+    const underWay = new Promise((resolve) => (finish = resolve));
+    await page.route(`${API}/qr`, async (route) => {
+      await underWay;
+      await route.continue();
+    });
+    await ask();
+    await open(axe);
+    await says(GENERATING);
+    await none(image(axe));
+    assert.equal(await generate().isDisabled(), true);
+    finish();
+    await draws(axe);
+    assert.notEqual(await tokenOf(axe), replaced);
+    assert.equal(generations(), sentBefore + 1);
+    await page.unroute(`${API}/qr`);
     // No answer, and nothing was made: said as unknown, and what the server
     // holds is drawn.
     let before = await tokenOf(axe);

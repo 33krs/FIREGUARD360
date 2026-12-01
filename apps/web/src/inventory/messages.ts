@@ -49,7 +49,8 @@ export const isNotFound = (error: unknown) => statusOf(error) === 404;
 
 /**
  * Without an answer, or with a success that cannot be understood, the change
- * may have been made.
+ * may have been made. A new QR code is judged more strictly (see isRefused):
+ * guessing wrong there leaves a printed label that no longer works.
  */
 function isUnconfirmed(error: unknown): boolean {
   const status = error instanceof ApiError ? error.status : undefined;
