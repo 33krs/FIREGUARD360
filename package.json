@@ -17,7 +17,8 @@
   "pnpm": {
     "overrides": {
       "@prisma/config>effect": "3.22.1",
-      "archiver-utils@5.0.2>glob": "14.0.2",
+      "archiver-utils@5.0.2>glob": "14.0.6",
+      "cross-spawn": "7.1.0",
       "eslint>minimatch": "11.0.3",
       "@eslint/config-array>minimatch": "11.0.3",
       "@typescript-eslint/typescript-estree>minimatch": "11.0.3"
