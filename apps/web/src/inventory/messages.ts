@@ -47,6 +47,24 @@ const statusOf = (error: unknown) =>
 
 export const isNotFound = (error: unknown) => statusOf(error) === 404;
 
+/**
+ * Without an answer, or with a success that cannot be understood, the change
+ * may have been made.
+ */
+function isUnconfirmed(error: unknown): boolean {
+  const status = error instanceof ApiError ? error.status : undefined;
+  return status === 200 || status === null || status === 502 || status === 504;
+}
+
+/**
+ * The server answered that it did not make the change. A 408 is left out, as it
+ * can come after the work was done.
+ */
+export function isRefused(error: unknown): boolean {
+  const status = statusOf(error);
+  return !!status && status >= 400 && status < 500 && status !== 408;
+}
+
 export function saveProblem(
   error: unknown,
   collection: Collection,
@@ -57,6 +75,10 @@ export function saveProblem(
         error.cause === undefined
           ? "No se guardó: la sesión cambió."
           : `No se guardó. ${serverProblem(error.cause)}`,
+    };
+  if (isUnconfirmed(error))
+    return {
+      message: `No se pudo confirmar que se guardó. ${serverProblem(error)}`,
     };
   switch (statusOf(error)) {
     case 400:
@@ -76,17 +98,33 @@ export function saveProblem(
       return error instanceof ApiError && error.reason === CYCLE_REASON
         ? CYCLE
         : TAKEN[collection];
-    // Without an answer, or with a success that cannot be understood, the
-    // change may have been made.
-    case 200:
-    case null:
-    case 502:
-    case 504:
-      return {
-        message: `No se pudo confirmar que se guardó. ${serverProblem(error)}`,
-      };
     default:
       return { message: `No se pudo guardar. ${serverProblem(error)}` };
+  }
+}
+
+/** What is said when a new QR code was asked for and none was confirmed. */
+export function qrProblem(error: unknown): string {
+  const not = "No se generó un código nuevo";
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  // A new code takes effect at once, so anything short of a refusal leaves the
+  // label in doubt.
+  if (!isRefused(error))
+    return `No se pudo confirmar que se generó un código nuevo. ${serverProblem(error)} Antes de usar la etiqueta, escanéela para comprobar que funciona.`;
+  switch (statusOf(error)) {
+    // Also what the API answers when it cannot look the membership up.
+    case 403:
+      return `${not}: su cuenta no tiene permiso para hacer cambios. Puede que su rol haya cambiado; si cree que es un error, inténtelo de nuevo.`;
+    case 404:
+      return `${not}: el activo ya no existe.`;
+    // The one conflict of this change.
+    case 409:
+      return `${not}: el activo está dado de baja.`;
+    default:
+      return `No se pudo generar un código nuevo. ${serverProblem(error)}`;
   }
 }
 

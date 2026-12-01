@@ -471,3 +471,94 @@ test("web: an address that cannot be a code asks nothing of the server", async (
 });
 
 /** A client of Ana's holding an asset with its code, as its screen does. */
+async function holdingCode(t) {
+  const { assetQuery } = await store();
+  const client = await watching(t);
+  const { queryKey } = assetQuery(ORG, ID);
+  client.setQueryData(queryKey, { ...ASSET, qrToken: TOKEN });
+  return { client, queryKey };
+}
+const NEW_CODE = { asset: { ...ASSET, qrToken: "n".repeat(22) } };
+const askForCode = async (client) => {
+  const { regenerateQr } = await store();
+  return regenerateQr(client, ORG, { account: "a-1", assetId: ID });
+};
+
+test("web: a new code is asked for only in the name of the screen's account", async (t) => {
+  let { client, queryKey } = await holdingCode(t);
+  let asked = signedIn(t, () => answer(200, NEW_CODE));
+  await askForCode(client);
+  assert.deepEqual(routes(asked), [
+    "GET /api/v1/session",
+    `POST ${ROUTE}/assets/${ID}/qr`,
+  ]);
+  assert.equal(asked[1].init.body, undefined);
+  // The code that stopped working is not held; what else was read stays.
+  assert.deepEqual(client.getQueryData(queryKey), {
+    ...ASSET,
+    qrToken: undefined,
+  });
+
+  ({ client, queryKey } = await holdingCode(t));
+  asked = server(t, () => answer(503));
+  await assert.rejects(askForCode(client), { name: "NotSent" });
+  assert.deepEqual(sentToTheInventory(asked), []);
+  assert.equal(client.getQueryData(queryKey).qrToken, TOKEN);
+});
+
+test("web: no new code is asked for once the browser has another account", async (t) => {
+  const { client } = await holdingCode(t);
+  // Signed in from another window: the session answers, as somebody else.
+  const asked = server(t, () => answer(200, BETO));
+  await assert.rejects(askForCode(client), { name: "NotSent" });
+  assert.deepEqual(sentToTheInventory(asked), []);
+});
+
+test("web: a code that may have been replaced is not held", async (t) => {
+  // Without an answer, with one that does not show the new code, or with a
+  // failure that does not say the change was not made.
+  for (const [reply, status] of [
+    [() => new TypeError("offline"), null],
+    [() => answer(502), 502],
+    [() => answer(504), 504],
+    [() => new Response("<!doctype html>", { status: 200 }), 200],
+    [() => answer(200, { asset: ASSET }), 200],
+    [() => answer(408), 408],
+    [() => answer(500), 500],
+    [() => answer(503), 503],
+  ]) {
+    const { client, queryKey } = await holdingCode(t);
+    signedIn(t, reply);
+    await assert.rejects(askForCode(client), refusedWith(status));
+    assert.equal(client.getQueryData(queryKey).qrToken, undefined, `${status}`);
+  }
+  // A refusal leaves the code as it was.
+  for (const status of [403, 404, 409, 429]) {
+    const { client, queryKey } = await holdingCode(t);
+    signedIn(t, () => answer(status));
+    await assert.rejects(askForCode(client), refusedWith(status));
+    assert.equal(client.getQueryData(queryKey).qrToken, TOKEN, `${status}`);
+  }
+});
+
+test("web: a read still on its way cannot bring a replaced code back", async (t) => {
+  const { assetQuery } = await store();
+  const { client, queryKey } = await holdingCode(t);
+  let release;
+  const late = new Promise((resolve) => (release = resolve));
+  signedIn(t, (path) =>
+    path.endsWith("/qr")
+      ? answer(200, NEW_CODE)
+      : late.then(() => answer(200, { asset: { ...ASSET, qrToken: TOKEN } })),
+  );
+  const stop = new QueryObserver(client, assetQuery(ORG, ID)).subscribe(
+    () => {},
+  );
+  t.after(stop);
+  await turn();
+  await askForCode(client);
+  release();
+  await turn();
+  await turn();
+  assert.equal(client.getQueryData(queryKey).qrToken, undefined);
+});

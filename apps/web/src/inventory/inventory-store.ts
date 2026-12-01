@@ -7,9 +7,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import { hasStrings, isRecord } from "../api/answers.ts";
 import { ApiError, request } from "../api/http.ts";
 import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
-import { readAsset, readAssets } from "./assets/asset.ts";
+import { readAsset, readAssets, type Asset } from "./assets/asset.ts";
 import { readCategories } from "./categories/category.ts";
-import type { Collection } from "./messages.ts";
+import { isRefused, type Collection } from "./messages.ts";
 import { readPlaces } from "./places/place.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -136,4 +136,36 @@ export async function saveRecord(
   // page, does not show that the change was made.
   if (!isRecord(saved)) throw new ApiError(200);
   return saved;
+}
+
+/**
+ * A new code for an asset's QR: the old one stops working at once. Unless it
+ * was refused, the code held is dropped, so that it is drawn again only once
+ * the asset is read again.
+ */
+export async function regenerateQr(
+  client: QueryClient,
+  organizationId: string,
+  { account, assetId }: { account: string; assetId: string },
+): Promise<void> {
+  await confirmAccount(client, account);
+  const { queryKey } = assetQuery(organizationId, assetId);
+  const drop = async () => {
+    // A read still on its way may carry the old code.
+    await client.cancelQueries({ queryKey });
+    client.setQueryData<Asset>(
+      queryKey,
+      (held) => held && { ...held, qrToken: undefined },
+    );
+  };
+  try {
+    const path = `${address(organizationId, "assets", assetId)}/qr`;
+    const saved = await call(client, path, { method: "POST" });
+    // Anything else, such as a proxy's page, does not show it was made.
+    if (!readAsset(saved)?.qrToken) throw new ApiError(200);
+  } catch (error) {
+    if (!isRefused(error)) await drop();
+    throw error;
+  }
+  await drop();
 }

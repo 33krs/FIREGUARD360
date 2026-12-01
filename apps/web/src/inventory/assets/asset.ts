@@ -32,6 +32,8 @@ export interface Asset {
   cost: number | null;
   usefulLifeMonths: number | null;
   residualValue: number;
+  /** What its QR code carries; only the read by id and a new code answer it. */
+  qrToken?: string;
 }
 
 const TEXTS_OR_NOTHING = [
@@ -46,6 +48,7 @@ function isAsset(value: unknown): value is Asset {
   if (!isRecord(value)) return false;
   return (
     hasStrings(value, "id", "code", "name", "categoryId", "placeId", "state") &&
+    (value.qrToken === undefined || typeof value.qrToken === "string") &&
     TEXTS_OR_NOTHING.every(
       (field) => value[field] === null || typeof value[field] === "string",
     ) &&

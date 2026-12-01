@@ -20,6 +20,7 @@ import {
   NO_DATA,
   type Asset,
 } from "./asset.ts";
+import { AssetQr } from "./asset-qr.tsx";
 import { AssetStateBadge } from "./asset-state-badge.tsx";
 
 function details(
@@ -95,6 +96,7 @@ export function AssetPage() {
           </div>
         ))}
       </dl>
+      <AssetQr asset={asset.data} reading={asset.isFetching} />
       <BackLink to={paths.assets}>Volver a Activos</BackLink>
     </>
   );
