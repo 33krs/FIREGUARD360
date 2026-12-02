@@ -183,6 +183,7 @@ const without = (record, field) =>
           ...first,
           organizationId: organization,
           codeKey: "bx-04",
+          searchKey: "bx-04 piton de 38 sn-1",
           acquisitionDate: "1000-01-01T00:00:00.000Z",
           expiryDate: "9999-12-31T00:00:00.000Z",
           cost: 999999999999n,

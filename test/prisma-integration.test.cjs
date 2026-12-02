@@ -41,6 +41,7 @@ const PROBES = [
   ["Member role change", "member-role-probe.cjs"],
   ["Categories and places", "inventory-probe.cjs"],
   ["Assets", "asset-probe.cjs"],
+  ["Asset list", "asset-list-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
@@ -777,6 +778,55 @@ test(
       succeeds(prisma(["migrate", "deploy"], url));
     });
 
+    await check("Search key migration folds each asset that exists", () => {
+      const database = "fireguard_search";
+      const url = databaseBefore("9d_", database);
+      succeeds(
+        sql(
+          `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(1)}', 'x');
+           INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES ('${uuid(51)}', '${uuid(1)}', 'EppEra', 'x', 'x');
+           INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES ('${uuid(61)}', '${uuid(1)}', 'x', 'x');
+           ${[
+             ["ÁR-1", "Cañería de Reserva", null],
+             ["BX-04", "Pitón de 38", "SN-1"],
+             ["Ñ-9", "ÑANDÚ", "Ü-2"],
+             ["z", "plain", null],
+           ]
+             .map(
+               ([code, assetName, serial], index) =>
+                 `INSERT INTO "Asset" ("id", "organizationId", "code", "codeKey", "name", "categoryId", "placeId", "state", "serialNumber", "qrToken") VALUES ('${uuid(10 + index)}', '${uuid(1)}', '${code}', '${code.toLowerCase()}', '${assetName}', '${uuid(51)}', '${uuid(61)}', 'OPERATIVO', ${serial ? `'${serial}'` : "NULL"}, '${issueQrToken()}');`,
+             )
+             .join("\n")}`,
+          database,
+        ),
+      );
+      succeeds(prisma(["migrate", "deploy"], url));
+      const keys = succeeds(
+        sql(
+          `SELECT "code" || ' = ' || "searchKey" FROM "Asset" ORDER BY "code"`,
+          database,
+        ),
+      );
+      for (const expected of [
+        "ÁR-1 = ar-1 caneria de reserva",
+        "BX-04 = bx-04 piton de 38 sn-1",
+        "Ñ-9 = n-9 nandu u-2",
+        "z = z plain",
+      ])
+        assert.ok(keys.includes(expected), `${expected}\n${keys}`);
+      // An asset added by an API that does not know the column gets none yet.
+      succeeds(sql(insertAsset(40, 1, "OLD-1"), database));
+      assert.match(
+        succeeds(
+          sql(
+            `SELECT count(*) FROM "Asset" WHERE "code" = 'OLD-1' AND "searchKey" = ''`,
+            database,
+          ),
+        ),
+        /^\s*1\s*$/m,
+      );
+    });
+
     await check("QR migration gives each asset a token of its own", () => {
       const database = "fireguard_qr";
       const url = databaseBefore("9c_", database);
@@ -816,7 +866,8 @@ test(
         );
       const assets = () =>
         lines(
-          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+          // 9d_asset_search_key, applied on the way, adds a column of its own.
+          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken' - 'searchKey')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
         );
       const unchanged = assets();
       // One that stops midway leaves nothing behind, so it can be run again once

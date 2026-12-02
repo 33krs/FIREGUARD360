@@ -20,6 +20,14 @@ import {
   assetValues,
   type AssetValues,
 } from "../dominio/asset";
+import {
+  assetSearchKey,
+  decodeCursor,
+  encodeCursor,
+  escapeLike,
+  LISTABLE_STATES,
+  searchWords,
+} from "../dominio/asset-list";
 import { issueQrToken } from "../dominio/qr-token";
 import { CategoryNotFound } from "./categories";
 
@@ -47,7 +55,7 @@ export class AssetDecommissioned extends Error {
 // holder committed. The limits let a burst of changes wait for it.
 const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
 
-/** How many assets the list holds. */
+/** How many assets a page of the list holds. */
 const LISTED = 50;
 
 const SELECT = {
@@ -66,6 +74,9 @@ const SELECT = {
   usefulLifeMonths: true,
   residualValue: true,
 } as const;
+
+/** The list also needs the moment each asset was registered, to go on from it. */
+const SELECT_LISTED = { ...SELECT, createdAt: true } as const;
 
 /**
  * One asset read by itself also has the token of its QR. It is no part of the
@@ -118,6 +129,7 @@ function toColumns(record: AssetRecord) {
   return {
     ...record,
     codeKey: assetCodeKey(record.code),
+    searchKey: assetSearchKey(record),
     acquisitionDate: date(record.acquisitionDate),
     expiryDate: date(record.expiryDate),
     cost: record.cost === null ? null : BigInt(record.cost),
@@ -231,21 +243,127 @@ async function findAsset(
   return row;
 }
 
-/** The newest assets of the organization, without the deleted ones. */
-export async function listAssets(db: PrismaClient, organizationId: string) {
+interface AssetListQuery {
+  words: string[];
+  categoryId?: string;
+  placeId?: string;
+  state?: AssetState;
+  cursor?: { createdAt: Date; id: string };
+}
+
+/** One value of the query, which must be text; undefined when it is not sent. */
+function queryText(sent: unknown): string | undefined {
+  if (sent === undefined) return undefined;
+  if (typeof sent !== "string") throw new InvalidAsset();
+  return sent;
+}
+
+/** What a search, filters and a cursor ask for; what is not known is ignored. */
+function readListQuery(
+  sent: Readonly<Record<string, unknown>>,
+): AssetListQuery {
+  const words = searchWords(queryText(sent.q) ?? "");
+  if (!words) throw new InvalidAsset();
+  const state = queryText(sent.state);
+  if (
+    state !== undefined &&
+    !(LISTABLE_STATES as readonly string[]).includes(state)
+  )
+    throw new InvalidAsset();
+  const cursorText = queryText(sent.cursor);
+  const cursor =
+    cursorText === undefined ? undefined : decodeCursor(cursorText);
+  if (cursor === null) throw new InvalidAsset();
+  return {
+    words,
+    ...(sent.categoryId !== undefined && {
+      categoryId: identifier(queryText(sent.categoryId)),
+    }),
+    ...(sent.placeId !== undefined && {
+      placeId: identifier(queryText(sent.placeId)),
+    }),
+    ...(state !== undefined && { state: state as AssetState }),
+    ...(cursor && { cursor }),
+  };
+}
+
+/** A place and every place inside it, at any depth. */
+async function placeAndInside(
+  tx: Pick<OrganizationTransaction, "place">,
+  placeId: string,
+): Promise<string[]> {
+  const places = await tx.place.findMany({
+    select: { id: true, parentId: true },
+  });
+  const inside = new Map<string, string[]>();
+  for (const { id, parentId } of places)
+    if (parentId) inside.set(parentId, [...(inside.get(parentId) ?? []), id]);
+  const known = new Set(places.map(({ id }) => id));
+  const found = known.has(placeId) ? [placeId] : [];
+  // The list grows as it is read, so each place is visited once.
+  for (const id of found) found.push(...(inside.get(id) ?? []));
+  return found;
+}
+
+/**
+ * A page of the assets of the organization, newest first, without the deleted
+ * ones, nor the DE_BAJA unless that state is asked for. `nextCursor` is where
+ * the following page starts, or null when this was the last.
+ */
+export async function listAssets(
+  db: PrismaClient,
+  organizationId: string,
+  sent: Readonly<Record<string, unknown>> = {},
+) {
+  const query = readListQuery(sent);
   const rows = await inOrganization(
     db,
     organizationId,
-    (tx) =>
-      tx.asset.findMany({
-        where: { deletedAt: null },
+    async (tx) => {
+      const places = query.placeId
+        ? await placeAndInside(tx, query.placeId)
+        : undefined;
+      const { cursor } = query;
+      const and = [
+        ...query.words.map((word) => ({
+          searchKey: { contains: escapeLike(word) },
+        })),
+        ...(cursor
+          ? [
+              {
+                OR: [
+                  { createdAt: { lt: cursor.createdAt } },
+                  { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                ],
+              },
+            ]
+          : []),
+      ];
+      return tx.asset.findMany({
+        where: {
+          deletedAt: null,
+          state: query.state ?? { not: "DE_BAJA" },
+          ...(query.categoryId && { categoryId: query.categoryId }),
+          ...(places && { placeId: { in: places } }),
+          ...(and.length > 0 && { AND: and }),
+        },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: LISTED,
-        select: SELECT,
-      }),
+        // One more than the page tells whether there is a next one.
+        take: LISTED + 1,
+        select: SELECT_LISTED,
+      });
+    },
     WAIT_LIMITS,
   );
-  return rows.map(view);
+  const page = rows.slice(0, LISTED);
+  const last = page.at(-1);
+  return {
+    assets: page.map(view),
+    nextCursor:
+      rows.length > LISTED && last
+        ? encodeCursor(last.createdAt, last.id)
+        : null,
+  };
 }
 
 export async function readAsset(

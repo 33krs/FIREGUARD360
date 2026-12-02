@@ -120,7 +120,7 @@ function assets() {
   const service = useCases(
     ["InvalidAsset", "AssetNotFound", "AssetCodeTaken", "AssetDecommissioned"],
     {
-      listAssets: [asset],
+      listAssets: { assets: [asset], nextCursor: null },
       readAsset: asset,
       createAsset: asset,
       updateAsset: asset,
@@ -401,17 +401,22 @@ test("an answer that carries a QR token is not cached", () => {
 
 test("assets are read for the organization the guard allowed", async () => {
   const { controller, asset, calls, module, state } = assets();
-  assert.deepEqual(plain(await controller.list(request)), {
+  assert.deepEqual(plain(await controller.list(request, {})), {
     assets: [asset],
+    nextCursor: null,
   });
+  // What was asked for goes to the use case as it came; it is the one to read it.
+  const query = { q: "pitón", state: "DE_BAJA", cursor: "x", more: ["a", "b"] };
+  await controller.list(request, query);
   assert.deepEqual(plain(await controller.read(ID.toUpperCase(), request)), {
     asset,
   });
   assert.deepEqual(calls, [
-    ["listAssets", "org-1"],
+    ["listAssets", "org-1", {}],
+    ["listAssets", "org-1", query],
     ["readAsset", "org-1", ID],
   ]);
-  await assert.rejects(controller.list({}), status(403));
+  await assert.rejects(controller.list({}, {}), status(403));
   await assert.rejects(controller.read(ID, {}), status(403));
   for (const id of ["nope", "", `${ID}0`, "\ud800", "\u0000"])
     await assert.rejects(
@@ -419,9 +424,15 @@ test("assets are read for the organization the guard allowed", async () => {
       status(404),
       JSON.stringify(id),
     );
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   state.failure = new module.AssetNotFound();
   await assert.rejects(controller.read(ID, request), status(404, "Not Found"));
+  // A query that cannot be read is a bad request, not a failure of the server.
+  state.failure = new module.InvalidAsset();
+  await assert.rejects(
+    controller.list(request, { q: "x" }),
+    status(400, "Invalid request"),
+  );
 });
 
 test("creating an asset passes what was sent, and who sent it", async () => {

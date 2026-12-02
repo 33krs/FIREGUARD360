@@ -127,6 +127,10 @@ model Asset {
   /// What its QR carries (inventario/dominio/qr-token): unique among every
   /// asset of every organization, and replaced when a label is lost.
   qrToken          String       @unique
+  /// What a search looks in (inventario/dominio/asset-list): the code, the name and
+  /// the serial number, in lower case and without accents. The application
+  /// writes it again whenever one of them changes.
+  searchKey        String       @default("")
 }
 
 model Category {

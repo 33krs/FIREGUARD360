@@ -13,6 +13,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import type { PrismaClient } from "../../../generated/prisma/client";
@@ -86,11 +87,18 @@ function assetIdentifier(value: string): string {
 export class AssetController {
   constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
 
-  /** The newest ones only; searching and paging come later. */
+  /** A page, newest first: `q`, `categoryId`, `placeId`, `state` and `cursor`. */
   @Get()
   @RequirePermission("read")
-  async list(@Req() request: OrganizationRequest) {
-    return { assets: await listAssets(this.db, organization(request)) };
+  async list(
+    @Req() request: OrganizationRequest,
+    @Query() query: Record<string, unknown>,
+  ) {
+    try {
+      return await listAssets(this.db, organization(request), query);
+    } catch (error) {
+      throw refusal(error);
+    }
   }
 
   @Get(":assetId")

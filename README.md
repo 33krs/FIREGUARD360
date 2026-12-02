@@ -44,6 +44,16 @@ con `corepack pnpm --filter @fireguard/api exec prisma migrate resolve
 --rolled-back 9c_asset_qr_token` y vuelva a migrar. Mientras se ejecuta, una
 versión anterior de la API no puede crear activos.
 
+La migración `9d_asset_search_key` agrega la columna con que se buscan los
+activos (código, nombre y número de serie, sin tildes ni mayúsculas) y la
+escribe para los que ya existían, con las letras del español. Cualquier otra
+letra con tilde se corrige la próxima vez que se guarde el activo. Se aplica
+completa o no cambia nada; si falla, corrija la causa, márquela como revertida
+con `corepack pnpm --filter @fireguard/api exec prisma migrate resolve
+--rolled-back 9d_asset_search_key` y vuelva a migrar. Una versión anterior de la
+API sigue funcionando mientras tanto, pero sus activos nuevos o editados solo se encuentran
+por la búsqueda cuando se guardan otra vez con la versión nueva.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
@@ -203,8 +213,9 @@ mayúsculas (409). Un lugar no puede moverse dentro de sí mismo ni de uno que
 contiene (409).
 
 Los activos usan la misma dirección base, con las mismas condiciones de acceso.
-`GET assets` lista los 50 más recientes y `GET assets/:assetId` entrega uno; los
-eliminados no aparecen y responden 404. `POST assets` crea uno y exige `code`,
+`GET assets` lista los activos, del más reciente al más antiguo, y
+`GET assets/:assetId` entrega uno; los eliminados no aparecen y responden 404.
+`POST assets` crea uno y exige `code`,
 `name`, `categoryId`, `placeId` y `state`. `PATCH assets/:assetId` cambia solo
 los campos enviados, y las reglas se aplican al activo que resulta. Los demás
 campos son opcionales y `null` los vacía. La auditoría registra el activo
@@ -221,6 +232,25 @@ completo, antes y después de cada cambio.
 - `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
   es 0 si no se indica, no supera el costo y sin costo debe ser 0.
 - `usefulLifeMonths`: meses, un número entero mayor que 0.
+
+`GET assets` responde `{ "assets": [...], "nextCursor": ... }` con hasta 50
+activos por página. `nextCursor` es un texto opaco que se envía como `cursor`
+para pedir la página siguiente, y es `null` en la última. El orden es fijo
+(fecha de registro y luego identificador), de modo que ningún activo se repite
+ni se omite entre páginas, aunque se agreguen o eliminen otros mientras tanto.
+Todos los parámetros son opcionales y se combinan:
+
+- `q`: el texto que se busca en el código, el nombre y el número de serie, sin
+  distinguir mayúsculas ni tildes (`piton` encuentra «Pitón»; `ñ` se busca como
+  `n`). Se separa en palabras y el activo debe tenerlas todas, en cualquier
+  orden. Hasta 100 caracteres y 8 palabras; `%` y `_` se buscan como caracteres.
+- `categoryId`: la categoría.
+- `placeId`: el lugar, e incluye los lugares que están dentro de él.
+- `state`: `OPERATIVO`, `EN_MANTENCION` o `DE_BAJA`. Sin este parámetro la lista
+  no incluye los activos `DE_BAJA`.
+- `cursor`: el `nextCursor` de la página anterior.
+
+Una consulta que no cumple estas reglas responde 400 y no lista nada.
 
 Cada activo tiene un token para su código QR: 128 bits aleatorios en base64url
 (22 caracteres), único entre todas las organizaciones. Lo genera la API, y la

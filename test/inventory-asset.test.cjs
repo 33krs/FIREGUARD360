@@ -19,6 +19,9 @@ const { canonicalOrganizationId } = load("common/organization-scope.ts", {
 const qrTokens = load(`${MODULE}/dominio/qr-token.ts`, {
   "node:crypto": crypto,
 });
+const assetList = load(`${MODULE}/dominio/asset-list.ts`, {
+  "node:buffer": require("node:buffer"),
+});
 
 /** Every value of `cases` is refused for that field. */
 function refuses(field, cases) {
@@ -278,12 +281,12 @@ const PLACE = "33333333-3333-4333-8333-33333333333a";
 const OTHER_PLACE = "44444444-4444-4444-8444-444444444444";
 const FOREIGN = "55555555-5555-4555-8555-555555555555";
 
-function service(assets = []) {
+function service(assets = [], places) {
   const own = (id, organizationId = "org-1") => ({ id, organizationId });
   const fake = fakeDatabase({
     asset: assets,
     category: [own(CATEGORY), own(OTHER_CATEGORY), own(FOREIGN, "org-2")],
-    place: [own(PLACE), own(OTHER_PLACE), own(FOREIGN, "org-2")],
+    place: places ?? [own(PLACE), own(OTHER_PLACE), own(FOREIGN, "org-2")],
   });
   const actorRole = { manages: true };
   const loaded = load(`${MODULE}/aplicacion/assets.ts`, {
@@ -293,6 +296,7 @@ function service(assets = []) {
       canonicalOrganizationId,
     },
     "../dominio/asset": domain(),
+    "../dominio/asset-list": assetList,
     "../dominio/qr-token": qrTokens,
     "./categories": { CategoryNotFound },
     "../../organizaciones": {
@@ -364,6 +368,7 @@ function row(id, record = {}, organizationId = "org-1") {
     cost: values.cost === null ? null : BigInt(values.cost),
     residualValue: BigInt(values.residualValue),
     deletedAt: record.deletedAt ?? null,
+    createdAt: record.createdAt ?? new Date(0),
   };
 }
 
@@ -377,7 +382,14 @@ const without = (record, ...keys) =>
  * token, which is random, is looked at on its own.
  */
 const stored = (asset) =>
-  without(plain(asset), "id", "organizationId", "deletedAt", "qrToken");
+  without(
+    plain(asset),
+    "id",
+    "organizationId",
+    "deletedAt",
+    "createdAt",
+    "qrToken",
+  );
 
 test("creating an asset stores its columns and records it", async () => {
   const { db, createAsset, tables, audit, log, transactions } = service();
@@ -413,6 +425,7 @@ test("creating an asset stores its columns and records it", async () => {
   assert.deepEqual(stored(tables.asset[0]), {
     ...full,
     codeKey: "bx-04",
+    searchKey: "bx-04 piton sn-1",
     acquisitionDate: "2020-03-01T00:00:00.000Z",
     expiryDate: "2030-12-31T00:00:00.000Z",
     cost: "999999999999n",
@@ -548,6 +561,7 @@ test("an update changes only what is sent and records before and after", async (
   assert.deepEqual(stored(tables.asset[0]), {
     ...after,
     codeKey: "bx-04",
+    searchKey: "bx-04 piton de 38 sn-1",
     acquisitionDate: "2020-03-01T00:00:00.000Z",
     expiryDate: "2030-12-31T00:00:00.000Z",
     cost: "999999999999n",
@@ -693,24 +707,23 @@ test("a missing, deleted or foreign asset is not found", async () => {
   assert.deepEqual(audit, []);
 });
 
-test("the list is the newest 50 assets not deleted", async () => {
+const NEWEST_FIRST = [{ createdAt: "desc" }, { id: "desc" }];
+const FIRST_PAGE = {
+  where: { deletedAt: null, state: { not: "DE_BAJA" } },
+  orderBy: NEWEST_FIRST,
+  take: 51,
+};
+
+test("the list is the newest 50 assets not deleted nor DE_BAJA", async () => {
   const { db, listAssets, readAsset, log, transactions } = service([
     row("a1", full),
     row("a2", { code: "BX-05", deletedAt: new Date(0) }),
   ]);
-  assert.deepEqual(plain(await listAssets(db, "org-1")), [
-    { id: "a1", ...full },
-  ]);
-  assert.deepEqual(log, [
-    [
-      "asset.findMany",
-      {
-        where: { deletedAt: null },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 50,
-      },
-    ],
-  ]);
+  assert.deepEqual(plain(await listAssets(db, "org-1")), {
+    assets: [{ id: "a1", ...full }],
+    nextCursor: null,
+  });
+  assert.deepEqual(log, [["asset.findMany", FIRST_PAGE]]);
   // Only the asset read by itself carries the token of its QR.
   assert.deepEqual(plain(await readAsset(db, "org-1", "a1")), {
     id: "a1",
@@ -721,6 +734,148 @@ test("the list is the newest 50 assets not deleted", async () => {
     { maxWait: 60_000, timeout: 60_000 },
     { maxWait: 60_000, timeout: 60_000 },
   ]);
+});
+
+test("a full page says where the next one starts, and the last one does not", async () => {
+  const crowd = (count) =>
+    Array.from({ length: count }, (_, index) =>
+      row(idOf(index), {
+        code: `C-${index}`,
+        createdAt: new Date(Date.UTC(2026, 0, 1) - index * 1000),
+      }),
+    );
+  const { decodeCursor } = assetList;
+  const idOf = (index) =>
+    `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  {
+    const { db, listAssets } = service(crowd(51));
+    const page = await listAssets(db, "org-1");
+    assert.equal(page.assets.length, 50);
+    assert.equal(page.assets.at(-1).id, idOf(49));
+    // The cursor is where the last asset of the page is, not the one after it.
+    const cursor = decodeCursor(page.nextCursor);
+    assert.equal(cursor.id, idOf(49));
+    assert.equal(
+      cursor.createdAt.toISOString(),
+      new Date(Date.UTC(2026, 0, 1) - 49 * 1000).toISOString(),
+    );
+    // Neither the moment nor anything else of the row leaks into an asset.
+    assert.equal("createdAt" in page.assets[0], false);
+  }
+  {
+    const { db, listAssets } = service(crowd(50));
+    assert.equal((await listAssets(db, "org-1")).nextCursor, null);
+  }
+});
+
+test("the list can be searched and filtered", async () => {
+  const { db, listAssets, log } = service();
+  await listAssets(db, "org-1", {
+    q: "  Pitón   DE ",
+    categoryId: CATEGORY.toUpperCase(),
+    state: "EN_MANTENCION",
+    unknown: "ignored",
+  });
+  assert.deepEqual(log, [
+    [
+      "asset.findMany",
+      {
+        ...FIRST_PAGE,
+        where: {
+          deletedAt: null,
+          state: "EN_MANTENCION",
+          categoryId: CATEGORY,
+          AND: [
+            { searchKey: { contains: "piton" } },
+            { searchKey: { contains: "de" } },
+          ],
+        },
+      },
+    ],
+  ]);
+  // Blank is no search, and DE_BAJA is listed when it is asked for.
+  log.length = 0;
+  await listAssets(db, "org-1", { q: "   ", state: "DE_BAJA" });
+  assert.deepEqual(log, [
+    [
+      "asset.findMany",
+      { ...FIRST_PAGE, where: { deletedAt: null, state: "DE_BAJA" } },
+    ],
+  ]);
+});
+
+test("filtering by a place includes the places inside it", async () => {
+  const INNER = "66666666-6666-4666-8666-666666666666";
+  const DEEP = "77777777-7777-4777-8777-777777777777";
+  const place = (id, parentId, organizationId = "org-1") => ({
+    id,
+    parentId,
+    organizationId,
+  });
+  const { db, listAssets, log } = service(
+    [],
+    [
+      place(PLACE, null),
+      place(INNER, PLACE),
+      place(DEEP, INNER),
+      place(OTHER_PLACE, null),
+      // Another organization's place with the same parent is not reached.
+      place(FOREIGN, PLACE, "org-2"),
+    ],
+  );
+  await listAssets(db, "org-1", { placeId: PLACE });
+  const [, [name, query]] = log;
+  assert.equal(name, "asset.findMany");
+  assert.deepEqual(query.where.placeId.in.toSorted(), [PLACE, INNER, DEEP]);
+  // A place that is not of the organization lists nothing, and says no more.
+  log.length = 0;
+  await listAssets(db, "org-1", { placeId: FOREIGN });
+  assert.deepEqual(log[1][1].where.placeId, { in: [] });
+});
+
+test("the next page goes on from the cursor, whatever else is the same", async () => {
+  const { encodeCursor } = assetList;
+  const createdAt = new Date("2026-03-04T05:06:07.089Z");
+  // The log keeps what was asked as plain data, which writes a date as text.
+  const moment = createdAt.toISOString();
+  const { db, listAssets, log } = service();
+  await listAssets(db, "org-1", {
+    cursor: encodeCursor(createdAt, PLACE),
+    q: "x",
+  });
+  assert.deepEqual(log[0][1].where.AND, [
+    { searchKey: { contains: "x" } },
+    {
+      OR: [
+        { createdAt: { lt: moment } },
+        { createdAt: moment, id: { lt: PLACE } },
+      ],
+    },
+  ]);
+});
+
+test("a list that cannot be asked for opens no transaction", async () => {
+  const { db, listAssets, InvalidAsset, transactions } = service();
+  for (const query of [
+    { q: "a".repeat(101) },
+    { q: "a b c d e f g h i" },
+    { q: ["a", "b"] },
+    { q: 1 },
+    { categoryId: "x" },
+    { categoryId: ["x"] },
+    { placeId: "not-an-id" },
+    { state: "BAJA" },
+    { state: ["OPERATIVO"] },
+    { state: "" },
+    { cursor: "x" },
+    { cursor: ["x"] },
+  ])
+    await assert.rejects(
+      listAssets(db, "org-1", query),
+      (error) => error instanceof InvalidAsset,
+      JSON.stringify(query),
+    );
+  assert.deepEqual(transactions, []);
 });
 
 test("whoever stopped managing inventory changes no asset", async () => {
