@@ -137,10 +137,14 @@ const ELENA = "22222222-2";
       });
 
       // Creating: the name composed, the RUT without dots, one entry in the log.
+      // What is not the caller's to say is ignored: the organization comes from
+      // the session, and a new person is active.
       const ana = await add({
         name: "  Ana   Rojas ",
         rut: "12.345.678-5",
         organizationId: other,
+        id: "6f1c2c1e-3f0a-4c55-9a3e-0c9a4a1d2b7e",
+        active: false,
       });
       assert.deepEqual(ana, {
         id: ana.id,

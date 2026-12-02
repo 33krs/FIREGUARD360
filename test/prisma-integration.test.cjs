@@ -45,6 +45,8 @@ const PROBES = [
   ["Asset baja and deletion", "asset-decommission-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
   ["People", "people-probe.cjs"],
+  ["People database", "people-database-probe.cjs"],
+  ["People races", "people-races-probe.cjs", { limit: 120000 }],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],

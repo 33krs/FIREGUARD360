@@ -226,7 +226,8 @@ El registro de personas, las que reciben material tengan o no una cuenta, usa
 la misma dirección base y las mismas condiciones de acceso. `GET people` lo
 lista por nombre (`id`, `name`, `rut`, `active` y `userId`) con
 `Cache-Control: no-store`, porque son datos personales. `POST people`, con
-`name` y `rut` y, opcionalmente, `userId`, registra una persona.
+`name` y `rut` y, opcionalmente, `userId`, registra una persona, que queda
+activa; cualquier otro campo se ignora.
 `PATCH people/:personId` cambia solo lo enviado: `name`, `rut`, `active` y
 `userId`, donde `"userId": null` quita el vínculo. El RUT se acepta con o sin
 puntos, con su guion y su dígito verificador (módulo 11), y se guarda sin
