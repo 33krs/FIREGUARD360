@@ -60,6 +60,8 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
+    // The web's bundle: its files import each other as the bundler pleased.
+    exclude: { path: "^apps/web/dist/" },
     // Type-only imports count as dependencies too.
     tsPreCompilationDeps: true,
   },

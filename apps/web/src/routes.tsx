@@ -4,6 +4,7 @@ import { Problem } from "./components/problem.tsx";
 import { Screen } from "./components/screen.tsx";
 import { QrPage } from "./inventory/qr-page.tsx";
 import { inventoryRoutes } from "./inventory/routes.tsx";
+import { ScanPage } from "./inventory/scan/scan-page.tsx";
 import { OrganizationLayout } from "./organizations/organization-layout.tsx";
 import { OrganizationsPage } from "./organizations/organizations-page.tsx";
 import { LoginPage } from "./session/login-page.tsx";
@@ -44,6 +45,7 @@ export const routes: RouteObject[] = [
           { path: "/organizaciones", Component: OrganizationsPage },
           // The address inside a QR code, so it is short and stays as it is.
           { path: "/q/:token", Component: QrPage },
+          { path: "/escanear", Component: ScanPage },
           {
             path: "/organizaciones/:organizationId",
             Component: OrganizationLayout,

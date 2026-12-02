@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import { Link, Navigate } from "react-router";
 import { buttonVariants } from "#components/ui/button";
+import { LinkButton } from "../components/link-button.tsx";
 import { Screen } from "../components/screen.tsx";
 import { SignOutButton } from "../session/sign-out-button.tsx";
 import { useSignedIn } from "../session/signed-in-layout.tsx";
@@ -43,6 +44,10 @@ export function OrganizationsPage() {
           Su cuenta no pertenece a ninguna organización. Para ingresar a una,
           pida una invitación a quien la administra.
         </p>
+      )}
+      {organizations.length > 0 && (
+        // A code says which organization it belongs to, so none is chosen first.
+        <LinkButton to="/escanear">Escanear código QR</LinkButton>
       )}
       <p className="text-muted-foreground wrap-anywhere">{account.email}</p>
       <SignOutButton />

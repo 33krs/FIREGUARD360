@@ -58,10 +58,11 @@ async function accounts(db) {
 
 /**
  * The web in a browser: the API, the web's server and Chromium, with what the
- * probes ask of them. `options` go to the browser context. Call `close` at the
- * end, and check that no page threw: `problems` stays empty.
+ * probes ask of them. `options` go to the browser context and `args` to the
+ * browser. Call `close` at the end, and check that no page threw: `problems`
+ * stays empty.
  */
-async function startWeb(db, options) {
+async function startWeb(db, options, args = []) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-web-"));
   let app;
   let vite;
@@ -97,7 +98,12 @@ async function startWeb(db, options) {
     process.env.APP_PUBLIC_URL = `${origin}/`;
 
     browser = await chromium.launch({
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--no-proxy-server"],
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--no-proxy-server",
+        ...args,
+      ],
     });
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
