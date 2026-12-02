@@ -113,8 +113,16 @@ model Asset {
   /// Both foreign keys include the organization, as a place's parent does.
   categoryId         String       @db.Uuid
   category           Category     @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
-  placeId            String       @db.Uuid
-  place              Place        @relation(fields: [organizationId, placeId], references: [organizationId, id], onDelete: Restrict)
+  /// In a place or inside a cart (`containerId`), never both and never neither: a
+  /// check of the migrations. What is inside a cart has no place of its own.
+  placeId            String?      @db.Uuid
+  place              Place?       @relation(fields: [organizationId, placeId], references: [organizationId, id], onDelete: Restrict)
+  /// The cart this asset is inside: a live asset of a Material Mayor category, in
+  /// a place. One level only; the migrations hold the rules that look at other
+  /// rows, as the application does with the organization locked.
+  containerId        String?      @db.Uuid
+  container          Asset?       @relation("AssetContainer", fields: [organizationId, containerId], references: [organizationId, id], onDelete: Restrict)
+  contents           Asset[]      @relation("AssetContainer")
   state              AssetState
   brand              String?
   model              String?
@@ -139,6 +147,9 @@ model Asset {
   /// why. Both or neither, and only a DE_BAJA asset has them.
   decommissionedOn   DateTime?    @db.Date
   decommissionReason String?
+
+  @@unique([organizationId, id])
+  @@index([organizationId, containerId])
 }
 
 model Category {

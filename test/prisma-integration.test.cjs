@@ -980,8 +980,8 @@ test(
         );
       const assets = () =>
         lines(
-          // 9d and 9e, applied on the way, add columns of their own.
-          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken' - 'searchKey' - 'decommissionedOn' - 'decommissionReason')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+          // 9d, 9e and 9g, applied on the way, add columns of their own.
+          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken' - 'searchKey' - 'decommissionedOn' - 'decommissionReason' - 'containerId')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
         );
       const unchanged = assets();
       // One that stops midway leaves nothing behind, so it can be run again once

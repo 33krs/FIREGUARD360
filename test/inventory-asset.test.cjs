@@ -283,12 +283,19 @@ const OTHER_CATEGORY = "22222222-2222-4222-8222-222222222222";
 const PLACE = "33333333-3333-4333-8333-33333333333a";
 const OTHER_PLACE = "44444444-4444-4444-8444-444444444444";
 const FOREIGN = "55555555-5555-4555-8555-555555555555";
+/** A category of Material Mayor, the group of the carts. */
+const MAYOR = "66666666-6666-4666-8666-666666666666";
 
 function service(assets = [], places) {
   const own = (id, organizationId = "org-1") => ({ id, organizationId });
   const fake = fakeDatabase({
     asset: assets,
-    category: [own(CATEGORY), own(OTHER_CATEGORY), own(FOREIGN, "org-2")],
+    category: [
+      { ...own(CATEGORY), group: "MaterialMenor" },
+      { ...own(OTHER_CATEGORY), group: "EppEra" },
+      { ...own(MAYOR), group: "MaterialMayor" },
+      { ...own(FOREIGN, "org-2"), group: "MaterialMenor" },
+    ],
     place: places ?? [own(PLACE), own(OTHER_PLACE), own(FOREIGN, "org-2")],
   });
   const actorRole = { manages: true };
@@ -321,7 +328,25 @@ function service(assets = [], places) {
       },
     },
   });
-  return { ...fake, ...loaded, actorRole };
+  const {
+    InvalidAsset,
+    NotACart,
+    ContainerNotFound,
+    NotContainable,
+    CartHasContents,
+  } = loaded;
+  return {
+    ...fake,
+    ...loaded,
+    actorRole,
+    errors: {
+      InvalidAsset,
+      NotACart,
+      ContainerNotFound,
+      NotContainable,
+      CartHasContents,
+    },
+  };
 }
 
 const actor = { organizationId: "org-1", actorAccountId: "account-1" };
@@ -334,6 +359,7 @@ const required = {
   state: "OPERATIVO",
 };
 const empty = {
+  containerId: null,
   brand: null,
   model: null,
   serialNumber: null,
@@ -345,6 +371,7 @@ const empty = {
 };
 const full = {
   ...required,
+  containerId: null,
   brand: "Elkhart",
   model: "Chief",
   serialNumber: "SN-1",
@@ -421,6 +448,7 @@ test("creating an asset stores its columns and records it", async () => {
     "name",
     "categoryId",
     "placeId",
+    "containerId",
     "state",
     "brand",
     "model",
@@ -730,6 +758,8 @@ test("the list is the newest 50 assets not deleted nor DE_BAJA", async () => {
   ]);
   assert.deepEqual(plain(await listAssets(db, "org-1")), {
     assets: [{ id: "a1", ...full }],
+    // Where the assets inside a cart are told from, none here.
+    containers: [],
     nextCursor: null,
   });
   assert.deepEqual(log, [["asset.findMany", FIRST_PAGE]]);
@@ -833,7 +863,10 @@ test("filtering by a place includes the places inside it", async () => {
     ],
   );
   await listAssets(db, "org-1", { placeId: PLACE });
-  const [, [name, query]] = log;
+  // The last query is the list itself; the one before looks for carts.
+  const [name, query] = log
+    .filter(([step]) => step === "asset.findMany")
+    .at(-1);
   assert.equal(name, "asset.findMany");
   assert.deepEqual(query.where.placeId.in.toSorted(), [PLACE, INNER, DEEP]);
   // A place that is not of the organization lists nothing, and says no more.
@@ -1129,9 +1162,11 @@ test("a baja retires the asset for good and records who, when and why", async ()
       after: { state: "DE_BAJA", ...baja },
     },
   ]);
+  // The asset, and whether something is inside it.
   assert.deepEqual(steps(log), [
     "lock",
     "recheck",
+    "asset.findFirst",
     "asset.findFirst",
     "asset.update",
     "audit",
@@ -1324,9 +1359,11 @@ test("deleting an asset removes it from view and records the asset that was", as
       before: full,
     },
   ]);
+  // The asset, and whether something is inside it.
   assert.deepEqual(steps(log), [
     "lock",
     "recheck",
+    "asset.findFirst",
     "asset.findFirst",
     "asset.update",
     "audit",
@@ -1377,4 +1414,313 @@ test("an asset is deleted once, by who may, and not after a baja", async () => {
   assert.equal(audit.length, first);
   // It is no longer found.
   await assert.rejects(readAsset(db, "org-1", "a1"), AssetNotFound);
+});
+
+// --- Carts: an asset is in a place or inside a cart, one level only.
+
+const CART = "88888888-8888-4888-8888-888888888888";
+const OTHER_CART = "99999999-9999-4999-8999-999999999999";
+/** A cart, which is an asset of Material Mayor in a place. */
+const cart = (record = {}, organizationId = "org-1") =>
+  row(CART, { code: "CARRO-1", categoryId: MAYOR, ...record }, organizationId);
+/** An asset inside the cart: it has no place of its own. */
+const inside = (id, record = {}) =>
+  row(id, { placeId: null, containerId: CART, ...record });
+const withoutPlace = without(required, "placeId");
+
+test("an asset is created inside a cart, with no place of its own", async () => {
+  const { db, createAsset, tables, audit, log } = service([cart()]);
+  const answered = await createAsset(db, {
+    ...actor,
+    fields: { ...withoutPlace, code: "BX-05", containerId: CART },
+  });
+  assert.equal(answered.placeId, null);
+  assert.equal(answered.containerId, CART);
+  assert.equal(tables.asset[1].placeId, null);
+  assert.equal(tables.asset[1].containerId, CART);
+  assert.deepEqual(audit, [
+    {
+      ...actor,
+      action: "asset.created",
+      entityId: answered.id,
+      after: {
+        ...required,
+        ...empty,
+        code: "BX-05",
+        placeId: null,
+        containerId: CART,
+      },
+    },
+  ]);
+  // The cart is looked at before anything is written.
+  assert.ok(
+    steps(log).indexOf("category.findFirst") <
+      steps(log).indexOf("asset.create"),
+  );
+});
+
+test("an asset is in a place or inside a cart, never both and never neither", async () => {
+  const { db, createAsset, updateAsset, errors, transactions, tables, audit } =
+    service([cart(), row("a1"), inside("a2", { code: "BX-07" })]);
+  for (const fields of [
+    { ...required, code: "BX-05", containerId: CART },
+    { ...withoutPlace, code: "BX-05" },
+    { ...withoutPlace, code: "BX-05", containerId: null },
+    { ...required, code: "BX-05", placeId: null },
+  ])
+    await assert.rejects(
+      createAsset(db, { ...actor, fields }),
+      (error) => error instanceof errors.InvalidAsset,
+      JSON.stringify(fields),
+    );
+  assert.deepEqual(plain(transactions), []);
+  // An update says the same: what it leaves is in one of the two.
+  for (const [assetId, fields] of [
+    ["a1", { placeId: null }],
+    ["a1", { placeId: PLACE, containerId: CART }],
+    // Taken out of the cart without going to a place.
+    ["a2", { containerId: null }],
+  ])
+    await assert.rejects(
+      updateAsset(db, { ...actor, assetId, fields }),
+      (error) => error instanceof errors.InvalidAsset,
+      JSON.stringify(fields),
+    );
+  assert.equal(tables.asset.length, 3);
+  assert.equal(tables.asset[1].placeId, PLACE);
+  assert.equal(tables.asset[2].containerId, CART);
+  assert.deepEqual(audit, []);
+});
+
+test("a cart is a live Material Mayor asset of the organization, in a place", async () => {
+  for (const [assets, refusal] of [
+    [[cart({ categoryId: CATEGORY })], "NotACart"],
+    [[cart({ state: "DE_BAJA" })], "NotACart"],
+    [[cart({ placeId: null, containerId: OTHER_CART })], "NotACart"],
+    [[cart({ deletedAt: new Date(0) })], "ContainerNotFound"],
+    [[cart({}, "org-2")], "ContainerNotFound"],
+    [[], "ContainerNotFound"],
+  ]) {
+    const { db, createAsset, updateAsset, errors, tables, audit } = service([
+      ...assets,
+      row("a1"),
+    ]);
+    const fields = { containerId: CART };
+    await assert.rejects(
+      createAsset(db, {
+        ...actor,
+        fields: { ...withoutPlace, code: "BX-05", ...fields },
+      }),
+      (error) => error instanceof errors[refusal],
+      refusal,
+    );
+    await assert.rejects(
+      updateAsset(db, { ...actor, assetId: "a1", fields }),
+      (error) => error instanceof errors[refusal],
+      refusal,
+    );
+    assert.equal(tables.asset.length, assets.length + 1);
+    assert.equal(tables.asset.at(-1).placeId, PLACE);
+    assert.deepEqual(audit, []);
+  }
+});
+
+test("filtering by a place also finds what is inside the carts there, and the list says which cart", async () => {
+  const ELSEWHERE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const { db, listAssets, log } = service([
+    cart(),
+    row(ELSEWHERE, {
+      code: "CARRO-2",
+      categoryId: MAYOR,
+      placeId: OTHER_PLACE,
+    }),
+    inside("a1", { code: "BX-05" }),
+    row("a2", { code: "BX-06" }),
+  ]);
+  const answered = plain(await listAssets(db, "org-1", { placeId: PLACE }));
+  // The list is the query that filters by state; what is inside has no place
+  // to match, so it is found through its cart.
+  const listQuery = () =>
+    log.find(([step, asked]) => step === "asset.findMany" && asked.where.state);
+  const [, query] = listQuery();
+  assert.deepEqual(plain(query.where.OR), [
+    { placeId: { in: [PLACE] } },
+    { containerId: { in: [CART] } },
+  ]);
+  // The cart of what is listed comes with it, to say where each one is.
+  assert.deepEqual(answered.containers, [
+    { id: CART, code: "CARRO-1", name: "Pitón", placeId: PLACE },
+  ]);
+  // The carts of other places hold nothing that is looked for here.
+  assert.ok(!JSON.stringify(query.where).includes(ELSEWHERE));
+  // Without a place, nothing is looked for in carts: one query, as before.
+  log.length = 0;
+  await listAssets(db, "org-1", { containerId: CART });
+  assert.deepEqual(steps(log), ["asset.findMany", "asset.findMany"]);
+  assert.equal(listQuery()[1].where.containerId, CART);
+});
+
+test("an update moves an asset into a cart and out of it, leaving it in one of the two", async () => {
+  const { db, updateAsset, tables, audit } = service([cart(), row("a1")]);
+  await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { containerId: CART },
+  });
+  assert.deepEqual(
+    [tables.asset[1].placeId, tables.asset[1].containerId],
+    [null, CART],
+  );
+  await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { placeId: OTHER_PLACE },
+  });
+  assert.deepEqual(
+    [tables.asset[1].placeId, tables.asset[1].containerId],
+    [OTHER_PLACE, null],
+  );
+  assert.deepEqual(
+    audit.map(({ before, after }) => [
+      [before.placeId, before.containerId],
+      [after.placeId, after.containerId],
+    ]),
+    [
+      [
+        [PLACE, null],
+        [null, CART],
+      ],
+      [
+        [null, CART],
+        [OTHER_PLACE, null],
+      ],
+    ],
+  );
+});
+
+test("Material Mayor is never put inside a cart, and a cart never inside another", async () => {
+  const { db, createAsset, updateAsset, errors, tables, audit } = service([
+    cart(),
+    row("a1", { code: "BX-06", categoryId: MAYOR }),
+    inside("a2", { code: "BX-07" }),
+  ]);
+  const refused = (promise) =>
+    assert.rejects(promise, (error) => error instanceof errors.NotContainable);
+  await refused(
+    createAsset(db, {
+      ...actor,
+      fields: {
+        ...withoutPlace,
+        code: "BX-05",
+        categoryId: MAYOR,
+        containerId: CART,
+      },
+    }),
+  );
+  // Moving a cart into another, and a category of Material Mayor to what is inside.
+  await refused(
+    updateAsset(db, { ...actor, assetId: "a1", fields: { containerId: CART } }),
+  );
+  await refused(
+    updateAsset(db, { ...actor, assetId: "a2", fields: { categoryId: MAYOR } }),
+  );
+  assert.equal(tables.asset.length, 3);
+  assert.deepEqual(audit, []);
+});
+
+test("a cart that has contents stays in Material Mayor", async () => {
+  const withContents = service([cart(), inside("a1", { code: "BX-05" })]);
+  await assert.rejects(
+    withContents.updateAsset(withContents.db, {
+      ...actor,
+      assetId: CART,
+      fields: { categoryId: CATEGORY },
+    }),
+    (error) => error instanceof withContents.errors.CartHasContents,
+  );
+  assert.equal(withContents.tables.asset[0].categoryId, MAYOR);
+  // What was deleted inside it is not contents, and an empty cart changes.
+  for (const assets of [
+    [cart()],
+    [cart(), inside("a1", { deletedAt: new Date(0) })],
+  ]) {
+    const empty = service(assets);
+    await empty.updateAsset(empty.db, {
+      ...actor,
+      assetId: CART,
+      fields: { categoryId: CATEGORY },
+    });
+    assert.equal(empty.tables.asset[0].categoryId, CATEGORY);
+  }
+});
+
+test("a baja takes what is inside a cart out to the cart's place, in the same change", async () => {
+  const { db, decommissionAsset, tables, audit, log } = service([
+    cart({ placeId: OTHER_PLACE }),
+    inside("a1", { code: "BX-05" }),
+  ]);
+  await decommissionAsset(db, { ...actor, assetId: "a1", fields: baja }, clock);
+  assert.deepEqual(
+    log.find(([step]) => step === "asset.update"),
+    [
+      "asset.update",
+      {
+        where: { id: "a1" },
+        data: {
+          state: "DE_BAJA",
+          decommissionedOn: "2026-03-04T00:00:00.000Z",
+          decommissionReason: baja.decommissionReason,
+          containerId: null,
+          placeId: OTHER_PLACE,
+        },
+      },
+    ],
+  );
+  assert.deepEqual(
+    [tables.asset[1].placeId, tables.asset[1].containerId],
+    [OTHER_PLACE, null],
+  );
+  assert.deepEqual(
+    audit.map(({ before, after }) => [before, after]),
+    [
+      [
+        { state: "OPERATIVO", containerId: CART },
+        { state: "DE_BAJA", ...baja, containerId: null, placeId: OTHER_PLACE },
+      ],
+    ],
+  );
+});
+
+test("a cart with contents is not retired nor deleted until it is emptied", async () => {
+  const { db, decommissionAsset, deleteAsset, errors, tables, audit, log } =
+    service([cart(), inside("a1", { code: "BX-05" })]);
+  for (const act of [
+    () =>
+      decommissionAsset(db, { ...actor, assetId: CART, fields: baja }, clock),
+    () => deleteAsset(db, { ...actor, assetId: CART }, clock),
+  ])
+    await assert.rejects(
+      act(),
+      (error) => error instanceof errors.CartHasContents,
+    );
+  assert.equal(tables.asset[0].state, "OPERATIVO");
+  assert.equal(tables.asset[0].deletedAt, null);
+  assert.deepEqual(audit, []);
+  assert.ok(!steps(log).includes("asset.update"));
+  // Emptied, by taking out or deleting what was inside, it can be either.
+  for (const emptied of [
+    { deletedAt: new Date(0) },
+    { placeId: PLACE, containerId: null },
+  ]) {
+    const one = service([cart(), inside("a1", { code: "BX-05", ...emptied })]);
+    await one.decommissionAsset(
+      one.db,
+      { ...actor, assetId: CART, fields: baja },
+      clock,
+    );
+    assert.equal(one.tables.asset[0].state, "DE_BAJA");
+    const two = service([cart(), inside("a1", { code: "BX-05", ...emptied })]);
+    await two.deleteAsset(two.db, { ...actor, assetId: CART }, clock);
+    assert.equal(two.tables.asset[0].deletedAt, NOW);
+  }
 });

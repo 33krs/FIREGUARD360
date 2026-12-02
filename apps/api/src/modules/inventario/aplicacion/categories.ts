@@ -28,6 +28,16 @@ export class CategoryNameTaken extends Error {
   }
 }
 
+/**
+ * The group of the category is what makes its assets carts or what is inside
+ * them, so it does not change under them: the message says which of the two.
+ */
+export class CategoryGroupInUse extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 // Read committed: each check made after the lock must see what the previous
 // holder committed.
 const options = { isolationLevel: "ReadCommitted" as const };
@@ -109,6 +119,46 @@ export async function createCategory(
   );
 }
 
+/**
+ * Refuse a new group that breaks a cart: a category of carts that hold
+ * something stays Material Mayor, and one of assets that are inside carts is
+ * not. What was deleted holds nothing. Call with the organization locked, so no
+ * one moves an asset meanwhile; the database holds the same rule.
+ */
+async function assertGroupFits(
+  tx: Pick<OrganizationTransaction, "asset">,
+  categoryId: string,
+  group: AssetGroupName,
+): Promise<void> {
+  if (group === "MaterialMayor") {
+    const inside = await tx.asset.findFirst({
+      where: { categoryId, containerId: { not: null }, deletedAt: null },
+      select: { id: true },
+    });
+    if (inside)
+      throw new CategoryGroupInUse(
+        "A category of assets inside carts cannot be Material Mayor",
+      );
+    return;
+  }
+  const held = await tx.asset.findMany({
+    where: { containerId: { not: null }, deletedAt: null },
+    select: { containerId: true },
+  });
+  const carts = [
+    ...new Set(held.flatMap(({ containerId }) => containerId ?? [])),
+  ];
+  if (carts.length === 0) return;
+  const cart = await tx.asset.findFirst({
+    where: { categoryId, id: { in: carts } },
+    select: { id: true },
+  });
+  if (cart)
+    throw new CategoryGroupInUse(
+      "A category of carts with contents must stay Material Mayor",
+    );
+}
+
 interface CategoryUpdate extends CategoryChange {
   categoryId: string;
   /** Left out to keep the current one. */
@@ -138,6 +188,7 @@ export async function updateCategory(db: PrismaClient, input: CategoryUpdate) {
       const name = renamed ?? current.name;
       const group = input.group ?? current.group;
       if (name === current.name && group === current.group) return current;
+      if (group !== current.group) await assertGroupFits(tx, categoryId, group);
       const nameKey = categoryNameKey(name);
       await assertNameFree(tx, nameKey, categoryId);
       const category = await tx.category.update({

@@ -39,14 +39,16 @@ const plain = (value) =>
     ),
   );
 
-/** Whether a row matches the equality and `{ not }` filters the code uses. */
+/** Whether a row matches the equality, `{ not }` and `{ in }` filters the code uses. */
 function matches(row, where = {}) {
   return Object.entries(where).every(([field, expected]) => {
     // A column left out of a row is NULL.
-    if (expected === null) return (row[field] ?? null) === null;
-    return typeof expected === "object"
-      ? row[field] !== expected.not
-      : row[field] === expected;
+    const value = row[field] ?? null;
+    if (expected === null) return value === null;
+    if (typeof expected !== "object") return row[field] === expected;
+    return "in" in expected
+      ? expected.in.includes(value)
+      : value !== expected.not;
   });
 }
 

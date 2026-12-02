@@ -64,7 +64,12 @@ function categories() {
   });
   const category = { id: ID, group: "EppEra", name: "Casco" };
   const service = useCases(
-    ["InvalidCategoryName", "CategoryNotFound", "CategoryNameTaken"],
+    [
+      "InvalidCategoryName",
+      "CategoryNotFound",
+      "CategoryNameTaken",
+      "CategoryGroupInUse",
+    ],
     {
       listCategories: [category],
       createCategory: category,
@@ -118,7 +123,16 @@ class CategoryNotFound extends Error {}
 function assets() {
   const asset = { id: ID, code: "BX-04" };
   const service = useCases(
-    ["InvalidAsset", "AssetNotFound", "AssetCodeTaken", "AssetDecommissioned"],
+    [
+      "InvalidAsset",
+      "AssetNotFound",
+      "AssetCodeTaken",
+      "AssetDecommissioned",
+      "ContainerNotFound",
+      "NotACart",
+      "NotContainable",
+      "CartHasContents",
+    ],
     {
       listAssets: { assets: [asset], nextCursor: null },
       readAsset: asset,
@@ -268,6 +282,9 @@ test("category refusals become 400, 403, 404 and 409", async () => {
     await assert.rejects(attempt(), status(400, "Invalid request"));
     state.failure = new module.CategoryNameTaken();
     await assert.rejects(attempt(), status(409, "CategoryNameTaken"));
+    // The group that its carts, or what is inside them, need.
+    state.failure = new module.CategoryGroupInUse();
+    await assert.rejects(attempt(), status(409, "CategoryGroupInUse"));
     state.failure = new module.CategoryNotFound();
     await assert.rejects(attempt(), status(404, "Not Found"));
     state.failure = new NotAnInventoryManager();
@@ -500,10 +517,16 @@ test("asset refusals become 400, 403, 404 and 409", async () => {
     await assert.rejects(attempt(), status(400, "Invalid request"));
     state.failure = new module.AssetCodeTaken();
     await assert.rejects(attempt(), status(409, "AssetCodeTaken"));
+    // What cannot be a cart, what cannot go inside one, and a cart that holds.
+    for (const conflict of ["NotACart", "NotContainable", "CartHasContents"]) {
+      state.failure = new module[conflict]();
+      await assert.rejects(attempt(), status(409, conflict));
+    }
     for (const missing of [
       new module.AssetNotFound(),
       new CategoryNotFound(),
       new PlaceNotFound(),
+      new module.ContainerNotFound(),
     ]) {
       state.failure = missing;
       await assert.rejects(attempt(), status(404, "Not Found"));
@@ -627,6 +650,9 @@ test("a baja and a deletion are refused with 400, 403, 404 or 409", async () => 
     await assert.rejects(attempt(), status(404, "Not Found"));
     state.failure = new module.AssetDecommissioned();
     await assert.rejects(attempt(), status(409, "AssetDecommissioned"));
+    // A cart with contents is neither retired nor deleted.
+    state.failure = new module.CartHasContents();
+    await assert.rejects(attempt(), status(409, "CartHasContents"));
     state.failure = new NotAnInventoryManager();
     await assert.rejects(attempt(), status(403, "Forbidden"));
     state.failure = new Error("database down");

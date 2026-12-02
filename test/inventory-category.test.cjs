@@ -96,8 +96,8 @@ test("the starting list is seeded in the transaction it is given", async () => {
 
 class NotAnInventoryManager extends Error {}
 
-function service(categories = []) {
-  const fake = fakeDatabase({ category: categories });
+function service(categories = [], assets = []) {
+  const fake = fakeDatabase({ category: categories, asset: assets });
   const actorRole = { manages: true };
   const loaded = load(`${MODULE}/aplicacion/categories.ts`, {
     ...fake.modules,
@@ -112,7 +112,8 @@ function service(categories = []) {
       },
     },
   });
-  return { ...fake, ...loaded, actorRole };
+  const { CategoryGroupInUse } = loaded;
+  return { ...fake, ...loaded, actorRole, errors: { CategoryGroupInUse } };
 }
 
 const row = (id, name, group = "EppEra", organizationId = "org-1") => ({
@@ -242,6 +243,79 @@ test("renaming or regrouping a category records what it was", async () => {
       ["CASCO forestal", "MaterialMenor"],
     ),
   ]);
+});
+
+test("a category keeps the group its carts and what is inside them need", async () => {
+  const assetIn = (id, categoryId, containerId = null, deletedAt = null) => ({
+    id,
+    organizationId: "org-1",
+    categoryId,
+    containerId,
+    deletedAt,
+  });
+  const categories = () => [
+    row("kind-cart", "Carro", "MaterialMayor"),
+    row("kind-thing", "Manguera", "MaterialMenor"),
+    row("kind-free", "Casco", "EppEra"),
+  ];
+  const assets = (deletedAt = null) => [
+    assetIn("cart", "kind-cart"),
+    assetIn("thing", "kind-thing", "cart", deletedAt),
+  ];
+  const { db, updateCategory, errors, tables, audit } = service(
+    categories(),
+    assets(),
+  );
+  const refused = (categoryId, group, reason) =>
+    assert.rejects(
+      updateCategory(db, { ...actor, categoryId, group }),
+      (error) =>
+        error instanceof errors.CategoryGroupInUse &&
+        reason.test(error.message),
+      `${categoryId} to ${group}`,
+    );
+  // Carts that hold something stay Material Mayor, and what is inside is not.
+  await refused("kind-cart", "MaterialMenor", /must stay Material Mayor/);
+  await refused("kind-cart", "EppEra", /must stay Material Mayor/);
+  await refused("kind-thing", "MaterialMayor", /cannot be Material Mayor/);
+  assert.deepEqual(
+    tables.category.map(({ group }) => group),
+    ["MaterialMayor", "MaterialMenor", "EppEra"],
+  );
+  assert.deepEqual(audit, []);
+  // A rename is not a change of group, and a category with none of either is free.
+  await updateCategory(db, {
+    ...actor,
+    categoryId: "kind-cart",
+    name: "Carros",
+  });
+  await updateCategory(db, {
+    ...actor,
+    categoryId: "kind-free",
+    group: "MaterialMayor",
+  });
+  await updateCategory(db, {
+    ...actor,
+    categoryId: "kind-free",
+    group: "MaterialMenor",
+  });
+  assert.equal(tables.category[0].name, "Carros");
+  // What was deleted inside a cart does not hold anything.
+  const emptied = service(categories(), assets(new Date(0)));
+  await emptied.updateCategory(emptied.db, {
+    ...actor,
+    categoryId: "kind-cart",
+    group: "MaterialMenor",
+  });
+  await emptied.updateCategory(emptied.db, {
+    ...actor,
+    categoryId: "kind-thing",
+    group: "MaterialMayor",
+  });
+  assert.deepEqual(
+    emptied.tables.category.map(({ group }) => group),
+    ["MaterialMenor", "MaterialMayor", "EppEra"],
+  );
 });
 
 test("asking for what a category already has changes nothing", async () => {
