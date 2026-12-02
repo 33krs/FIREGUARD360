@@ -1,6 +1,6 @@
 // An asset as the API answers it, and how it is shown.
 import { formatClp } from "@fireguard/shared";
-import { hasStrings, isRecord, listIn } from "../../api/answers.ts";
+import { hasStrings, isRecord } from "../../api/answers.ts";
 
 export const ASSET_STATES = {
   OPERATIVO: "Operativo",
@@ -10,9 +10,6 @@ export const ASSET_STATES = {
 
 /** The states a person may choose; a baja has its own way, still to come. */
 export const EDITABLE_STATES = ["OPERATIVO", "EN_MANTENCION"] as const;
-
-/** How many assets the list of the API holds: the newest ones. */
-export const LIST_LIMIT = 50;
 
 export interface Asset {
   id: string;
@@ -44,7 +41,7 @@ const TEXTS_OR_NOTHING = [
   "expiryDate",
 ];
 
-function isAsset(value: unknown): value is Asset {
+export function isAsset(value: unknown): value is Asset {
   if (!isRecord(value)) return false;
   return (
     hasStrings(value, "id", "code", "name", "categoryId", "placeId", "state") &&
@@ -58,8 +55,6 @@ function isAsset(value: unknown): value is Asset {
     Number.isSafeInteger(value.residualValue)
   );
 }
-
-export const readAssets = (body: unknown) => listIn(body, "assets", isAsset);
 
 export const readAsset = (body: unknown) =>
   isRecord(body) && isAsset(body.asset) ? body.asset : undefined;

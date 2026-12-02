@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const organizations = () =>
   import("../apps/web/src/organizations/organizations.ts");
 const assets = () => import("../apps/web/src/inventory/assets/asset.ts");
+const assetList = () =>
+  import("../apps/web/src/inventory/assets/asset-list.ts");
 const assetForm = () =>
   import("../apps/web/src/inventory/assets/asset-form.ts");
 const categories = () =>
@@ -90,9 +92,13 @@ test("web: each screen of the inventory has its address in Spanish", async () =>
 });
 
 test("web: an answer about assets is read, or refused whole", async () => {
-  const { readAssets, readAsset } = await assets();
-  assert.deepEqual(readAssets({ assets: [] }), []);
-  assert.deepEqual(readAssets({ assets: [ASSET] }), [ASSET]);
+  const { readAsset } = await assets();
+  const { readAssetPage } = await assetList();
+  /** The assets of an answer that says there are no more. */
+  const listed = (...assets) =>
+    readAssetPage({ assets, nextCursor: null })?.assets;
+  assert.deepEqual(listed(), []);
+  assert.deepEqual(listed(ASSET), [ASSET]);
   assert.deepEqual(readAsset({ asset: ASSET }), ASSET);
   for (const body of [
     undefined,
@@ -102,7 +108,7 @@ test("web: an answer about assets is read, or refused whole", async () => {
     { assets: {} },
     { assets: [null] },
   ])
-    assert.equal(readAssets(body), undefined, JSON.stringify(body));
+    assert.equal(readAssetPage(body), undefined, JSON.stringify(body));
   for (const wrong of [
     { id: 1 },
     { code: undefined },
@@ -120,7 +126,7 @@ test("web: an answer about assets is read, or refused whole", async () => {
   ]) {
     const asset = { ...ASSET, ...wrong };
     assert.equal(readAsset({ asset }), undefined, JSON.stringify(wrong));
-    assert.equal(readAssets({ assets: [ASSET, asset] }), undefined);
+    assert.equal(listed(ASSET, asset), undefined);
   }
 });
 

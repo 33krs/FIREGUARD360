@@ -7,13 +7,17 @@ import type { QueryClient } from "@tanstack/react-query";
 import { hasStrings, isRecord } from "../api/answers.ts";
 import { ApiError, request } from "../api/http.ts";
 import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
-import { readAsset, readAssets, type Asset } from "./assets/asset.ts";
+import { readAsset, type Asset } from "./assets/asset.ts";
+import {
+  listQuery,
+  readAssetPage,
+  type AssetFilters,
+} from "./assets/asset-list.ts";
 import { readCategories } from "./categories/category.ts";
+import { UUID } from "./identifier.ts";
 import { isRefused, type Collection } from "./messages.ts";
 import { readPlaces } from "./places/place.ts";
 import { QR_TOKEN } from "./qr-token.ts";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const inventoryKey = (organizationId: string) =>
   ["inventory", organizationId] as const;
@@ -60,10 +64,31 @@ async function get<Data>(
   return data;
 }
 
-export const assetsQuery = (organizationId: string) => ({
-  queryKey: [...inventoryKey(organizationId), "assets"],
-  queryFn: (asking: Asking) =>
-    get(asking, address(organizationId, "assets"), readAssets),
+/** What a page of a list is given besides: where the page starts. */
+interface PageAsking extends Asking {
+  /** The cursor the previous page ended with; none for the first page. */
+  pageParam: string | undefined;
+}
+
+/**
+ * The assets that match the filters, a page at a time: each page says where the
+ * next begins. "list" can not be the identifier of an asset, so the pages of
+ * one list never mix with an asset read apart.
+ */
+export const assetListQuery = (
+  organizationId: string,
+  filters: AssetFilters,
+) => ({
+  queryKey: [...inventoryKey(organizationId), "assets", "list", filters],
+  initialPageParam: undefined as string | undefined,
+  queryFn: ({ pageParam, ...asking }: PageAsking) =>
+    get(
+      asking,
+      `${address(organizationId, "assets")}${listQuery(filters, pageParam)}`,
+      readAssetPage,
+    ),
+  getNextPageParam: ({ nextCursor }: { nextCursor: string | null }) =>
+    nextCursor ?? undefined,
 });
 
 /** The identifier comes from the address bar, so it is checked first. */

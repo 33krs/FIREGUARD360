@@ -521,8 +521,8 @@ const MARKED = "No se guardó. Revise los campos marcados.";
     await takesFocus(label("Dentro de"));
     assert.equal((await placeNamed(station, "Patio")).parentId, null);
 
-    // The list holds the newest 50, and says so when it is full; long names do
-    // not widen it.
+    // The list shows 50 at a time, and offers the rest when there is more; long
+    // names do not widen it.
     const room = await placeNamed(station, "Sala de Máquinas");
     for (let number = 0; number < 46; number++)
       await stored(station, `L-${number}`, room, {
@@ -534,15 +534,14 @@ const MARKED = "No se guardó. Revise los campos marcados.";
     await page.goto(`${origin}${home}`);
     await row("BX-04").waitFor();
     assert.equal(await rows().count(), 49);
-    await none(page.getByText("activos más recientes"));
+    await none(button("Cargar más"));
+    await says("49 activos.");
     await stored(station, "L-extra", room, {
       createdAt: new Date(2019, 0, 1),
     });
     await stored(station, "L-new", room);
     await page.reload();
-    await says(
-      "Se muestran los 50 activos más recientes. Si hay más, no aparecen en esta lista.",
-    );
+    await says("Se muestran 50 activos; hay más.");
     assert.equal(await rows().count(), 50);
     await row("L-new").waitFor();
     await none(row("L-extra"));
@@ -556,6 +555,12 @@ const MARKED = "No se guardó. Revise los campos marcados.";
         ),
       "the list scrolls sideways",
     );
+    // The rest is one click away, and then there is nothing more to ask for.
+    await button("Cargar más").click();
+    await row("L-extra").waitFor();
+    assert.equal(await rows().count(), 51);
+    await says("51 activos.");
+    await none(button("Cargar más"));
     await row(long.code).getByRole("link").click();
     await heading(long.name);
     await fits();

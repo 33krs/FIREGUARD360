@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createRequire } = require("node:module");
+const { URLSearchParams } = require("node:url");
 
 const { AbortController, Response, setImmediate } = globalThis;
 
@@ -12,6 +13,8 @@ const { QueryClient, QueryObserver } = createRequire(
 const http = () => import("../apps/web/src/api/http.ts");
 const session = () => import("../apps/web/src/session/session-store.ts");
 const store = () => import("../apps/web/src/inventory/inventory-store.ts");
+const assetList = () =>
+  import("../apps/web/src/inventory/assets/asset-list.ts");
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -85,6 +88,13 @@ async function watching(t) {
 
 const read = (client, query) => client.fetchQuery({ ...query, retry: false });
 
+/** The pages of the list the query asks for, as many as there are. */
+const readList = (client, query, pages = 1) =>
+  client.fetchInfiniteQuery({ ...query, pages, retry: false });
+
+/** A page of the list, as the API answers it. */
+const page = (assets, nextCursor = null) => ({ assets, nextCursor });
+
 /** Answer the session route as Ana, and every other request with `reply`. */
 const signedIn = (t, reply) =>
   server(t, (path, init) =>
@@ -95,19 +105,13 @@ const signedIn = (t, reply) =>
 const asAna = (change) => ({ account: "a-1", ...change });
 
 test("web: each inventory read carries its organization", async (t) => {
-  const {
-    inventoryKey,
-    assetsQuery,
-    assetQuery,
-    categoriesQuery,
-    placesQuery,
-  } = await store();
+  const { inventoryKey, assetQuery, categoriesQuery, placesQuery } =
+    await store();
   assert.deepEqual(inventoryKey(ORG), ["inventory", ORG]);
   assert.notDeepEqual(inventoryKey(ORG), inventoryKey(OTHER));
   const category = { id: ID, group: "EppEra", name: "Casco" };
   const place = { id: ID, parentId: null, name: "Bodega" };
   const replies = {
-    [`${ROUTE}/assets`]: { assets: [ASSET] },
     [`${ROUTE}/assets/${ID}`]: { asset: ASSET },
     [`${ROUTE}/categories`]: { categories: [category] },
     [`${ROUTE}/places`]: { places: [place] },
@@ -115,7 +119,6 @@ test("web: each inventory read carries its organization", async (t) => {
   const asked = server(t, (path) => answer(200, replies[path]));
   const client = new QueryClient();
   for (const [query, key, data] of [
-    [assetsQuery(ORG), ["assets"], [ASSET]],
     [assetQuery(ORG, ID.toUpperCase()), ["assets", ID], ASSET],
     [categoriesQuery(ORG), ["categories"], [category]],
     [placesQuery(ORG), ["places"], [place]],
@@ -124,27 +127,81 @@ test("web: each inventory read carries its organization", async (t) => {
     assert.deepEqual(await read(client, query), data);
   }
   assert.deepEqual(routes(asked), [
-    `GET ${ROUTE}/assets`,
     `GET ${ROUTE}/assets/${ID}`,
     `GET ${ROUTE}/categories`,
     `GET ${ROUTE}/places`,
   ]);
 });
 
+test("web: the list is read a page at a time, for the filters asked", async (t) => {
+  const { inventoryKey, assetListQuery } = await store();
+  const { NO_FILTERS } = await assetList();
+  const second = { ...ASSET, id: OTHER, code: "BX-05" };
+  const asked = server(t, (path) =>
+    answer(
+      200,
+      path.includes("cursor=") ? page([second]) : page([ASSET], "next-1"),
+    ),
+  );
+  const client = new QueryClient();
+  const everything = assetListQuery(ORG, NO_FILTERS);
+  assert.deepEqual(everything.queryKey, [
+    ...inventoryKey(ORG),
+    "assets",
+    "list",
+    NO_FILTERS,
+  ]);
+  const data = await readList(client, everything, 2);
+  assert.deepEqual(data.pages, [page([ASSET], "next-1"), page([second])]);
+  // The last page says there is none after it.
+  assert.equal(everything.getNextPageParam(data.pages[1]), undefined);
+  assert.equal(everything.getNextPageParam(data.pages[0]), "next-1");
+  assert.deepEqual(routes(asked), [
+    `GET ${ROUTE}/assets`,
+    `GET ${ROUTE}/assets?cursor=next-1`,
+  ]);
+
+  // Each filter has its own pages, and is asked for by name.
+  const filters = { ...NO_FILTERS, search: "pitón", state: "DE_BAJA" };
+  const filtered = assetListQuery(ORG, filters);
+  assert.notDeepEqual(filtered.queryKey, everything.queryKey);
+  await readList(client, filtered);
+  const query = new URLSearchParams(routes(asked)[2].split("?")[1]);
+  assert.deepEqual(Object.fromEntries(query), {
+    q: "pitón",
+    state: "DE_BAJA",
+  });
+  // Another organization never shares them.
+  assert.notDeepEqual(
+    assetListQuery(OTHER, NO_FILTERS).queryKey.slice(0, 2),
+    everything.queryKey.slice(0, 2),
+  );
+});
+
 test("web: an answer that is not the expected one is a failure", async (t) => {
-  const { assetsQuery, categoriesQuery, placesQuery, assetQuery } =
+  const { assetListQuery, categoriesQuery, placesQuery, assetQuery } =
     await store();
+  const { NO_FILTERS } = await assetList();
   server(
     t,
     () => new Response("<!doctype html>", { status: 200, headers: {} }),
   );
+  await assert.rejects(
+    readList(new QueryClient(), assetListQuery(ORG, NO_FILTERS)),
+    refusedWith(200),
+  );
   for (const query of [
-    assetsQuery(ORG),
     assetQuery(ORG, ID),
     categoriesQuery(ORG),
     placesQuery(ORG),
   ])
     await assert.rejects(read(new QueryClient(), query), refusedWith(200));
+  // A list that does not say where it goes on is not one.
+  server(t, () => answer(200, { assets: [ASSET] }));
+  await assert.rejects(
+    readList(new QueryClient(), assetListQuery(ORG, NO_FILTERS)),
+    refusedWith(200),
+  );
 });
 
 test("web: an address that names no asset asks nothing of the server", async (t) => {
@@ -160,19 +217,21 @@ test("web: an address that names no asset asks nothing of the server", async (t)
 });
 
 test("web: a read that is no longer wanted is given up", async (t) => {
-  const { assetsQuery } = await store();
+  const { assetListQuery } = await store();
+  const { NO_FILTERS } = await assetList();
+  const everything = assetListQuery(ORG, NO_FILTERS);
   let arrive;
   const late = new Promise((resolve) => (arrive = resolve));
   const asked = server(t, () => late);
   const client = new QueryClient();
-  const reading = read(client, assetsQuery(ORG)).catch(() => {});
+  const reading = readList(client, everything).catch(() => {});
   assert.equal(asked[0].init.signal.aborted, false);
   // As signing out or another account does.
   client.removeQueries();
   assert.equal(asked[0].init.signal.aborted, true);
-  arrive(answer(200, { assets: [ASSET] }));
+  arrive(answer(200, page([ASSET])));
   await reading;
-  assert.equal(client.getQueryData(assetsQuery(ORG).queryKey), undefined);
+  assert.equal(client.getQueryData(everything.queryKey), undefined);
 });
 
 test("web: a request gives up when its caller or the time limit says", async (t) => {
@@ -192,21 +251,27 @@ test("web: a request gives up when its caller or the time limit says", async (t)
 
 // Phones within the build's targets that came before `AbortSignal.any`.
 test("web: reads work in a browser without AbortSignal.any", async (t) => {
-  const { assetsQuery } = await store();
+  const { assetListQuery } = await store();
+  const { NO_FILTERS } = await assetList();
   const { any } = globalThis.AbortSignal;
   globalThis.AbortSignal.any = undefined;
   t.after(() => (globalThis.AbortSignal.any = any));
-  server(t, () => answer(200, { assets: [ASSET] }));
-  assert.deepEqual(await read(new QueryClient(), assetsQuery(ORG)), [ASSET]);
+  server(t, () => answer(200, page([ASSET])));
+  const { pages } = await readList(
+    new QueryClient(),
+    assetListQuery(ORG, NO_FILTERS),
+  );
+  assert.deepEqual(pages, [page([ASSET])]);
 });
 
 test("web: a refusal or nothing found asks about the session again", async (t) => {
-  const { assetsQuery, saveRecord } = await store();
+  const { assetListQuery, saveRecord } = await store();
+  const { NO_FILTERS } = await assetList();
   const { SESSION_KEY } = await session();
   const client = await watching(t);
   for (const status of [403, 404]) {
     for (const attempt of [
-      () => read(client, assetsQuery(ORG)),
+      () => readList(client, assetListQuery(ORG, NO_FILTERS)),
       () =>
         saveRecord(
           client,
@@ -238,18 +303,20 @@ test("web: a refusal or nothing found asks about the session again", async (t) =
 });
 
 test("web: a session ended during the inventory leaves nothing of it", async (t) => {
-  const { assetsQuery, categoriesQuery } = await store();
+  const { assetListQuery, categoriesQuery } = await store();
+  const { NO_FILTERS } = await assetList();
   const { SESSION_KEY } = await session();
   const client = await watching(t);
   client.setQueryData(categoriesQuery(ORG).queryKey, ["kept for Ana"]);
+  const everything = assetListQuery(ORG, NO_FILTERS);
   server(t, () => answer(403));
-  await read(client, assetsQuery(ORG)).catch(() => {});
+  await readList(client, everything).catch(() => {});
   assert.deepEqual(client.getQueryData(SESSION_KEY), {
     status: "signed-out",
     ended: true,
   });
   assert.equal(client.getQueryData(categoriesQuery(ORG).queryKey), undefined);
-  assert.equal(client.getQueryData(assetsQuery(ORG).queryKey), undefined);
+  assert.equal(client.getQueryData(everything.queryKey), undefined);
 });
 
 test("web: a change is sent to its record, and its refusal kept", async (t) => {
