@@ -8,9 +8,9 @@ overrides:
   "@prisma/config>effect": 3.22.1
   archiver-utils@5.0.2>glob: 14.0.6
   cross-spawn: 7.1.0
-  eslint>minimatch: 11.0.3
-  "@eslint/config-array>minimatch": 11.0.3
-  "@typescript-eslint/typescript-estree>minimatch": 11.0.3
+  eslint>minimatch: 11.0.10
+  "@eslint/config-array>minimatch": 11.0.10
+  "@typescript-eslint/typescript-estree>minimatch": 11.0.10
 
 importers:
   .:
@@ -3595,13 +3595,6 @@ packages:
       }
     engines: { node: 20 || >=22 }
 
-  minimatch@11.0.3:
-    resolution:
-      {
-        integrity: sha512-iny/40PEGkNJQ5/Pv6z3nm6FbRAby32GeZRjCUJk2WnNDbgPSTcdI+DDvLqsgBdD4cD5sMtMheqPPnehCCa8Nw==,
-      }
-    engines: { node: 18 || 20 || >=22 }
-
   minimatch@5.1.9:
     resolution:
       {
@@ -5164,7 +5157,7 @@ snapshots:
     dependencies:
       "@eslint/object-schema": 3.0.5
       debug: 4.4.3
-      minimatch: 11.0.3
+      minimatch: 11.0.10
     transitivePeerDependencies:
       - supports-color
 
@@ -5873,7 +5866,7 @@ snapshots:
       "@typescript-eslint/types": 8.72.1
       "@typescript-eslint/visitor-keys": 8.72.1
       debug: 4.4.3
-      minimatch: 11.0.3
+      minimatch: 11.0.10
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
@@ -6531,7 +6524,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.3
+      minimatch: 11.0.10
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -6978,11 +6971,6 @@ snapshots:
       mime-db: 1.54.0
 
   minimatch@11.0.10:
-    dependencies:
-      "@isaacs/nonrecursive-glob-match": 1.1.0
-      brace-expansion: 5.0.12
-
-  minimatch@11.0.3:
     dependencies:
       "@isaacs/nonrecursive-glob-match": 1.1.0
       brace-expansion: 5.0.12
