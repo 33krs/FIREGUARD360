@@ -120,6 +120,7 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   // from anywhere, and inner layers from outer ones.
   source("common/email");
   source("common/display-name");
+  source("common/chilean-rut");
   source("common/database");
   source("generated/prisma/client");
   for (const name of ["auditoria", "identidad", "inventario", "organizaciones"])
@@ -133,6 +134,7 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   source(
     "modules/organizaciones/dominio/rule",
     use("../../../common/display-name"),
+    use("../../../common/chilean-rut"),
   );
   source(
     "modules/organizaciones/aplicacion/case",
