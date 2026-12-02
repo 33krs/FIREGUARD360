@@ -232,6 +232,7 @@ test("a declared permission requires a member whose role grants it", async (t) =
         category: offering(),
         invitation: offering(),
         invitationOutbox: offering(),
+        person: offering(),
         place: offering(),
         user: offering(db.user),
       }),

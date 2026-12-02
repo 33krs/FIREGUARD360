@@ -55,6 +55,7 @@ model Organization {
   assets      Asset[]
   categories  Category[]
   places      Place[]
+  people      Person[]
   invitations Invitation[]
 }
 
@@ -89,7 +90,9 @@ model User {
   accountId      String?      @db.Uuid
   account        Account?     @relation(fields: [accountId], references: [id], onDelete: Restrict)
   role           UserRole     @default(Consulta)
+  people         Person[]
 
+  @@unique([organizationId, id])
   @@unique([organizationId, accountId])
   @@index([organizationId])
   @@index([accountId])
@@ -170,6 +173,34 @@ model Place {
   /// Siblings. Roots are covered by a partial index in the migration, because
   /// a null parent never collides here.
   @@unique([organizationId, parentId, nameKey])
+}
+
+/// Someone who receives material, with or without an account. Never deleted: an
+/// inactive person receives nothing new, and their history stays. The name and
+/// the RUT are personal data, which no audit record holds (auditoria).
+model Person {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String
+  /// The name as compared (common/display-name), only to order the registry:
+  /// two people may have the same name.
+  nameKey        String
+  /// Without dots and with an upper case K, as `12345678-5` (common/chilean-rut).
+  /// A check in the migration keeps that form.
+  rut            String
+  active         Boolean      @default(true)
+  /// The member this person is, if any. The foreign key includes the
+  /// organization, so a member of another one cannot be referenced at all.
+  /// Removing a member clears it first, in the application: a composite key
+  /// cannot be set null without its organization.
+  userId         String?      @db.Uuid
+  user           User?        @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, rut])
+  /// A member is one person at most. A null never collides here.
+  @@unique([organizationId, userId])
 }
 
 model LoginAttempt {

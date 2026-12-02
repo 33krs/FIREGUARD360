@@ -83,6 +83,14 @@ async function createRole(name, attributes, memberOf) {
     const place = await db.place.create({
       data: { organizationId: organization, name: "x", nameKey: "x" },
     });
+    await db.person.create({
+      data: {
+        organizationId: organization,
+        name: "x",
+        nameKey: "x",
+        rut: "1-9",
+      },
+    });
     await db.asset.create({
       data: {
         organizationId: organization,
@@ -133,6 +141,7 @@ async function createRole(name, attributes, memberOf) {
     Asset: (id) => `"organizationId" = '${id}'`,
     Category: (id) => `"organizationId" = '${id}'`,
     Place: (id) => `"organizationId" = '${id}'`,
+    Person: (id) => `"organizationId" = '${id}'`,
     Invitation: (id) => `"organizationId" = '${id}'`,
     AuditEvent: (id) => `"organizationId" = '${id}'`,
     InvitationOutbox: (id) =>
@@ -207,14 +216,15 @@ async function createRole(name, attributes, memberOf) {
     `INSERT INTO "Asset" (id, "organizationId", code, "codeKey", name, "categoryId", "placeId", state, "qrToken") VALUES ('${randomUUID()}', '${ids.b}', 'Y', 'y', 'y', '${seed.b.categoryId}', '${seed.b.placeId}', 'OPERATIVO', '${issueQrToken()}')`,
     `INSERT INTO "Category" (id, "organizationId", "group", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'EppEra', 'y', 'y')`,
     `INSERT INTO "Place" (id, "organizationId", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'y', 'y')`,
+    `INSERT INTO "Person" (id, "organizationId", name, "nameKey", rut) VALUES ('${randomUUID()}', '${ids.b}', 'y', 'y', '2-7')`,
   ])
     await assert.rejects(
       inA((q) => q(statement)),
       refused,
       statement,
     );
-  for (const table of ["Asset", "Category", "Place"]) {
-    // Inventory rows are never removed, nor moved between organizations.
+  for (const table of ["Asset", "Category", "Place", "Person"]) {
+    // Inventory rows and people are never removed, nor moved between organizations.
     for (const statement of [
       `DELETE FROM "${table}"`,
       `UPDATE "${table}" SET "organizationId" = '${ids.b}'`,
@@ -242,10 +252,23 @@ async function createRole(name, attributes, memberOf) {
     inA((q) => q(`UPDATE "Asset" SET "createdAt" = now()`)),
     /permission denied/,
   );
+  // A person keeps the day they were registered, too.
+  const fixedPerson = await rows(
+    db,
+    `SELECT attname AS column FROM pg_attribute
+     WHERE attrelid = '"Person"'::regclass AND attnum > 0 AND NOT attisdropped
+       AND NOT has_column_privilege('fireguard_app', attrelid, attnum, 'UPDATE')
+     ORDER BY 1`,
+  );
+  assert.deepEqual(
+    fixedPerson.map(({ column }) => column),
+    ["createdAt", "id", "organizationId"],
+  );
   for (const statement of [
     `UPDATE "Asset" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Category" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Place" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `UPDATE "Person" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "InvitationOutbox" SET attempts = 99 WHERE "invitationId" = '${seed.b.invitationId}' RETURNING 1`,
     `UPDATE "Invitation" SET "consumedAt" = now() WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "User" SET role = 'Administrador' WHERE "organizationId" = '${ids.b}' RETURNING 1`,

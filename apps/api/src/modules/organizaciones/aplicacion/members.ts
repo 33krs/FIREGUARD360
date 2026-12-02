@@ -7,6 +7,7 @@ import {
   type OrganizationTransaction,
 } from "../../../common/organization-scope";
 import { expireInvitations } from "./pending-invitations";
+import { unlinkMember } from "./people";
 
 /** The organization has no member with that identifier. */
 export class MemberNotFound extends Error {}
@@ -138,6 +139,13 @@ export async function removeMember(
       );
       if (member.accountId === input.removedByAccountId)
         throw new OwnMembership("You cannot remove yourself");
+      // The person they are, if any, stays: only the link goes.
+      await unlinkMember(
+        tx,
+        input.organizationId,
+        input.removedByAccountId,
+        input.memberId,
+      );
       await tx.user.delete({ where: { id: input.memberId } });
       if (member.accountId)
         await revokeInvitationsOf(

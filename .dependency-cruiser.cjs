@@ -53,6 +53,7 @@ module.exports = {
           `${MODULES}[^/]+/dominio/`,
           `${SOURCE}common/email\\.ts$`,
           `${SOURCE}common/display-name\\.ts$`,
+          `${SOURCE}common/chilean-rut\\.ts$`,
         ],
         dependencyTypesNot: ["core"],
       },

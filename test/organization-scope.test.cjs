@@ -89,6 +89,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     category: delegate("Category"),
     invitation: delegate("Invitation"),
     invitationOutbox: delegate("InvitationOutbox"),
+    person: delegate("Person"),
     place: delegate("Place"),
     user: delegate("User"),
   };
@@ -141,6 +142,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "category",
     "invitation",
     "invitationOutbox",
+    "person",
     "place",
     "user",
   ];
@@ -151,6 +153,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   const narrow = {
     asset: inventory,
     category: inventory,
+    person: inventory,
     place: inventory,
     account: [
       "createManyAndReturn",
@@ -175,7 +178,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   assert.deepEqual((await auditEvent.findMany()).where, mine);
 
   // S2: inventory rows are filtered here too, not only by the database.
-  for (const model of [asset, scope.category, scope.place]) {
+  for (const model of [asset, scope.category, scope.person, scope.place]) {
     assert.deepEqual((await model.findMany()).where, mine);
     assert.deepEqual((await model.findFirst()).where, mine);
     assert.deepEqual((await model.update({ where: { id: "a" } })).where, {

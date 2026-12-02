@@ -377,6 +377,26 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       );
     }
 
+    // A person is of the organization, and so is the member they are.
+    const person = calls(appDb, mine.id, "person");
+    const registered = { name: "p", nameKey: "p", rut: "5-0" };
+    assert.equal(
+      (await person.create({ data: registered })).organizationId,
+      mine.id,
+    );
+    await assert.rejects(
+      person.create({
+        data: { ...registered, rut: "6-0", organizationId: other.id },
+      }),
+      OUTSIDE,
+    );
+    await assert.rejects(
+      person.create({
+        data: { ...registered, rut: "7-0", userId: other.member.id },
+      }),
+      { code: "P2003" },
+    );
+
     // Relations and the unrestricted client are out of reach.
     await assert.rejects(
       user.findMany({ include: { account: true } }),
@@ -388,6 +408,7 @@ async function checkRoutes(db, mine, other, dualAccountId) {
       (tx) => tx.asset.findFirst().organization(),
       (tx) => tx.asset.findFirst().category(),
       (tx) => tx.asset.findFirst().place(),
+      (tx) => tx.person.findFirst().user(),
       (tx) => tx.invitation.findFirst().outbox(),
       (tx) => tx.account.findUnique({ where: { id: account.id } }).users(),
     ]) {
