@@ -43,6 +43,8 @@ const PROBES = [
   ["Assets", "asset-probe.cjs"],
   ["Asset list", "asset-list-probe.cjs"],
   ["Asset baja and deletion", "asset-decommission-probe.cjs"],
+  ["Asset containers database", "asset-container-database-probe.cjs"],
+  ["Asset carts", "asset-carts-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
   ["People", "people-probe.cjs"],
   ["People database", "people-database-probe.cjs"],
@@ -940,6 +942,82 @@ test(
         );
       },
     );
+
+    await check("Carts migration keeps what exists and holds the rules", () => {
+      const database = "fireguard_carts";
+      const url = databaseBefore("9g_", database);
+      const asset = (n, code, category, retired = false) =>
+        `INSERT INTO "Asset" ("id", "organizationId", "code", "codeKey", "name", "categoryId", "placeId", "state", "qrToken"${retired ? ', "decommissionedOn", "decommissionReason"' : ""}) VALUES ('${uuid(n)}', '${uuid(1)}', '${code}', '${code.toLowerCase()}', '${code}', '${uuid(category)}', '${uuid(61)}', '${retired ? "DE_BAJA" : "OPERATIVO"}', '${issueQrToken()}'${retired ? ", '2026-01-01', 'x'" : ""});`;
+      succeeds(
+        sql(
+          `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(1)}', 'x');
+           INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES ('${uuid(51)}', '${uuid(1)}', 'MaterialMayor', 'mayor', 'mayor'), ('${uuid(52)}', '${uuid(1)}', 'MaterialMenor', 'menor', 'menor');
+           INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES ('${uuid(61)}', '${uuid(1)}', 'x', 'x');
+           ${asset(10, "CART-1", 51)}
+           ${asset(11, "HOSE-1", 52)}
+           ${asset(12, "OLD-1", 52, true)}`,
+          database,
+        ),
+      );
+      const count = (where) =>
+        succeeds(sql(`SELECT count(*) FROM "Asset" WHERE ${where}`, database));
+      const before = succeeds(
+        sql(
+          `SELECT md5(string_agg(to_jsonb(t)::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+          database,
+        ),
+      );
+      succeeds(prisma(["migrate", "deploy"], url));
+      // Every asset that existed is where it was, and inside no cart.
+      assert.match(
+        count(`"placeId" = '${uuid(61)}' AND "containerId" IS NULL`),
+        /^\s*3\s*$/m,
+      );
+      assert.equal(
+        succeeds(
+          sql(
+            `SELECT md5(string_agg((to_jsonb(t) - 'containerId')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+            database,
+          ),
+        ),
+        before,
+        "An asset changed",
+      );
+      // The rules hold for what was there: the hose goes into the cart and out;
+      // what is retired stays as it is; a hose is no cart.
+      for (const [statement, refusal] of [
+        [
+          `UPDATE "Asset" SET "placeId" = NULL, "containerId" = '${uuid(12)}' WHERE "id" = '${uuid(11)}'`,
+          /inside a cart that is a live Material Mayor asset/,
+        ],
+        [
+          `UPDATE "Asset" SET "placeId" = NULL, "containerId" = '${uuid(10)}' WHERE "id" = '${uuid(12)}'`,
+          /A decommissioned asset cannot be changed/,
+        ],
+        [
+          `UPDATE "Asset" SET "placeId" = NULL, "containerId" = '${uuid(10)}' WHERE "id" = '${uuid(10)}'`,
+          /Material Mayor cannot be inside a cart/,
+        ],
+      ]) {
+        const result = sql(statement, database);
+        assert.notEqual(result.status, 0, `Accepted: ${statement}`);
+        assert.match(result.stderr, refusal, statement);
+      }
+      succeeds(
+        sql(
+          `UPDATE "Asset" SET "placeId" = NULL, "containerId" = '${uuid(10)}' WHERE "id" = '${uuid(11)}'`,
+          database,
+        ),
+      );
+      assert.match(count(`"containerId" = '${uuid(10)}'`), /^\s*1\s*$/m);
+      // With contents, the cart cannot be deleted, nor changed to something else.
+      for (const statement of [
+        `DELETE FROM "Asset" WHERE "id" = '${uuid(10)}'`,
+        `UPDATE "Asset" SET "categoryId" = '${uuid(52)}' WHERE "id" = '${uuid(10)}'`,
+        `UPDATE "Category" SET "group" = 'MaterialMenor' WHERE "id" = '${uuid(51)}'`,
+      ])
+        assert.notEqual(sql(statement, database).status, 0, statement);
+    });
 
     await check("QR migration gives each asset a token of its own", () => {
       const database = "fireguard_qr";
