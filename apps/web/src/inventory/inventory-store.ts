@@ -22,6 +22,13 @@ import { QR_TOKEN } from "./qr-token.ts";
 export const inventoryKey = (organizationId: string) =>
   ["inventory", organizationId] as const;
 
+/**
+ * The key of what ends an asset (its baja or its deletion), so that one sent
+ * before the screen was left and opened again is still known to be under way.
+ */
+export const assetEndKey = (organizationId: string, assetId: string) =>
+  ["asset-end", organizationId, assetId] as const;
+
 const address = (
   organizationId: string,
   collection: Collection,
@@ -159,6 +166,50 @@ export async function saveRecord(
   // page, does not show that the change was made.
   if (!isRecord(saved)) throw new ApiError(200);
   return saved;
+}
+
+/**
+ * The end of an asset, for good: retired with its day and reason. The API
+ * answers with the asset, retired; anything else does not show it was.
+ */
+export async function decommissionAsset(
+  client: QueryClient,
+  organizationId: string,
+  {
+    account,
+    assetId,
+    body,
+  }: { account: string; assetId: string; body: Record<string, unknown> },
+): Promise<Asset> {
+  await confirmAccount(client, account);
+  const saved = await call(
+    client,
+    `${address(organizationId, "assets", assetId)}/decommission`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  const asset = readAsset(saved);
+  if (asset?.state !== "DE_BAJA" || typeof asset.decommissionedOn !== "string")
+    throw new ApiError(200);
+  return asset;
+}
+
+/** An asset registered by mistake, taken out of every list. */
+export async function deleteAsset(
+  client: QueryClient,
+  organizationId: string,
+  { account, assetId }: { account: string; assetId: string },
+): Promise<void> {
+  await confirmAccount(client, account);
+  const answer = await call(
+    client,
+    address(organizationId, "assets", assetId),
+    { method: "DELETE" },
+  );
+  if (!isRecord(answer) || answer.deleted !== true) throw new ApiError(200);
 }
 
 /**

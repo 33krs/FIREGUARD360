@@ -36,6 +36,12 @@ const CYCLE: SaveProblem = {
     "Un lugar no puede quedar dentro de sí mismo ni de otro que está dentro de él.",
 };
 
+/** The conflict of an edit of an asset that was retired meanwhile. */
+const RETIRED_REASON = "A decommissioned asset cannot be edited";
+const RETIRED: SaveProblem = {
+  message: "No se guardó: el activo está dado de baja y ya no se puede editar.",
+};
+
 const GONE: Record<Collection, string> = {
   assets: "No se guardó: el activo, su categoría o su lugar ya no existe.",
   categories: "No se guardó: la categoría ya no existe.",
@@ -96,9 +102,15 @@ export function saveProblem(
     case 404:
       return { message: GONE[collection] };
     case 409:
-      return error instanceof ApiError && error.reason === CYCLE_REASON
-        ? CYCLE
-        : TAKEN[collection];
+      if (error instanceof ApiError && error.reason === CYCLE_REASON)
+        return CYCLE;
+      if (
+        collection === "assets" &&
+        error instanceof ApiError &&
+        error.reason === RETIRED_REASON
+      )
+        return RETIRED;
+      return TAKEN[collection];
     default:
       return { message: `No se pudo guardar. ${serverProblem(error)}` };
   }
@@ -126,6 +138,57 @@ export function qrProblem(error: unknown): string {
       return `${not}: el activo está dado de baja.`;
     default:
       return `No se pudo generar un código nuevo. ${serverProblem(error)}`;
+  }
+}
+
+const FORBIDDEN =
+  "su cuenta no tiene permiso para hacer cambios. Puede que su rol haya cambiado; si cree que es un error, inténtelo de nuevo.";
+
+/** What is said when a baja was asked for and was not confirmed. */
+export function decommissionProblem(error: unknown): string {
+  const not = "No se registró la baja";
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  // A baja is for good, so anything short of a refusal leaves it in doubt.
+  if (!isRefused(error))
+    return `No se pudo confirmar que se registró la baja. ${serverProblem(error)} Antes de intentarlo de nuevo, revise si el activo figura dado de baja.`;
+  switch (statusOf(error)) {
+    case 400:
+      return `${not}: el servidor no aceptó la fecha o el motivo. Revíselos e inténtelo de nuevo.`;
+    // Also what the API answers when it cannot look the membership up.
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return `${not}: el activo ya no existe.`;
+    // The one conflict of this change.
+    case 409:
+      return `${not}: el activo ya está dado de baja.`;
+    default:
+      return `No se pudo registrar la baja. ${serverProblem(error)}`;
+  }
+}
+
+/** What is said when a deletion was asked for and was not confirmed. */
+export function deleteProblem(error: unknown): string {
+  const not = "No se eliminó el activo";
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  if (!isRefused(error))
+    return `No se pudo confirmar que se eliminó el activo. ${serverProblem(error)} Antes de intentarlo de nuevo, revise si sigue en la lista.`;
+  switch (statusOf(error)) {
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return `${not}: ya no existe.`;
+    // The one conflict of this change.
+    case 409:
+      return `${not}: está dado de baja y no se puede eliminar.`;
+    default:
+      return `No se pudo eliminar el activo. ${serverProblem(error)}`;
   }
 }
 

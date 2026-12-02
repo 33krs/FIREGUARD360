@@ -8,7 +8,7 @@ export const ASSET_STATES = {
   DE_BAJA: "De baja",
 } as const;
 
-/** The states a person may choose; a baja has its own way, still to come. */
+/** The states a person may choose; a baja has its own way. */
 export const EDITABLE_STATES = ["OPERATIVO", "EN_MANTENCION"] as const;
 
 export interface Asset {
@@ -31,6 +31,9 @@ export interface Asset {
   residualValue: number;
   /** What its QR code carries; only the read by id and a new code answer it. */
   qrToken?: string;
+  /** When and why it was retired, as a DE_BAJA asset answers them. */
+  decommissionedOn?: string | null;
+  decommissionReason?: string | null;
 }
 
 const TEXTS_OR_NOTHING = [
@@ -41,6 +44,9 @@ const TEXTS_OR_NOTHING = [
   "expiryDate",
 ];
 
+/** Only an asset that was retired has them. */
+const BAJA_FIELDS = ["decommissionedOn", "decommissionReason"];
+
 export function isAsset(value: unknown): value is Asset {
   if (!isRecord(value)) return false;
   return (
@@ -48,6 +54,12 @@ export function isAsset(value: unknown): value is Asset {
     (value.qrToken === undefined || typeof value.qrToken === "string") &&
     TEXTS_OR_NOTHING.every(
       (field) => value[field] === null || typeof value[field] === "string",
+    ) &&
+    BAJA_FIELDS.every(
+      (field) =>
+        value[field] === undefined ||
+        value[field] === null ||
+        typeof value[field] === "string",
     ) &&
     [value.cost, value.usefulLifeMonths].every(
       (number) => number === null || Number.isSafeInteger(number),
