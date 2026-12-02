@@ -348,9 +348,11 @@ opcional; ningún activo existente cambia, porque todos están en un lugar. La
 base de datos hace cumplir las reglas de los carros con restricciones y
 disparadores (un lugar o un carro, un carro vivo de `MaterialMayor`, un carro
 con contenido que no se da de baja, no se elimina ni cambia de grupo), de modo
-que valen también para lo que llegue a la tabla por otra vía. Una versión
-anterior de la API no entiende a un activo sin lugar: aplique la migración y la
-API nueva juntas.
+que valen también para lo que llegue a la tabla por otra vía. Los disparadores
+no bloquean: cuando dos cambios simultáneos pasan por la tabla sin la API, no
+los ordenan. Eso lo hace el bloqueo de la organización, que toman todas las
+rutas de la API. Una versión anterior de la API no entiende a un activo sin
+lugar: aplique la migración y la API nueva juntas.
 
 `GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
 organización: exige una sesión válida y responde `organizationId` y `assetId`
