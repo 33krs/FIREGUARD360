@@ -6,9 +6,16 @@ import type {
 } from "../../../generated/prisma/client";
 import type { OrganizationTransaction } from "../../../common/organization-scope";
 
-/** What a record keeps of a category, of a place and of an asset. */
+/** What a record keeps of a category, of a place, of an asset and of a person. */
 type CategoryState = { name: string; group: AssetGroup };
 type PlaceState = { name: string; parentId: string | null };
+/**
+ * What a record keeps of a person: whether they are active and the member they
+ * are, never their name or their RUT. A record cannot be changed, so a name in
+ * one could never be anonymized.
+ */
+type PersonState = { active: boolean; userId: string | null };
+type PersonField = "name" | "rut" | "active" | "userId";
 type AssetSnapshot = {
   code: string;
   name: string;
@@ -27,8 +34,9 @@ type AssetSnapshot = {
 
 /**
  * What each event keeps. Records cannot be changed or removed, so they hold
- * identifiers, roles, times, the names of inventory categories and places and
- * the record of assets only: never emails, passwords or tokens.
+ * identifiers, roles, times, the names of inventory categories and places, the
+ * record of assets and the state of people only: never emails, passwords,
+ * tokens, or the name or RUT of a person.
  */
 export type AuditEntry = { organizationId: string; entityId: string } & (
   | {
@@ -94,6 +102,18 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       after: PlaceState;
     }
   | {
+      action: "person.created";
+      actorAccountId: string;
+      after: PersonState;
+    }
+  | {
+      /** `changed` names the fields, not what they held. */
+      action: "person.updated";
+      actorAccountId: string;
+      before: PersonState;
+      after: PersonState & { changed: PersonField[] };
+    }
+  | {
       action: "asset.created";
       actorAccountId: string;
       after: AssetSnapshot;
@@ -141,6 +161,8 @@ const ENTITY_TYPES = {
   "category.updated": "Category",
   "place.created": "Place",
   "place.updated": "Place",
+  "person.created": "Person",
+  "person.updated": "Person",
   "asset.created": "Asset",
   "asset.updated": "Asset",
   "asset.qr_regenerated": "Asset",
