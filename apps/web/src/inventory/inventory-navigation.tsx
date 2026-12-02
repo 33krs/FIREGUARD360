@@ -9,7 +9,8 @@ export function InventoryNavigation({
 }) {
   // `/organizaciones/:organizationId/<section>`; assets have the rest.
   const section = useLocation().pathname.split("/")[3];
-  const other = section === "categorias" || section === "lugares";
+  const other =
+    section === "categorias" || section === "lugares" || section === "personas";
   const links = [
     { to: paths.assets, label: "Activos", current: !other },
     {
@@ -18,6 +19,7 @@ export function InventoryNavigation({
       current: section === "categorias",
     },
     { to: paths.places, label: "Lugares", current: section === "lugares" },
+    { to: paths.people, label: "Personas", current: section === "personas" },
   ];
   return (
     <nav aria-label="Inventario">
