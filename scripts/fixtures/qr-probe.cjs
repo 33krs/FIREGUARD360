@@ -423,21 +423,28 @@ async function withTakenTokens(db, { token, times }, use) {
       // DE_BAJA: its label still opens it, but it gets no new one.
       await db.asset.update({
         where: { id: second.id },
-        data: { state: "DE_BAJA" },
+        data: {
+          state: "DE_BAJA",
+          decommissionedOn: new Date("2026-01-01T00:00:00.000Z"),
+          decommissionReason: "Retired",
+        },
       });
       await nothingChanged(async () =>
         answers(await regenerate(second), 409, DECOMMISSIONED),
       );
       await finds(secondToken, second, reader);
 
-      // A deleted asset is gone for its label as well.
+      // A deleted asset is gone for its label as well. Not the one above: once
+      // DE_BAJA, an asset is not deleted.
+      const gone = await create("QR-DEL");
+      const { qrToken: goneToken } = await read(gone);
       await db.asset.update({
-        where: { id: second.id },
+        where: { id: gone.id },
         data: { deletedAt: new Date() },
       });
       await nothingChanged(async () => {
-        await isNotFound(secondToken, reader, "a deleted asset");
-        await answers(await regenerate(second), 404);
+        await isNotFound(goneToken, reader, "a deleted asset");
+        await answers(await regenerate(gone), 404);
       });
 
       // No record of any organization holds a token.
@@ -468,7 +475,7 @@ async function withTakenTokens(db, { token, times }, use) {
           `
         )[0].found;
       assert.equal(await organizationOf(appDb, kept), ours.id);
-      for (const value of [token, issueQrToken(), secondToken])
+      for (const value of [token, issueQrToken(), goneToken])
         assert.equal(await organizationOf(appDb, value), null);
       // A temporary table of the caller does not stand in for the assets.
       await appDb.$transaction(async (tx) => {

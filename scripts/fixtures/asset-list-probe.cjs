@@ -72,6 +72,11 @@ const PAGE = 50;
         serialNumber: null,
         qrToken: issueQrToken(),
         createdAt: new Date(Date.UTC(2026, 0, 1) + serial++ * 1000),
+        // A DE_BAJA asset has the day and the reason it was retired for.
+        ...(columns.state === "DE_BAJA" && {
+          decommissionedOn: new Date(Date.UTC(2026, 0, 1)),
+          decommissionReason: "Retirada",
+        }),
         ...columns,
       };
       return { ...record, searchKey: assetSearchKey(record) };

@@ -14,8 +14,8 @@ enum UserRole {
   Consulta
 }
 
-/// Whether a piece of the inventory can be used. DE_BAJA comes with a date and a
-/// reason, which no route sets yet.
+/// Whether a piece of the inventory can be used. DE_BAJA is for good and comes
+/// with the day and the reason of the baja, which only its route sets.
 enum AssetState {
   OPERATIVO
   EN_MANTENCION
@@ -97,40 +97,45 @@ model User {
 
 /// One physical piece. Its code is unique among those not deleted, ignoring
 /// case: a partial index in the migration, which Prisma cannot declare. The
-/// migration also checks the amounts.
+/// migrations also check the amounts and the baja, and refuse any change to an
+/// asset that is DE_BAJA.
 model Asset {
-  id               String       @id @default(uuid()) @db.Uuid
-  organizationId   String       @db.Uuid
-  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  code             String
+  id                 String       @id @default(uuid()) @db.Uuid
+  organizationId     String       @db.Uuid
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  code               String
   /// The code as compared (common/display-name), so "BX-04" and "bx-04" are one.
-  codeKey          String
-  name             String
+  codeKey            String
+  name               String
   /// Both foreign keys include the organization, as a place's parent does.
-  categoryId       String       @db.Uuid
-  category         Category     @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
-  placeId          String       @db.Uuid
-  place            Place        @relation(fields: [organizationId, placeId], references: [organizationId, id], onDelete: Restrict)
-  state            AssetState
-  brand            String?
-  model            String?
-  serialNumber     String?
-  acquisitionDate  DateTime?    @db.Date
-  expiryDate       DateTime?    @db.Date
+  categoryId         String       @db.Uuid
+  category           Category     @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
+  placeId            String       @db.Uuid
+  place              Place        @relation(fields: [organizationId, placeId], references: [organizationId, id], onDelete: Restrict)
+  state              AssetState
+  brand              String?
+  model              String?
+  serialNumber       String?
+  acquisitionDate    DateTime?    @db.Date
+  expiryDate         DateTime?    @db.Date
   /// Whole Chilean pesos.
-  cost             BigInt?
-  residualValue    BigInt       @default(0)
-  usefulLifeMonths Int?
-  createdAt        DateTime     @default(now())
+  cost               BigInt?
+  residualValue      BigInt       @default(0)
+  usefulLifeMonths   Int?
+  createdAt          DateTime     @default(now())
   /// Set when it was registered by mistake: it is no longer listed.
-  deletedAt        DateTime?
+  deletedAt          DateTime?
   /// What its QR carries (inventario/dominio/qr-token): unique among every
   /// asset of every organization, and replaced when a label is lost.
-  qrToken          String       @unique
+  qrToken            String       @unique
   /// What a search looks in (inventario/dominio/asset-list): the code, the name and
   /// the serial number, in lower case and without accents. The application
   /// writes it again whenever one of them changes.
-  searchKey        String       @default("")
+  searchKey          String       @default("")
+  /// A baja (state DE_BAJA), which is for good: the day the asset was retired and
+  /// why. Both or neither, and only a DE_BAJA asset has them.
+  decommissionedOn   DateTime?    @db.Date
+  decommissionReason String?
 }
 
 model Category {

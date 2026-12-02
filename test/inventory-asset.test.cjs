@@ -22,6 +22,9 @@ const qrTokens = load(`${MODULE}/dominio/qr-token.ts`, {
 const assetList = load(`${MODULE}/dominio/asset-list.ts`, {
   "node:buffer": require("node:buffer"),
 });
+const assetDecommission = load(`${MODULE}/dominio/asset-decommission.ts`, {
+  "./asset": domain(),
+});
 
 /** Every value of `cases` is refused for that field. */
 function refuses(field, cases) {
@@ -297,6 +300,8 @@ function service(assets = [], places) {
     },
     "../dominio/asset": domain(),
     "../dominio/asset-list": assetList,
+    "../dominio/asset-decommission": assetDecommission,
+    "../../../common/clock": load("common/clock.ts"),
     "../dominio/qr-token": qrTokens,
     "./categories": { CategoryNotFound },
     "../../organizaciones": {
@@ -369,6 +374,10 @@ function row(id, record = {}, organizationId = "org-1") {
     residualValue: BigInt(values.residualValue),
     deletedAt: record.deletedAt ?? null,
     createdAt: record.createdAt ?? new Date(0),
+    // Only the asset that was retired has them.
+    ...(record.decommissionedOn && {
+      decommissionedOn: day(record.decommissionedOn),
+    }),
   };
 }
 
@@ -1061,4 +1070,311 @@ test("a token already taken is tried once more with another", async () => {
       assert.deepEqual(twice.audit, [], operation);
     }
   }
+});
+
+const NOW = new Date("2026-03-04T15:00:00.000Z");
+const clock = () => NOW;
+const baja = {
+  decommissionedOn: "2026-03-04",
+  decommissionReason: "Dañada en el incendio",
+};
+/** An asset that was retired, as the database holds it. */
+const retired = (id, record = {}) =>
+  row(id, { state: "DE_BAJA", ...baja, ...record });
+
+test("a baja retires the asset for good and records who, when and why", async () => {
+  const { db, decommissionAsset, tables, audit, log, transactions } = service([
+    row("a1", { ...full, state: "EN_MANTENCION" }),
+    row("a2", { code: "BX-05" }),
+  ]);
+  const before = plain(tables.asset[1]);
+  const answered = await decommissionAsset(
+    db,
+    {
+      ...actor,
+      assetId: "a1",
+      fields: { ...baja, state: "OPERATIVO", code: "intruder", id: "a9" },
+    },
+    clock,
+  );
+  assert.deepEqual(plain(answered), {
+    id: "a1",
+    ...full,
+    state: "DE_BAJA",
+    ...baja,
+  });
+  // The date and the reason come last, after the fields of every asset.
+  assert.deepEqual(Object.keys(answered).slice(-2), Object.keys(baja));
+  assert.deepEqual(
+    log.find(([step]) => step === "asset.update"),
+    [
+      "asset.update",
+      {
+        where: { id: "a1" },
+        data: {
+          state: "DE_BAJA",
+          decommissionedOn: "2026-03-04T00:00:00.000Z",
+          decommissionReason: baja.decommissionReason,
+        },
+      },
+    ],
+  );
+  assert.deepEqual(plain(tables.asset[1]), before);
+  assert.deepEqual(audit, [
+    {
+      ...actor,
+      action: "asset.decommissioned",
+      entityId: "a1",
+      before: { state: "EN_MANTENCION" },
+      after: { state: "DE_BAJA", ...baja },
+    },
+  ]);
+  assert.deepEqual(steps(log), [
+    "lock",
+    "recheck",
+    "asset.findFirst",
+    "asset.update",
+    "audit",
+  ]);
+  assert.deepEqual(plain(transactions), [
+    { isolationLevel: "ReadCommitted", maxWait: 60_000, timeout: 60_000 },
+  ]);
+});
+
+test("a baja is dated no later than today in UTC and no earlier than the acquisition", async () => {
+  const { db, decommissionAsset, InvalidAsset, tables } = service([
+    row("a1", { acquisitionDate: "2020-03-01" }),
+    row("a2", { code: "BX-05" }),
+    row("a3", { code: "BX-06" }),
+    row("a4", { code: "BX-07" }),
+  ]);
+  const on = (assetId, decommissionedOn, now) =>
+    decommissionAsset(
+      db,
+      { ...actor, assetId, fields: { ...baja, decommissionedOn } },
+      () => new Date(now),
+    );
+  // The day the asset was acquired is the first it can be retired.
+  assert.equal(
+    (await on("a1", "2020-03-01", NOW)).decommissionedOn,
+    "2020-03-01",
+  );
+  // The server counts the day in UTC: the last instant of one still is it...
+  const lastInstant = "2026-03-04T23:59:59.999Z";
+  await assert.rejects(
+    on("a2", "2026-03-05", lastInstant),
+    (error) => error instanceof InvalidAsset,
+  );
+  assert.equal(tables.asset[1].state, "OPERATIVO");
+  assert.equal(
+    (await on("a2", "2026-03-04", lastInstant)).decommissionedOn,
+    "2026-03-04",
+  );
+  // ...and the first of the next is the next.
+  assert.equal(
+    (await on("a3", "2026-03-05", "2026-03-05T00:00:00.000Z")).decommissionedOn,
+    "2026-03-05",
+  );
+  // Long ago is allowed when nothing says when it was acquired.
+  assert.equal(
+    (await on("a4", "1000-01-01", NOW)).decommissionedOn,
+    "1000-01-01",
+  );
+});
+
+test("a baja that cannot be made changes nothing and says why", async () => {
+  const {
+    db,
+    decommissionAsset,
+    actorRole,
+    InvalidAsset,
+    AssetNotFound,
+    AssetDecommissioned,
+    tables,
+    audit,
+    transactions,
+  } = service([
+    row("a1", { acquisitionDate: "2020-03-01" }),
+    row("a2", { code: "BX-05" }, "org-2"),
+    row("a3", { code: "BX-06", deletedAt: new Date(0) }),
+    retired("a4", { code: "BX-07" }),
+  ]);
+  const before = plain(tables.asset);
+  const decommission = (assetId, fields) =>
+    decommissionAsset(db, { ...actor, assetId, fields }, clock);
+  // What cannot be read opens no transaction.
+  for (const fields of [
+    {},
+    { decommissionedOn: baja.decommissionedOn },
+    { decommissionReason: baja.decommissionReason },
+    { ...baja, decommissionedOn: "2026-02-30" },
+    { ...baja, decommissionedOn: null },
+    { ...baja, decommissionReason: "   " },
+    { ...baja, decommissionReason: "x".repeat(501) },
+    { ...baja, decommissionReason: 5 },
+  ])
+    await assert.rejects(
+      decommission("a1", fields),
+      (error) => error instanceof InvalidAsset,
+      JSON.stringify(fields),
+    );
+  assert.deepEqual(transactions, []);
+  // What the asset does not allow is known once it is read.
+  for (const decommissionedOn of ["2026-03-05", "2020-02-29"])
+    await assert.rejects(
+      decommission("a1", { ...baja, decommissionedOn }),
+      (error) => error instanceof InvalidAsset,
+      decommissionedOn,
+    );
+  for (const assetId of ["a2", "a3", "missing"])
+    await assert.rejects(
+      decommission(assetId, baja),
+      (error) => error instanceof AssetNotFound,
+      assetId,
+    );
+  // It cannot be done twice, nor undone.
+  await assert.rejects(
+    decommission("a4", { ...baja, decommissionReason: "Otra razón" }),
+    (error) =>
+      error instanceof AssetDecommissioned &&
+      error.message === "The asset is already decommissioned",
+  );
+  actorRole.manages = false;
+  await assert.rejects(
+    decommission("a1", baja),
+    (error) => error instanceof NotAnInventoryManager,
+  );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+});
+
+test("an asset that was retired is not edited, and says when and why", async () => {
+  const {
+    db,
+    updateAsset,
+    readAsset,
+    listAssets,
+    tables,
+    audit,
+    AssetDecommissioned,
+  } = service([retired("a1"), row("a2", { code: "BX-05" })]);
+  const before = plain(tables.asset);
+  for (const fields of [
+    { name: "Otro" },
+    { state: "OPERATIVO" },
+    // Not even to say what it already is.
+    { name: "Pitón" },
+  ])
+    await assert.rejects(
+      updateAsset(db, { ...actor, assetId: "a1", fields }),
+      (error) =>
+        error instanceof AssetDecommissioned &&
+        error.message === "A decommissioned asset cannot be edited",
+      JSON.stringify(fields),
+    );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+  // Its page has the day and the reason; the asset in use has neither.
+  assert.deepEqual(plain(await readAsset(db, "org-1", "a1")), {
+    id: "a1",
+    ...required,
+    ...empty,
+    state: "DE_BAJA",
+    ...baja,
+    qrToken: tokenOf("a1"),
+  });
+  const inUse = plain(await readAsset(db, "org-1", "a2"));
+  assert.equal("decommissionedOn" in inUse, false);
+  assert.equal("decommissionReason" in inUse, false);
+  // So does the list, when it is asked for them.
+  const listed = plain(await listAssets(db, "org-1", { state: "DE_BAJA" }));
+  assert.deepEqual(
+    listed.assets.map(({ id }) => id),
+    ["a1"],
+  );
+  assert.equal(listed.assets[0].decommissionedOn, "2026-03-04");
+  assert.equal(listed.assets[0].decommissionReason, baja.decommissionReason);
+  assert.equal(
+    "decommissionedOn" in plain(await listAssets(db, "org-1")).assets[0],
+    false,
+  );
+});
+
+test("deleting an asset removes it from view and records the asset that was", async () => {
+  const { db, deleteAsset, tables, audit, log, transactions } = service([
+    row("a1", full),
+    row("a2", { code: "BX-05" }),
+  ]);
+  const before = plain(tables.asset[1]);
+  await deleteAsset(db, { ...actor, assetId: "a1" }, clock);
+  assert.deepEqual(
+    log.find(([step]) => step === "asset.update"),
+    [
+      "asset.update",
+      { where: { id: "a1" }, data: { deletedAt: NOW.toISOString() } },
+    ],
+  );
+  assert.equal(tables.asset[0].deletedAt, NOW);
+  assert.deepEqual(plain(tables.asset[1]), before);
+  assert.deepEqual(audit, [
+    {
+      ...actor,
+      action: "asset.deleted",
+      entityId: "a1",
+      before: full,
+    },
+  ]);
+  assert.deepEqual(steps(log), [
+    "lock",
+    "recheck",
+    "asset.findFirst",
+    "asset.update",
+    "audit",
+  ]);
+  assert.deepEqual(plain(transactions), [
+    { isolationLevel: "ReadCommitted", maxWait: 60_000, timeout: 60_000 },
+  ]);
+});
+
+test("an asset is deleted once, by who may, and not after a baja", async () => {
+  const {
+    db,
+    deleteAsset,
+    readAsset,
+    actorRole,
+    AssetNotFound,
+    AssetDecommissioned,
+    tables,
+    audit,
+  } = service([
+    row("a1"),
+    row("a2", { code: "BX-05" }, "org-2"),
+    row("a3", { code: "BX-06", deletedAt: new Date(0) }),
+    retired("a4", { code: "BX-07" }),
+  ]);
+  await deleteAsset(db, { ...actor, assetId: "a1" }, clock);
+  const afterFirst = plain(tables.asset);
+  const first = audit.length;
+  for (const assetId of ["a1", "a2", "a3", "missing"])
+    await assert.rejects(
+      deleteAsset(db, { ...actor, assetId }, clock),
+      (error) => error instanceof AssetNotFound,
+      assetId,
+    );
+  // A baja keeps the asset in the history, so it is not what was recorded by mistake.
+  await assert.rejects(
+    deleteAsset(db, { ...actor, assetId: "a4" }, clock),
+    (error) =>
+      error instanceof AssetDecommissioned &&
+      error.message === "A decommissioned asset cannot be deleted",
+  );
+  actorRole.manages = false;
+  await assert.rejects(
+    deleteAsset(db, { ...actor, assetId: "a1" }, clock),
+    (error) => error instanceof NotAnInventoryManager,
+  );
+  assert.deepEqual(plain(tables.asset), afterFirst);
+  assert.equal(audit.length, first);
+  // It is no longer found.
+  await assert.rejects(readAsset(db, "org-1", "a1"), AssetNotFound);
 });

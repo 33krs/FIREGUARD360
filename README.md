@@ -54,6 +54,15 @@ con `corepack pnpm --filter @fireguard/api exec prisma migrate resolve
 API sigue funcionando mientras tanto, pero sus activos nuevos o editados solo se encuentran
 por la búsqueda cuando se guardan otra vez con la versión nueva.
 
+La migración `9e_asset_decommission` agrega el día y el motivo de la baja, exige
+que los tenga todo activo `DE_BAJA` y hace que una fila `DE_BAJA` no pueda
+cambiar. Se aplica completa o no cambia nada; si falla, corrija la causa,
+márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
+migrate resolve --rolled-back 9e_asset_decommission` y vuelva a migrar. La API
+nunca puso `DE_BAJA`, así que no se espera ninguna fila en ese estado; si
+alguien escribió una a mano, la migración no se detiene, pero esa fila queda sin
+día ni motivo y ya no puede cambiar.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
@@ -226,7 +235,7 @@ completo, antes y después de cada cambio.
   se escribe, sin espacios en los extremos, y es único entre los activos no
   eliminados de la organización sin distinguir mayúsculas (409).
 - `name`, `brand`, `model` y `serialNumber`: la regla de los nombres.
-- `state`: `OPERATIVO` o `EN_MANTENCION`.
+- `state`: `OPERATIVO` o `EN_MANTENCION`. `DE_BAJA` solo lo da la baja.
 - `acquisitionDate` y `expiryDate`: una fecha real `AAAA-MM-DD`, de los años
   1000 a 9999.
 - `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
@@ -266,6 +275,32 @@ el permiso `inventory:manage` y desde el origen de `APP_PUBLIC_URL`, genera un
 token nuevo y responde 200 con el activo y su `qrToken`. El anterior deja de
 funcionar de inmediato. Un activo `DE_BAJA` responde 409. La auditoría registra
 `asset.qr_regenerated` con el activo, sin ningún token.
+
+La baja y la eliminación exigen el permiso `inventory:manage` (`Administrador` y
+`EncargadoMaterial`) y el origen de `APP_PUBLIC_URL`, como el resto de los
+cambios.
+
+- `POST assets/:assetId/decommission` da de baja el activo: es definitiva. Pide
+  `decommissionedOn`, un día real `AAAA-MM-DD` que no sea futuro (según el día UTC
+  del servidor) ni anterior a la fecha de adquisición del activo, y
+  `decommissionReason`, el motivo: de 1 a 500 caracteres, que pueden ser varias
+  líneas. Responde 200 con el activo, que pasa a `DE_BAJA` y desde entonces
+  lleva ambos campos al final (los demás activos no los tienen). Lo que no
+  cumple estas reglas responde 400 y no cambia nada. El activo se conserva en el
+  historial y en los listados que piden el estado `DE_BAJA`, y su código sigue
+  ocupado. La auditoría registra `asset.decommissioned` con el estado anterior,
+  el día y el motivo.
+- Un activo `DE_BAJA` no se edita (409), no recibe un QR nuevo (409), no se da
+  de baja otra vez (409) ni se elimina (409). Su QR sigue leyéndose. La base de
+  datos lo hace cumplir: ningún cambio sobre una fila `DE_BAJA` es posible, ni
+  siquiera con el rol de la API.
+- `DELETE assets/:assetId`, sin cuerpo, elimina un activo registrado por error y
+  responde 200 con `{ "deleted": true }`. Deja de aparecer en la lista, en su
+  página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
+  baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
+  Las entregas siguientes agregarán sus propias condiciones (movimientos,
+  mantenciones, contenido). La auditoría registra `asset.deleted` con el activo
+  tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
 asigna tokens, así que desde esa migración ya no puede crear activos.

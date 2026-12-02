@@ -8,6 +8,7 @@ import {
   assertStillManagesInventory,
   lockOrganization,
 } from "../../organizaciones";
+import { systemClock, type Clock } from "../../../common/clock";
 import {
   canonicalOrganizationId as canonicalUuid,
   inOrganization,
@@ -20,6 +21,10 @@ import {
   assetValues,
   type AssetValues,
 } from "../dominio/asset";
+import {
+  allowsDecommissionOn,
+  readDecommission,
+} from "../dominio/asset-decommission";
 import {
   assetSearchKey,
   decodeCursor,
@@ -44,12 +49,8 @@ export class AssetCodeTaken extends Error {
   }
 }
 
-/** The asset is DE_BAJA, so no new label is made for it. */
-export class AssetDecommissioned extends Error {
-  constructor() {
-    super("A decommissioned asset cannot get a new QR");
-  }
-}
+/** The asset is DE_BAJA, which is for good: it is not changed any more. */
+export class AssetDecommissioned extends Error {}
 
 // Read committed: each check made after the lock must see what the previous
 // holder committed. The limits let a burst of changes wait for it.
@@ -73,6 +74,8 @@ const SELECT = {
   cost: true,
   usefulLifeMonths: true,
   residualValue: true,
+  decommissionedOn: true,
+  decommissionReason: true,
 } as const;
 
 /** The list also needs the moment each asset was registered, to go on from it. */
@@ -100,6 +103,8 @@ type Row = Omit<
   expiryDate: Date | null;
   cost: bigint | null;
   residualValue: bigint;
+  decommissionedOn?: Date | null;
+  decommissionReason?: string | null;
 };
 
 const day = (date: Date | null) => date && date.toISOString().slice(0, 10);
@@ -137,7 +142,15 @@ function toColumns(record: AssetRecord) {
   };
 }
 
-const view = (row: Row) => ({ id: row.id, ...toRecord(row) });
+const view = (row: Row) => ({
+  id: row.id,
+  ...toRecord(row),
+  // Only an asset that was retired has them, and they come last.
+  ...(row.state === "DE_BAJA" && {
+    decommissionedOn: day(row.decommissionedOn ?? null),
+    decommissionReason: row.decommissionReason ?? null,
+  }),
+});
 
 const viewWithToken = (row: Row & { qrToken: string }) => ({
   ...view(row),
@@ -455,6 +468,10 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
       await lockOrganization(tx, organizationId);
       await assertStillManagesInventory(tx, organizationId, actorAccountId);
       const current = await findAsset(tx, organizationId, assetId);
+      if (current.state === "DE_BAJA")
+        throw new AssetDecommissioned(
+          "A decommissioned asset cannot be edited",
+        );
       const before = toRecord(current);
       const after: AssetRecord = { ...before, ...changes };
       assertConsistent(after);
@@ -512,7 +529,10 @@ export async function regenerateQrToken(
         await lockOrganization(tx, organizationId);
         await assertStillManagesInventory(tx, organizationId, actorAccountId);
         const { state } = await findAsset(tx, organizationId, assetId);
-        if (state === "DE_BAJA") throw new AssetDecommissioned();
+        if (state === "DE_BAJA")
+          throw new AssetDecommissioned(
+            "A decommissioned asset cannot get a new QR",
+          );
         const row = await tx.asset.update({
           where: { id: assetId },
           data: { qrToken },
@@ -528,5 +548,104 @@ export async function regenerateQrToken(
       },
       options,
     ),
+  );
+}
+
+/**
+ * Retire the asset for good, on the day and for the reason sent: it stays in
+ * the history and keeps its code, but it is not changed any more. The day has
+ * come (in UTC, as the server counts it) and is not before the asset was
+ * acquired. The caller must authorize first; it is checked again once locked.
+ */
+export async function decommissionAsset(
+  db: PrismaClient,
+  input: AssetUpdate,
+  clock: Clock = systemClock,
+) {
+  const { organizationId, actorAccountId, assetId } = input;
+  const decommission = readDecommission(input.fields);
+  if (!decommission) throw new InvalidAsset();
+  return inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      await lockOrganization(tx, organizationId);
+      await assertStillManagesInventory(tx, organizationId, actorAccountId);
+      const current = await findAsset(tx, organizationId, assetId);
+      if (current.state === "DE_BAJA")
+        throw new AssetDecommissioned("The asset is already decommissioned");
+      const allowed = allowsDecommissionOn(decommission.decommissionedOn, {
+        today: clock().toISOString().slice(0, 10),
+        acquisitionDate: day(current.acquisitionDate),
+      });
+      if (!allowed) throw new InvalidAsset();
+      const row = await tx.asset.update({
+        where: { id: assetId },
+        data: {
+          state: "DE_BAJA",
+          decommissionedOn: date(decommission.decommissionedOn),
+          decommissionReason: decommission.decommissionReason,
+        },
+        select: SELECT,
+      });
+      await recordAudit(tx, {
+        organizationId,
+        actorAccountId,
+        action: "asset.decommissioned",
+        entityId: assetId,
+        before: { state: current.state },
+        after: { state: "DE_BAJA", ...decommission },
+      });
+      return view(row);
+    },
+    options,
+  );
+}
+
+interface AssetDeletion {
+  organizationId: string;
+  /** Who deletes it, taken from their authenticated session. */
+  actorAccountId: string;
+  assetId: string;
+}
+
+/**
+ * Delete an asset that was registered by mistake: it is no longer listed,
+ * read or scanned, and its code can be used again. One that was retired is not
+ * a mistake and stays in the history. Later deliveries add what an asset must
+ * not have to be deleted (movements, maintenance, contents). The caller must
+ * authorize first; it is checked again once locked.
+ */
+export async function deleteAsset(
+  db: PrismaClient,
+  input: AssetDeletion,
+  clock: Clock = systemClock,
+): Promise<void> {
+  const { organizationId, actorAccountId, assetId } = input;
+  await inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      await lockOrganization(tx, organizationId);
+      await assertStillManagesInventory(tx, organizationId, actorAccountId);
+      const current = await findAsset(tx, organizationId, assetId);
+      if (current.state === "DE_BAJA")
+        throw new AssetDecommissioned(
+          "A decommissioned asset cannot be deleted",
+        );
+      await tx.asset.update({
+        where: { id: assetId },
+        data: { deletedAt: clock() },
+        select: { id: true },
+      });
+      await recordAudit(tx, {
+        organizationId,
+        actorAccountId,
+        action: "asset.deleted",
+        entityId: assetId,
+        before: toRecord(current),
+      });
+    },
+    options,
   );
 }

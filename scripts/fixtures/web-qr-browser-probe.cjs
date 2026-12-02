@@ -78,7 +78,13 @@ const BROKEN = /No se pudo cargar. El servidor tuvo un problema/;
     };
     for (const { id } of [station, other]) await seedStartingCategories(db, id);
     const axe = await stored(station, "QR-01");
-    const retired = await stored(station, "QR-02", { state: "DE_BAJA" });
+    // A baja comes with its day and its reason, and is for good.
+    const RETIRED = {
+      state: "DE_BAJA",
+      decommissionedOn: new Date("2026-01-01T00:00:00.000Z"),
+      decommissionReason: "Retirado",
+    };
+    const retired = await stored(station, "QR-02", RETIRED);
     const second = await stored(station, "QR-03");
     const foreign = await stored(other, "AJENO-01");
     const tokenOf = async ({ id }) =>
@@ -409,24 +415,23 @@ const BROKEN = /No se pudo cargar. El servidor tuvo un problema/;
       await draws(axe);
     }
 
-    // A refusal says why, and leaves the code as it was.
-    before = await tokenOf(axe);
+    // A refusal says why, and leaves the code as it was. The asset retired
+    // meanwhile stays so, so it is one of its own.
+    const doomed = await stored(station, "QR-04");
+    await open(doomed);
+    await draws(doomed);
+    const doomedBefore = await tokenOf(doomed);
     await quiet();
-    await db.asset.update({
-      where: { id: axe.id },
-      data: { state: "DE_BAJA" },
-    });
+    await db.asset.update({ where: { id: doomed.id }, data: RETIRED });
     await ask();
     await alerts("No se generó un código nuevo: el activo está dado de baja.");
     await generate().waitFor({ state: "detached" });
-    await draws(axe);
-    assert.equal(await tokenOf(axe), before);
+    await draws(doomed);
+    assert.equal(await tokenOf(doomed), doomedBefore);
 
-    await db.asset.update({
-      where: { id: axe.id },
-      data: { state: "OPERATIVO" },
-    });
-    await page.reload();
+    await open(axe);
+    await draws(axe);
+    before = await tokenOf(axe);
     await generate().waitFor();
     await quiet();
     await db.user.update({

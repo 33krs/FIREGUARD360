@@ -42,6 +42,7 @@ const PROBES = [
   ["Categories and places", "inventory-probe.cjs"],
   ["Assets", "asset-probe.cjs"],
   ["Asset list", "asset-list-probe.cjs"],
+  ["Asset baja and deletion", "asset-decommission-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
@@ -827,6 +828,72 @@ test(
       );
     });
 
+    await check(
+      "Baja migration keeps what exists and makes a baja final",
+      () => {
+        const database = "fireguard_baja";
+        const url = databaseBefore("9e_", database);
+        const asset = (n, code, state) =>
+          `INSERT INTO "Asset" ("id", "organizationId", "code", "codeKey", "name", "categoryId", "placeId", "state", "qrToken") VALUES ('${uuid(n)}', '${uuid(1)}', '${code}', '${code.toLowerCase()}', '${code}', '${uuid(51)}', '${uuid(61)}', '${state}', '${issueQrToken()}');`;
+        succeeds(
+          sql(
+            `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(1)}', 'x');
+           INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES ('${uuid(51)}', '${uuid(1)}', 'EppEra', 'x', 'x');
+           INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES ('${uuid(61)}', '${uuid(1)}', 'x', 'x');
+           ${asset(10, "IN-USE", "OPERATIVO")}
+           ${asset(11, "BY-HAND", "DE_BAJA")}`,
+            database,
+          ),
+        );
+        // A DE_BAJA written by hand, with no day nor reason, does not stop it.
+        succeeds(prisma(["migrate", "deploy"], url));
+        const counted = (where) =>
+          succeeds(
+            sql(`SELECT count(*) FROM "Asset" WHERE ${where}`, database),
+          );
+        assert.match(
+          counted(
+            `"decommissionedOn" IS NULL AND "decommissionReason" IS NULL`,
+          ),
+          /^\s*2\s*$/m,
+        );
+        // From now on a row has them or is not DE_BAJA; and the one that is
+        // DE_BAJA, however it came to be, no longer changes.
+        for (const [statement, refusal] of [
+          [
+            asset(12, "NEW-BAJA", "DE_BAJA"),
+            /Asset_decommissioned_has_reason_check/,
+          ],
+          [
+            `UPDATE "Asset" SET "decommissionReason" = 'x' WHERE "code" = 'IN-USE'`,
+            /Asset_decommission_check/,
+          ],
+          [
+            `UPDATE "Asset" SET "name" = 'Other' WHERE "code" = 'BY-HAND'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          [
+            `UPDATE "Asset" SET "state" = 'OPERATIVO' WHERE "code" = 'BY-HAND'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+        ]) {
+          const result = sql(statement, database);
+          assert.notEqual(result.status, 0, `Accepted: ${statement}`);
+          assert.match(result.stderr, refusal, statement);
+        }
+        // The role the API uses may set the two columns, as it may the others.
+        assert.match(
+          succeeds(
+            sql(
+              `SELECT has_column_privilege('fireguard_app', '"Asset"', 'decommissionedOn', 'UPDATE') AND has_column_privilege('fireguard_app', '"Asset"', 'decommissionReason', 'UPDATE')`,
+              database,
+            ),
+          ),
+          /^\s*t\s*$/m,
+        );
+      },
+    );
+
     await check("QR migration gives each asset a token of its own", () => {
       const database = "fireguard_qr";
       const url = databaseBefore("9c_", database);
@@ -866,8 +933,8 @@ test(
         );
       const assets = () =>
         lines(
-          // 9d_asset_search_key, applied on the way, adds a column of its own.
-          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken' - 'searchKey')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+          // 9d and 9e, applied on the way, add columns of their own.
+          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken' - 'searchKey' - 'decommissionedOn' - 'decommissionReason')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
         );
       const unchanged = assets();
       // One that stops midway leaves nothing behind, so it can be run again once
