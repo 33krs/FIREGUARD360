@@ -16,7 +16,10 @@ export interface Asset {
   code: string;
   name: string;
   categoryId: string;
-  placeId: string;
+  /** Where it is; empty when it is inside a cart, which has the place. */
+  placeId: string | null;
+  /** The cart it is inside; empty when it is in a place of its own. */
+  containerId: string | null;
   state: string;
   brand: string | null;
   model: string | null;
@@ -36,6 +39,19 @@ export interface Asset {
   decommissionReason?: string | null;
 }
 
+/** A cart as a page of the list names it: what its contents show of it. */
+export interface Container {
+  id: string;
+  code: string;
+  name: string;
+  placeId: string | null;
+}
+
+export const isContainer = (value: unknown): value is Container =>
+  isRecord(value) &&
+  hasStrings(value, "id", "code", "name") &&
+  (value.placeId === null || typeof value.placeId === "string");
+
 const TEXTS_OR_NOTHING = [
   "brand",
   "model",
@@ -47,10 +63,21 @@ const TEXTS_OR_NOTHING = [
 /** Only an asset that was retired has them. */
 const BAJA_FIELDS = ["decommissionedOn", "decommissionReason"];
 
+/** In a place or inside a cart: one of the two, never both and never neither. */
+function isLocation({ placeId, containerId }: Record<string, unknown>) {
+  const held = (id: unknown) => id === null || typeof id === "string";
+  return (
+    held(placeId) &&
+    held(containerId) &&
+    (placeId === null) !== (containerId === null)
+  );
+}
+
 export function isAsset(value: unknown): value is Asset {
   if (!isRecord(value)) return false;
   return (
-    hasStrings(value, "id", "code", "name", "categoryId", "placeId", "state") &&
+    hasStrings(value, "id", "code", "name", "categoryId", "state") &&
+    isLocation(value) &&
     (value.qrToken === undefined || typeof value.qrToken === "string") &&
     TEXTS_OR_NOTHING.every(
       (field) => value[field] === null || typeof value[field] === "string",
@@ -84,6 +111,24 @@ export const formatMonths = (months: number | null) => {
   if (months === null) return NO_DATA;
   return months === 1 ? "1 mes" : `${months} meses`;
 };
+
+/**
+ * Where an asset is, in a line: its place, or the cart it is inside and the
+ * place of that cart. What is not known is not made up.
+ */
+export function locationOf(
+  { placeId, containerId }: Pick<Asset, "placeId" | "containerId">,
+  /** Where each place is, by identifier. */
+  places: ReadonlyMap<string, string>,
+  /** The carts known, by identifier. */
+  containers: ReadonlyMap<string, Container>,
+): string {
+  if (containerId === null) return places.get(placeId ?? "") ?? NO_DATA;
+  const cart = containers.get(containerId);
+  if (!cart) return "Dentro de un carro";
+  const place = places.get(cart.placeId ?? "");
+  return place ? `Carro ${cart.code} · ${place}` : `Carro ${cart.code}`;
+}
 
 /** A state the web does not know yet is shown as the API names it. */
 export const stateLabel = (state: string) =>

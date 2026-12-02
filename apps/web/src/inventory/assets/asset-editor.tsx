@@ -51,14 +51,21 @@ export function AssetEditor({
   asset,
   categories,
   places,
+  carts,
 }: {
   asset?: Asset;
   categories: Category[];
   places: Place[];
+  /** The assets that may hold it: Material Mayor that was not given a baja. */
+  carts: Asset[];
 }) {
   const { paths } = useOrganization();
   // What the fields start with, and so what a change is measured against.
   const [before] = useState(asset);
+  // In a place of its own or inside a cart, which gives it its place.
+  const [where, setWhere] = useState<"place" | "cart">(
+    before?.containerId ? "cart" : "place",
+  );
   return (
     <RecordForm
       collection="assets"
@@ -136,24 +143,81 @@ export function AssetEditor({
                 </Select>
               )}
             </Field>
-            <Field name="placeId" label="Lugar" error={errors.placeId}>
-              {(control) => (
-                <Select
-                  {...control}
-                  defaultValue={shown(before, "placeId")}
-                  required
-                >
-                  <NativeSelectOption value="">
-                    Elija un lugar
-                  </NativeSelectOption>
-                  {placeEntries(places).map(({ id, path }) => (
-                    <NativeSelectOption key={id} value={id}>
-                      {path}
-                    </NativeSelectOption>
-                  ))}
-                </Select>
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-sm font-medium">Ubicación</legend>
+              {(
+                [
+                  ["place", "En un lugar"],
+                  ["cart", "Dentro de un carro"],
+                ] as const
+              ).map(([kind, label]) => (
+                <label key={kind} className="flex min-h-10 items-center gap-2">
+                  <input
+                    type="radio"
+                    name="location"
+                    value={kind}
+                    checked={where === kind}
+                    // Without carts there is none to choose, unless it is in one.
+                    disabled={
+                      kind === "cart" && !carts.length && where !== kind
+                    }
+                    onChange={() => setWhere(kind)}
+                    className="size-5"
+                  />
+                  {label}
+                </label>
+              ))}
+              {!carts.length && (
+                <p className="text-sm text-muted-foreground">
+                  Todavía no hay carros: un carro es un activo de Material Mayor
+                  que no está dado de baja.
+                </p>
               )}
-            </Field>
+            </fieldset>
+            {where === "place" ? (
+              <Field name="placeId" label="Lugar" error={errors.placeId}>
+                {(control) => (
+                  <Select
+                    {...control}
+                    defaultValue={shown(before, "placeId")}
+                    required
+                  >
+                    <NativeSelectOption value="">
+                      Elija un lugar
+                    </NativeSelectOption>
+                    {placeEntries(places).map(({ id, path }) => (
+                      <NativeSelectOption key={id} value={id}>
+                        {path}
+                      </NativeSelectOption>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            ) : (
+              <Field
+                name="containerId"
+                label="Carro"
+                hint="Queda en el lugar del carro."
+                error={errors.containerId}
+              >
+                {(control) => (
+                  <Select
+                    {...control}
+                    defaultValue={shown(before, "containerId")}
+                    required
+                  >
+                    <NativeSelectOption value="">
+                      Elija un carro
+                    </NativeSelectOption>
+                    {carts.map(({ id, code, name }) => (
+                      <NativeSelectOption key={id} value={id}>
+                        {code} · {name}
+                      </NativeSelectOption>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            )}
             <Field name="state" label="Estado" error={errors.state}>
               {(control) => (
                 <Select

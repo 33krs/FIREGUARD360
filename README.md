@@ -428,6 +428,22 @@ dos está en curso, la página del activo no ofrece la otra. La fecha de hoy es 
 del reloj del navegador, y el servidor compara con la suya (UTC): si la
 diferencia hace que la rechace, la web avisa que el servidor no aceptó la fecha.
 
+Un activo está en un lugar o dentro de un carro. El formulario ofrece «En un
+lugar» o «Dentro de un carro» y envía solo lo elegido (la API vacía lo otro);
+los carros que ofrece son los activos de categorías de Material Mayor que no
+están dados de baja, y sin ninguno la opción aparece deshabilitada. En la lista
+y en la página, lo que está dentro de un carro muestra el carro y su lugar
+(«Carro B-1 · Sala de máquinas»), y filtrar por un lugar trae también lo que
+está en los carros de ese lugar. La página de un activo de Material Mayor que
+no está dado de baja lista su contenido, de a 50 por vez, y la de lo que está
+dentro enlaza al carro. Los rechazos de la API sobre carros se distinguen por
+su razón: dar de baja o eliminar un carro con contenido (hay que vaciarlo
+antes), poner Material Mayor dentro de un carro, y cambiar el grupo de una
+categoría cuyos carros tienen contenido, o cuyos activos están dentro de carros.
+Una prueba lee esas razones del código de la API, para que una redacción
+distinta no las confunda. La web y la API de los carros se publican juntas: la
+web anterior descarta la lista completa si un activo está dentro de un carro.
+
 Antes de cada guardado, la web comprueba que la sesión siga siendo de la cuenta
 que muestra la pantalla, porque otra ventana del navegador puede haberla
 cambiado. Si cambió, no envía nada, descarta lo escrito y lo avisa.

@@ -330,6 +330,7 @@ test(
           "web-asset-end-browser-probe.cjs",
           { limit: 120000 },
         ],
+        ["Web carts browser", "web-carts-browser-probe.cjs", { limit: 120000 }],
         [
           "Web people browser",
           "web-people-browser-probe.cjs",

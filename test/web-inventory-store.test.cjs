@@ -26,6 +26,7 @@ const ASSET = {
   name: "Pitón",
   categoryId: ID,
   placeId: ID,
+  containerId: null,
   state: "OPERATIVO",
   brand: null,
   model: null,
@@ -93,7 +94,11 @@ const readList = (client, query, pages = 1) =>
   client.fetchInfiniteQuery({ ...query, pages, retry: false });
 
 /** A page of the list, as the API answers it. */
-const page = (assets, nextCursor = null) => ({ assets, nextCursor });
+const page = (assets, nextCursor = null) => ({
+  assets,
+  containers: [],
+  nextCursor,
+});
 
 /** Answer the session route as Ana, and every other request with `reply`. */
 const signedIn = (t, reply) =>
@@ -175,6 +180,64 @@ test("web: the list is read a page at a time, for the filters asked", async (t) 
   assert.notDeepEqual(
     assetListQuery(OTHER, NO_FILTERS).queryKey.slice(0, 2),
     everything.queryKey.slice(0, 2),
+  );
+});
+
+test("web: the carts to choose from are what the Material Mayor categories hold, page after page", async (t) => {
+  const { inventoryKey, cartsQuery } = await store();
+  const MAYOR = "55555555-5555-4555-8555-555555555555";
+  const OTHER_MAYOR = "66666666-6666-4666-8666-666666666666";
+  const cart = (code, categoryId) => ({ ...ASSET, id: code, code, categoryId });
+  const asked = server(t, (path) => {
+    const query = new URLSearchParams(path.split("?")[1]);
+    if (query.get("categoryId") === OTHER_MAYOR)
+      return answer(200, page([cart("C-3", OTHER_MAYOR)]));
+    return answer(
+      200,
+      query.get("cursor")
+        ? page([cart("C-2", MAYOR)])
+        : page([cart("C-1", MAYOR)], "next-1"),
+    );
+  });
+  const client = new QueryClient();
+  const carts = cartsQuery(ORG, [MAYOR, OTHER_MAYOR]);
+  assert.deepEqual(carts.queryKey, [
+    ...inventoryKey(ORG),
+    "assets",
+    "carts",
+    [MAYOR, OTHER_MAYOR],
+  ]);
+  const found = await read(client, carts);
+  assert.deepEqual(
+    found.map(({ code }) => code),
+    ["C-1", "C-2", "C-3"],
+  );
+  // Each category by its own, and the retired ones are left out by the API.
+  assert.deepEqual(routes(asked), [
+    `GET ${ROUTE}/assets?categoryId=${MAYOR}`,
+    `GET ${ROUTE}/assets?categoryId=${MAYOR}&cursor=next-1`,
+    `GET ${ROUTE}/assets?categoryId=${OTHER_MAYOR}`,
+  ]);
+  // Without a category of Material Mayor there is nothing to ask.
+  asked.length = 0;
+  assert.deepEqual(await read(client, cartsQuery(ORG, [])), []);
+  assert.deepEqual(asked, []);
+});
+
+test("web: what is inside a cart is read by the cart, a page at a time", async (t) => {
+  const { assetListQuery } = await store();
+  const { NO_FILTERS } = await assetList();
+  const inside = { ...ASSET, placeId: null, containerId: ID };
+  const asked = server(t, () => answer(200, page([inside])));
+  const client = new QueryClient();
+  const contents = assetListQuery(ORG, { ...NO_FILTERS, containerId: ID });
+  const data = await readList(client, contents);
+  assert.deepEqual(data.pages, [page([inside])]);
+  assert.deepEqual(routes(asked), [`GET ${ROUTE}/assets?containerId=${ID}`]);
+  // Its pages are not those of the list of everything.
+  assert.notDeepEqual(
+    contents.queryKey,
+    assetListQuery(ORG, NO_FILTERS).queryKey,
   );
 });
 

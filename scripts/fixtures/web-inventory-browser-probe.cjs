@@ -402,7 +402,7 @@ const MARKED = "No se guardó. Revise los campos marcados.";
     for (const [reply, message] of [
       [{ status: 400 }, /el servidor no aceptó los datos/],
       [{ status: 403 }, /no tiene permiso para hacer cambios/],
-      [{ status: 404 }, /su categoría o su lugar ya no existe/],
+      [{ status: 404 }, /su categoría, su lugar o su carro ya no existe/],
       [{ status: 500 }, /No se pudo guardar. El servidor tuvo un problema/],
       [{ status: 503 }, /No se pudo guardar. El servidor tuvo un problema/],
       [null, /No se pudo confirmar que se guardó. No se pudo conectar/],

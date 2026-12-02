@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { LinkButton } from "../../components/link-button.tsx";
 import { useOrganization } from "../../organizations/organization-layout.tsx";
+import { cartCategoryIds } from "../categories/category.ts";
 import {
   assetQuery,
+  cartsQuery,
   categoriesQuery,
   placesQuery,
 } from "../inventory-store.ts";
@@ -16,11 +18,15 @@ export function NewAssetPage() {
   const { organization, paths } = useOrganization();
   const categories = useQuery(categoriesQuery(organization.id));
   const places = useQuery(placesQuery(organization.id));
-  const queries = [categories, places];
+  const carts = useQuery({
+    ...cartsQuery(organization.id, cartCategoryIds(categories.data ?? [])),
+    enabled: !!categories.data,
+  });
+  const queries = [categories, places, carts];
   return (
     <>
       <PageHeading title="Nuevo activo" />
-      {!categories.data || !places.data ? (
+      {!categories.data || !places.data || !carts.data ? (
         <Pending queries={queries} />
       ) : !places.data.length ? (
         // An asset is always somewhere.
@@ -42,7 +48,11 @@ export function NewAssetPage() {
       ) : (
         <>
           <LoadProblem queries={queries} />
-          <AssetEditor categories={categories.data} places={places.data} />
+          <AssetEditor
+            categories={categories.data}
+            places={places.data}
+            carts={carts.data}
+          />
         </>
       )}
     </>
@@ -63,7 +73,12 @@ export function EditAssetPage() {
     ...fresh,
   });
   const places = useQuery({ ...placesQuery(organization.id), ...fresh });
-  const queries = [asset, categories, places];
+  const carts = useQuery({
+    ...cartsQuery(organization.id, cartCategoryIds(categories.data ?? [])),
+    ...fresh,
+    enabled: !!categories.data,
+  });
+  const queries = [asset, categories, places, carts];
 
   if (!asset.data && isNotFound(asset.error))
     return (
@@ -87,13 +102,14 @@ export function EditAssetPage() {
   return (
     <>
       <PageHeading title="Editar activo" />
-      {ready && asset.data && categories.data && places.data ? (
+      {ready && asset.data && categories.data && places.data && carts.data ? (
         <>
           <LoadProblem queries={queries} />
           <AssetEditor
             asset={asset.data}
             categories={categories.data}
             places={places.data}
+            carts={carts.data}
           />
         </>
       ) : (

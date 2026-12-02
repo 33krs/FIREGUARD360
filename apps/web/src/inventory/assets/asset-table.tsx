@@ -7,7 +7,7 @@ import {
   TableHeader,
   TableRow,
 } from "#components/ui/table";
-import { NO_DATA, type Asset } from "./asset.ts";
+import { locationOf, NO_DATA, type Asset, type Container } from "./asset.ts";
 import { AssetStateBadge } from "./asset-state-badge.tsx";
 
 // Long codes and names wrap, and a phone shows the category and the place under
@@ -19,6 +19,7 @@ export function AssetTable({
   assets,
   categories,
   places,
+  containers,
   to,
 }: {
   assets: Asset[];
@@ -26,6 +27,8 @@ export function AssetTable({
   categories: Map<string, string>;
   /** Where each place is, by identifier. */
   places: Map<string, string>;
+  /** The carts that hold some of the assets, by identifier. */
+  containers: Map<string, Container>;
   to: (assetId: string) => string;
 }) {
   return (
@@ -42,7 +45,7 @@ export function AssetTable({
       <TableBody>
         {assets.map((asset) => {
           const category = categories.get(asset.categoryId) ?? NO_DATA;
-          const place = places.get(asset.placeId) ?? NO_DATA;
+          const place = locationOf(asset, places, containers);
           return (
             <TableRow key={asset.id}>
               <TableCell className={CELL}>

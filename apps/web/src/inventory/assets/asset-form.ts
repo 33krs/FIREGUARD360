@@ -73,7 +73,11 @@ export function readAssetForm(
   const code = text("code").normalize("NFC");
   const name = text("name");
   const categoryId = text("categoryId");
+  // In a place unless the cart was chosen; only the one chosen is read, so that
+  // a place left typed does not travel with a cart.
+  const inCart = text("location") === "cart";
   const placeId = text("placeId");
+  const containerId = text("containerId");
   const state = text("state");
   const brand = text("brand");
   const model = text("model");
@@ -94,7 +98,8 @@ export function readAssetForm(
         : "Use letras, números y - _ . /, sin espacios, hasta 50 caracteres.",
     name: nameProblem(name, "Escriba el nombre."),
     categoryId: categoryId ? undefined : "Elija una categoría.",
-    placeId: placeId ? undefined : "Elija un lugar.",
+    placeId: inCart || placeId ? undefined : "Elija un lugar.",
+    containerId: !inCart || containerId ? undefined : "Elija un carro.",
     state: EDITABLE_STATES.some((editable) => editable === state)
       ? undefined
       : "Elija el estado.",
@@ -115,7 +120,8 @@ export function readAssetForm(
     code,
     name,
     categoryId,
-    placeId,
+    // The API empties the other one when one is sent.
+    ...(inCart ? { containerId } : { placeId }),
     state,
     brand: brand || null,
     model: model || null,

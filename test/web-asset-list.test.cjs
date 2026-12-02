@@ -13,6 +13,7 @@ const ASSET = {
   name: "Pitón de 52 mm",
   categoryId: CATEGORY,
   placeId: PLACE,
+  containerId: null,
   state: "OPERATIVO",
   brand: null,
   model: null,
@@ -151,12 +152,15 @@ test("web: the API is asked for the filters and the page", async () => {
 
 test("web: a page is a list of assets and where the next one begins", async () => {
   const { readAssetPage } = await list();
-  assert.deepEqual(readAssetPage({ assets: [ASSET], nextCursor: null }), {
+  const some = (body) => ({ containers: [], ...body });
+  assert.deepEqual(readAssetPage(some({ assets: [ASSET], nextCursor: null })), {
     assets: [ASSET],
+    containers: [],
     nextCursor: null,
   });
-  assert.deepEqual(readAssetPage({ assets: [], nextCursor: CURSOR }), {
+  assert.deepEqual(readAssetPage(some({ assets: [], nextCursor: CURSOR })), {
     assets: [],
+    containers: [],
     nextCursor: CURSOR,
   });
   for (const body of [
@@ -165,14 +169,16 @@ test("web: a page is a list of assets and where the next one begins", async () =
     [],
     "x",
     {},
-    { assets: [ASSET] },
-    { assets: [ASSET], nextCursor: undefined },
-    { assets: [ASSET], nextCursor: 7 },
-    { assets: [ASSET], nextCursor: "" },
-    { assets: [ASSET], nextCursor: ["x"] },
-    { assets: {}, nextCursor: null },
-    { assets: [{ ...ASSET, id: 7 }], nextCursor: null },
-    { assets: [ASSET, null], nextCursor: null },
+    { assets: [ASSET], containers: [] },
+    { assets: [ASSET], containers: [], nextCursor: undefined },
+    { assets: [ASSET], containers: [], nextCursor: 7 },
+    { assets: [ASSET], containers: [], nextCursor: "" },
+    { assets: [ASSET], containers: [], nextCursor: ["x"] },
+    { assets: {}, containers: [], nextCursor: null },
+    { assets: [{ ...ASSET, id: 7 }], containers: [], nextCursor: null },
+    { assets: [ASSET, null], containers: [], nextCursor: null },
+    // The carts are part of the answer.
+    { assets: [ASSET], nextCursor: null },
   ])
     assert.equal(readAssetPage(body), undefined, JSON.stringify(body));
 });
