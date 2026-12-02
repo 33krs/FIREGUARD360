@@ -1,9 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { LinkButton } from "../../components/link-button.tsx";
 import { useOrganization } from "../../organizations/organization-layout.tsx";
-import { groupLabel, type Category } from "../categories/category.ts";
+import {
+  groupLabel,
+  holdsOthers,
+  type Category,
+} from "../categories/category.ts";
 import {
   assetQuery,
   categoriesQuery,
@@ -20,6 +24,7 @@ import {
   NO_DATA,
   type Asset,
 } from "./asset.ts";
+import { AssetContents } from "./asset-contents.tsx";
 import { AssetEnd } from "./asset-end.tsx";
 import { AssetQr } from "./asset-qr.tsx";
 import { AssetStateBadge } from "./asset-state-badge.tsx";
@@ -27,7 +32,7 @@ import { AssetStateBadge } from "./asset-state-badge.tsx";
 function details(
   asset: Asset,
   category: Category | undefined,
-  place: string | undefined,
+  where: ReactNode,
 ): [string, ReactNode][] {
   return [
     ["Código", asset.code],
@@ -36,7 +41,7 @@ function details(
       "Categoría",
       category ? `${category.name} (${groupLabel(category.group)})` : NO_DATA,
     ],
-    ["Lugar", place ?? NO_DATA],
+    ["Lugar", where],
     ["Marca", asset.brand ?? NO_DATA],
     ["Modelo", asset.model ?? NO_DATA],
     ["Número de serie", asset.serialNumber ?? NO_DATA],
@@ -60,13 +65,41 @@ function details(
   ];
 }
 
+/** Its place, or the cart it is inside, which is a page of its own. */
+function whereIs(
+  asset: Asset,
+  cart: Asset | undefined,
+  places: ReadonlyMap<string, string>,
+  to: (assetId: string) => string,
+): ReactNode {
+  if (asset.containerId === null)
+    return places.get(asset.placeId ?? "") ?? NO_DATA;
+  if (!cart) return "Dentro de un carro";
+  const place = places.get(cart.placeId ?? "");
+  return (
+    <>
+      Dentro del carro{" "}
+      <Link to={to(cart.id)} className="underline underline-offset-4">
+        {cart.code}
+      </Link>{" "}
+      ({cart.name}){place && ` · ${place}`}
+    </>
+  );
+}
+
 export function AssetPage() {
   const { assetId = "" } = useParams();
   const { organization, canManage, paths } = useOrganization();
   const asset = useQuery(assetQuery(organization.id, assetId));
   const categories = useQuery(categoriesQuery(organization.id));
   const places = useQuery(placesQuery(organization.id));
-  const queries = [asset, categories, places];
+  // What it is inside of, when it is inside something.
+  const containerId = asset.data?.containerId ?? "";
+  const cart = useQuery({
+    ...assetQuery(organization.id, containerId),
+    enabled: containerId !== "",
+  });
+  const queries = [asset, categories, places, ...(containerId ? [cart] : [])];
 
   if (isNotFound(asset.error))
     return (
@@ -86,8 +119,12 @@ export function AssetPage() {
       </>
     );
 
-  const { categoryId, placeId, state, id, name } = asset.data;
+  const { categoryId, state, id, name } = asset.data;
   const retired = state === "DE_BAJA";
+  const category = categories.data.find(({ id }) => id === categoryId);
+  const placeNames = new Map(
+    placeEntries(places.data).map(({ id, path }) => [id, path]),
+  );
   return (
     <>
       <PageHeading title={name}>
@@ -100,8 +137,8 @@ export function AssetPage() {
       <dl className="grid gap-3 sm:grid-cols-2">
         {details(
           asset.data,
-          categories.data.find((category) => category.id === categoryId),
-          placeEntries(places.data).find((entry) => entry.id === placeId)?.path,
+          category,
+          whereIs(asset.data, cart.data, placeNames, paths.asset),
         ).map(([term, value]) => (
           <div key={term}>
             <dt className="text-sm text-muted-foreground">{term}</dt>
@@ -109,6 +146,15 @@ export function AssetPage() {
           </div>
         ))}
       </dl>
+      {holdsOthers(category) && !retired && (
+        <AssetContents
+          asset={asset.data}
+          categories={
+            new Map(categories.data.map(({ id, name }) => [id, name]))
+          }
+          places={placeNames}
+        />
+      )}
       <AssetQr asset={asset.data} reading={asset.isFetching} />
       <AssetEnd asset={asset.data} />
       <BackLink to={paths.assets}>Volver a Activos</BackLink>
