@@ -357,6 +357,8 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
 - Categorías, por grupo: `categorias`, `categorias/nueva` y
   `categorias/:categoryId/editar`.
 - Lugares, en árbol: `lugares`, `lugares/nuevo` y `lugares/:placeId/editar`.
+- Personas, las que reciben material: `personas`, `personas/nueva` y
+  `personas/:personId/editar`.
 
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin
@@ -368,6 +370,17 @@ activos `DE_BAJA`. Lo que se pide queda en la dirección, por ejemplo
 atrás. Lo que la dirección diga y no pueda pedirse, como un identificador
 inválido o un estado desconocido, se ignora; una búsqueda de más de 100
 caracteres o de más de 8 palabras distintas se avisa y no se envía.
+
+La lista de personas muestra a todas, también a las inactivas, que llevan la
+marca «Inactiva», y las busca por nombre o por RUT mientras se escribe, sin
+distinguir mayúsculas ni tildes y con el RUT escrito con o sin puntos. Una
+búsqueda que no parece un RUT, como «kevin», solo se compara con los nombres,
+y lo escrito queda en la dirección (`?q=`). El RUT se muestra con puntos y
+guion (`12.345.678-5`) y se envía como la API lo guarda; el formulario avisa
+antes de enviar si no es válido. Solo el `Administrador` puede leer a los
+miembros de la organización, así que solo a él se le ofrece vincular la cuenta
+de un miembro; las cuentas ya vinculadas a otra persona aparecen
+deshabilitadas, y editar a una persona sin ese campo no cambia su vínculo.
 
 Solo `Administrador` y `EncargadoMaterial` ven las acciones para crear y editar,
 y la API rechaza de todos modos los cambios de los demás roles. Un activo

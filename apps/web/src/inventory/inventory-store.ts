@@ -16,6 +16,8 @@ import {
 import { readCategories } from "./categories/category.ts";
 import { UUID } from "./identifier.ts";
 import { isRefused, type Collection } from "./messages.ts";
+import { readMembers } from "./people/member.ts";
+import { readPeople } from "./people/person.ts";
 import { readPlaces } from "./places/place.ts";
 import { QR_TOKEN } from "./qr-token.ts";
 
@@ -31,7 +33,7 @@ export const assetEndKey = (organizationId: string, assetId: string) =>
 
 const address = (
   organizationId: string,
-  collection: Collection,
+  collection: Collection | "members",
   id?: string,
 ) => {
   const list = `/api/v1/organizations/${organizationId}/${collection}`;
@@ -120,6 +122,19 @@ export const placesQuery = (organizationId: string) => ({
   queryKey: [...inventoryKey(organizationId), "places"],
   queryFn: (asking: Asking) =>
     get(asking, address(organizationId, "places"), readPlaces),
+});
+
+export const peopleQuery = (organizationId: string) => ({
+  queryKey: [...inventoryKey(organizationId), "people"],
+  queryFn: (asking: Asking) =>
+    get(asking, address(organizationId, "people"), readPeople),
+});
+
+/** Only an administrator may read them: see `canLinkMembers`. */
+export const membersQuery = (organizationId: string) => ({
+  queryKey: [...inventoryKey(organizationId), "members"],
+  queryFn: (asking: Asking) =>
+    get(asking, address(organizationId, "members"), readMembers),
 });
 
 interface Scan {

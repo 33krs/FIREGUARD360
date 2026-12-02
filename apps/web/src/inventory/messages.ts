@@ -4,7 +4,7 @@ import { serverProblem } from "../session/messages.ts";
 import { NotSent } from "../session/session.ts";
 
 /** The kinds of record, as the API addresses them. */
-export type Collection = "assets" | "categories" | "places";
+export type Collection = "assets" | "categories" | "people" | "places";
 
 export interface SaveProblem {
   message: string;
@@ -26,6 +26,15 @@ const TAKEN: Record<Collection, SaveProblem> = {
     field: "name",
     message: "Ya hay un lugar con ese nombre en ese nivel.",
   },
+  // The one other conflict is told apart by its reason, below.
+  people: { field: "rut", message: "Ya hay una persona con ese RUT." },
+};
+
+/** The other conflict of a person: its reason is how the API tells them apart. */
+const MEMBER_LINKED_REASON = "That member is already linked to another person";
+const MEMBER_LINKED: SaveProblem = {
+  field: "userId",
+  message: "Esa cuenta ya está vinculada a otra persona.",
 };
 
 /** The one other conflict: its reason is how the API tells them apart. */
@@ -46,6 +55,8 @@ const GONE: Record<Collection, string> = {
   assets: "No se guardó: el activo, su categoría o su lugar ya no existe.",
   categories: "No se guardó: la categoría ya no existe.",
   places: "No se guardó: el lugar, o el que lo contiene, ya no existe.",
+  people:
+    "No se guardó: la persona, o la cuenta que quiso vincular, ya no existe.",
 };
 
 const statusOf = (error: unknown) =>
@@ -104,6 +115,12 @@ export function saveProblem(
     case 409:
       if (error instanceof ApiError && error.reason === CYCLE_REASON)
         return CYCLE;
+      if (
+        collection === "people" &&
+        error instanceof ApiError &&
+        error.reason === MEMBER_LINKED_REASON
+      )
+        return MEMBER_LINKED;
       if (
         collection === "assets" &&
         error instanceof ApiError &&

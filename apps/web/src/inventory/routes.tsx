@@ -8,6 +8,8 @@ import {
   NewCategoryPage,
 } from "./categories/category-editor.tsx";
 import { ManagersOnly } from "./managers-only.tsx";
+import { EditPersonPage, NewPersonPage } from "./people/person-editor.tsx";
+import { PeoplePage } from "./people/people-page.tsx";
 import { EditPlacePage, NewPlacePage } from "./places/place-editor.tsx";
 import { PlacesPage } from "./places/places-page.tsx";
 
@@ -17,6 +19,7 @@ export const inventoryRoutes: RouteObject[] = [
   { path: "activos/:assetId", Component: AssetPage },
   { path: "categorias", Component: CategoriesPage },
   { path: "lugares", Component: PlacesPage },
+  { path: "personas", Component: PeoplePage },
   {
     Component: ManagersOnly,
     children: [
@@ -26,6 +29,8 @@ export const inventoryRoutes: RouteObject[] = [
       { path: "categorias/:categoryId/editar", Component: EditCategoryPage },
       { path: "lugares/nuevo", Component: NewPlacePage },
       { path: "lugares/:placeId/editar", Component: EditPlacePage },
+      { path: "personas/nueva", Component: NewPersonPage },
+      { path: "personas/:personId/editar", Component: EditPersonPage },
     ],
   },
 ];
