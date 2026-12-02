@@ -1,6 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { Button } from "#components/ui/button";
 import { LinkButton } from "../../components/link-button.tsx";
 import { useOrganization } from "../../organizations/organization-layout.tsx";
 import {
@@ -19,13 +18,8 @@ import {
   searchProblem,
   type AssetFilters,
 } from "./asset-list.ts";
+import { LoadMore, retrying, summary } from "./asset-paging.tsx";
 import { AssetTable } from "./asset-table.tsx";
-
-/** How many assets are shown, and whether there are more. */
-const summary = (shown: number, more: boolean) =>
-  more
-    ? `Se muestran ${shown} activos; hay más.`
-    : `${shown} ${shown === 1 ? "activo" : "activos"}.`;
 
 /** The home of an organization. */
 export function AssetsPage() {
@@ -49,10 +43,12 @@ export function AssetsPage() {
   }
 
   const rows = assets.data?.pages.flatMap((page) => page.assets);
-  // What went wrong while reading one more page is tried again as that page.
-  const reading = assets.isFetchNextPageError
-    ? { ...assets, refetch: assets.fetchNextPage }
-    : assets;
+  // Each page names the carts of its own assets.
+  const containers = new Map(
+    (assets.data?.pages ?? [])
+      .flatMap((page) => page.containers)
+      .map((container) => [container.id, container]),
+  );
   return (
     <>
       <PageHeading title="Activos">
@@ -72,7 +68,7 @@ export function AssetsPage() {
           {!problem &&
             (rows ? (
               <>
-                <LoadProblem queries={[reading]} />
+                <LoadProblem queries={[retrying(assets)]} />
                 {rows.length ? (
                   <>
                     <p role="status" className="text-sm text-muted-foreground">
@@ -93,19 +89,10 @@ export function AssetsPage() {
                           ]),
                         )
                       }
+                      containers={containers}
                       to={paths.asset}
                     />
-                    {assets.hasNextPage && !assets.isFetchNextPageError && (
-                      <Button
-                        variant="outline"
-                        className="h-10 self-start"
-                        onClick={() => void assets.fetchNextPage()}
-                        disabled={assets.isFetchingNextPage}
-                        focusableWhenDisabled
-                      >
-                        {assets.isFetchingNextPage ? "Cargando…" : "Cargar más"}
-                      </Button>
-                    )}
+                    <LoadMore pages={assets} />
                   </>
                 ) : (
                   <p>

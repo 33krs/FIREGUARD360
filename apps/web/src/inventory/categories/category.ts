@@ -26,6 +26,16 @@ const isCategory = (value: unknown): value is Category =>
 export const readCategories = (body: unknown) =>
   listIn(body, "categories", isCategory);
 
+/** What may hold others, as a cart does: only what is Material Mayor. */
+const CART_GROUP = "MaterialMayor";
+
+export const holdsOthers = (category: Category | undefined) =>
+  category?.group === CART_GROUP;
+
+/** The categories whose assets may be chosen as the cart of another. */
+export const cartCategoryIds = (categories: Category[]) =>
+  categories.filter(holdsOthers).map(({ id }) => id);
+
 export const groupLabel = (group: string) =>
   Object.hasOwn(ASSET_GROUPS, group)
     ? ASSET_GROUPS[group as keyof typeof ASSET_GROUPS]

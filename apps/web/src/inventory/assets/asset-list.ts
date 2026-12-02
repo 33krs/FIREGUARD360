@@ -2,7 +2,7 @@
 // it, and what the API answers. Pure, like the rest of what can be tested apart.
 import { isRecord, listIn } from "../../api/answers.ts";
 import { UUID } from "../identifier.ts";
-import { isAsset, type Asset } from "./asset.ts";
+import { isAsset, isContainer, type Asset, type Container } from "./asset.ts";
 
 /** The states of the address, in Spanish like the rest of it, and the API's. */
 const STATES = {
@@ -22,6 +22,11 @@ export interface AssetFilters {
   placeId: string;
   /** Empty is every state but DE_BAJA, which the API leaves out. */
   state: StateFilter | "";
+  /**
+   * What is inside this cart. Only the page of a cart asks for it: the address
+   * never does, and so it is not one of the filters a person sets.
+   */
+  containerId?: string;
 }
 
 export const NO_FILTERS: AssetFilters = {
@@ -79,6 +84,7 @@ export function listQuery(filters: AssetFilters, cursor?: string): string {
   if (filters.categoryId) params.set("categoryId", filters.categoryId);
   if (filters.placeId) params.set("placeId", filters.placeId);
   if (filters.state) params.set("state", filters.state);
+  if (filters.containerId) params.set("containerId", filters.containerId);
   if (cursor) params.set("cursor", cursor);
   const query = params.toString();
   return query ? `?${query}` : "";
@@ -86,6 +92,8 @@ export function listQuery(filters: AssetFilters, cursor?: string): string {
 
 export interface AssetPage {
   assets: Asset[];
+  /** The carts that hold some of them, to say where those are. */
+  containers: Container[];
   /** Where the following page starts; null when this was the last. */
   nextCursor: string | null;
 }
@@ -94,13 +102,14 @@ export interface AssetPage {
 export function readAssetPage(body: unknown): AssetPage | undefined {
   if (!isRecord(body)) return undefined;
   const assets = listIn(body, "assets", isAsset);
+  const containers = listIn(body, "containers", isContainer);
   const { nextCursor } = body;
   const cursor =
     nextCursor === null || (typeof nextCursor === "string" && nextCursor)
       ? nextCursor
       : undefined;
-  return assets && cursor !== undefined
-    ? { assets, nextCursor: cursor }
+  return assets && containers && cursor !== undefined
+    ? { assets, containers, nextCursor: cursor }
     : undefined;
 }
 

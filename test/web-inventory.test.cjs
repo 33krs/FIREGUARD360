@@ -21,6 +21,7 @@ const ASSET = {
   name: "Pitón de 52 mm",
   categoryId: "c-1",
   placeId: "p-1",
+  containerId: null,
   state: "OPERATIVO",
   brand: "Acme",
   model: null,
@@ -96,7 +97,7 @@ test("web: an answer about assets is read, or refused whole", async () => {
   const { readAssetPage } = await assetList();
   /** The assets of an answer that says there are no more. */
   const listed = (...assets) =>
-    readAssetPage({ assets, nextCursor: null })?.assets;
+    readAssetPage({ assets, containers: [], nextCursor: null })?.assets;
   assert.deepEqual(listed(), []);
   assert.deepEqual(listed(ASSET), [ASSET]);
   assert.deepEqual(readAsset({ asset: ASSET }), ASSET);
@@ -115,6 +116,10 @@ test("web: an answer about assets is read, or refused whole", async () => {
     { name: null },
     { categoryId: undefined },
     { placeId: undefined },
+    { containerId: undefined },
+    // In a place, or inside a cart: one of the two.
+    { placeId: null },
+    { containerId: "a-9" },
     { state: undefined },
     { brand: 1 },
     { model: undefined },
@@ -463,7 +468,7 @@ test("web: a failed save is explained next to the form", async () => {
   for (const [collection, message] of [
     [
       "assets",
-      "No se guardó: el activo, su categoría o su lugar ya no existe.",
+      "No se guardó: el activo, su categoría, su lugar o su carro ya no existe.",
     ],
     ["categories", "No se guardó: la categoría ya no existe."],
     ["places", "No se guardó: el lugar, o el que lo contiene, ya no existe."],

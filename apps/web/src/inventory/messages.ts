@@ -51,8 +51,58 @@ const RETIRED: SaveProblem = {
   message: "No se guardó: el activo está dado de baja y ya no se puede editar.",
 };
 
+/**
+ * The conflicts of a cart and of what is inside it: their reasons are how the
+ * API tells them apart (see the test that reads them from its source).
+ */
+const NOT_A_CART_REASON =
+  "The asset cannot hold others: a cart is a Material Mayor asset in a place, not retired nor deleted";
+const NOT_CONTAINABLE_REASON =
+  "An asset of Material Mayor cannot be inside a cart";
+const CART_KEEPS_GROUP_REASON = "A cart with contents must stay Material Mayor";
+const CART_BAJA_REASON =
+  "A cart with contents cannot be decommissioned until it is empty";
+const CART_DELETE_REASON =
+  "A cart with contents cannot be deleted until it is empty";
+const GROUP_HAS_CONTENTS_REASON =
+  "A category of assets inside carts cannot be Material Mayor";
+const GROUP_HAS_CARTS_REASON =
+  "A category of carts with contents must stay Material Mayor";
+
+const CART_CONFLICTS: Record<string, SaveProblem> = {
+  [NOT_A_CART_REASON]: {
+    field: "containerId",
+    message:
+      "Ese activo no puede contener otros: un carro es un activo de Material Mayor, en un lugar y sin baja.",
+  },
+  [NOT_CONTAINABLE_REASON]: {
+    field: "containerId",
+    message: "Un activo de Material Mayor no puede estar dentro de un carro.",
+  },
+  [CART_KEEPS_GROUP_REASON]: {
+    field: "categoryId",
+    message:
+      "Este carro tiene contenido: su categoría debe seguir siendo de Material Mayor.",
+  },
+  [GROUP_HAS_CONTENTS_REASON]: {
+    field: "group",
+    message:
+      "Hay activos de esta categoría dentro de carros: no puede ser de Material Mayor.",
+  },
+  [GROUP_HAS_CARTS_REASON]: {
+    field: "group",
+    message:
+      "Hay carros de esta categoría con contenido: debe seguir siendo de Material Mayor.",
+  },
+};
+
+/** What is said when what was asked of a cart waits for it to be emptied. */
+const EMPTY_IT_FIRST =
+  "el carro tiene contenido. Saque primero lo que hay dentro.";
+
 const GONE: Record<Collection, string> = {
-  assets: "No se guardó: el activo, su categoría o su lugar ya no existe.",
+  assets:
+    "No se guardó: el activo, su categoría, su lugar o su carro ya no existe.",
   categories: "No se guardó: la categoría ya no existe.",
   places: "No se guardó: el lugar, o el que lo contiene, ya no existe.",
   people:
@@ -127,6 +177,13 @@ export function saveProblem(
         error.reason === RETIRED_REASON
       )
         return RETIRED;
+      if (
+        (collection === "assets" || collection === "categories") &&
+        error instanceof ApiError &&
+        error.reason !== undefined &&
+        Object.hasOwn(CART_CONFLICTS, error.reason)
+      )
+        return CART_CONFLICTS[error.reason];
       return TAKEN[collection];
     default:
       return { message: `No se pudo guardar. ${serverProblem(error)}` };
@@ -179,9 +236,12 @@ export function decommissionProblem(error: unknown): string {
       return `${not}: ${FORBIDDEN}`;
     case 404:
       return `${not}: el activo ya no existe.`;
-    // The one conflict of this change.
+    // Two conflicts: a cart that still holds something, or an asset already
+    // retired.
     case 409:
-      return `${not}: el activo ya está dado de baja.`;
+      return error instanceof ApiError && error.reason === CART_BAJA_REASON
+        ? `${not}: ${EMPTY_IT_FIRST}`
+        : `${not}: el activo ya está dado de baja.`;
     default:
       return `No se pudo registrar la baja. ${serverProblem(error)}`;
   }
@@ -201,9 +261,11 @@ export function deleteProblem(error: unknown): string {
       return `${not}: ${FORBIDDEN}`;
     case 404:
       return `${not}: ya no existe.`;
-    // The one conflict of this change.
+    // Two conflicts: a cart that still holds something, or an asset retired.
     case 409:
-      return `${not}: está dado de baja y no se puede eliminar.`;
+      return error instanceof ApiError && error.reason === CART_DELETE_REASON
+        ? `${not}: ${EMPTY_IT_FIRST}`
+        : `${not}: está dado de baja y no se puede eliminar.`;
     default:
       return `No se pudo eliminar el activo. ${serverProblem(error)}`;
   }

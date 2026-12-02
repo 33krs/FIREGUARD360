@@ -9,6 +9,7 @@ import { ApiError, request } from "../api/http.ts";
 import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
 import { readAsset, type Asset } from "./assets/asset.ts";
 import {
+  NO_FILTERS,
   listQuery,
   readAssetPage,
   type AssetFilters,
@@ -98,6 +99,38 @@ export const assetListQuery = (
     ),
   getNextPageParam: ({ nextCursor }: { nextCursor: string | null }) =>
     nextCursor ?? undefined,
+});
+
+/** A safeguard, not a limit anyone is meant to reach: 50 assets a page. */
+const MAX_CART_PAGES = 20;
+
+/**
+ * The assets that may hold others: those of the categories of Material Mayor
+ * that were not given a baja (the API leaves those out), every page of them,
+ * for a form to choose among. One list is asked for each category, as the API
+ * filters by one.
+ */
+export const cartsQuery = (organizationId: string, categoryIds: string[]) => ({
+  queryKey: [...inventoryKey(organizationId), "assets", "carts", categoryIds],
+  queryFn: async (asking: Asking) => {
+    const carts: Asset[] = [];
+    for (const categoryId of categoryIds) {
+      let cursor: string | undefined;
+      for (let read = 0; read < MAX_CART_PAGES; read += 1) {
+        const query = listQuery({ ...NO_FILTERS, categoryId }, cursor);
+        // One page after the other: each says where the next one begins.
+        const page = await get(
+          asking,
+          `${address(organizationId, "assets")}${query}`,
+          readAssetPage,
+        );
+        carts.push(...page.assets);
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+    }
+    return carts;
+  },
 });
 
 /** The identifier comes from the address bar, so it is checked first. */
