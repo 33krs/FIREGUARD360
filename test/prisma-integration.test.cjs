@@ -44,6 +44,7 @@ const PROBES = [
   ["Asset list", "asset-list-probe.cjs"],
   ["Asset baja and deletion", "asset-decommission-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
+  ["People", "people-probe.cjs"],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],
