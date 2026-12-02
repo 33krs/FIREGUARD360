@@ -132,7 +132,7 @@ const REASON = "Dañada en el incendio\nSegunda línea";
      * Holds what is sent with that method to that address until the function
      * returned is called. Whatever else goes there is let through.
      */
-    const hold = async (url, method) => {
+    const hold = async (url, method, settle = true) => {
       let release;
       const held = new Promise((resolve) => (release = resolve));
       const handler = async (intercepted) => {
@@ -144,7 +144,7 @@ const REASON = "Dañada en el incendio\nSegunda línea";
       await page.route(url, handler);
       return async () => {
         release();
-        await quiet();
+        if (settle) await quiet();
         await page.unroute(url, handler);
       };
     };
@@ -233,7 +233,7 @@ const REASON = "Dañada en el incendio\nSegunda línea";
     const yesterday = await clock(1);
     await day.fill(yesterday);
     await reason.fill(REASON);
-    const release_ = await hold(`${API(bought)}/decommission`, "POST");
+    const release_ = await hold(`${API(bought)}/decommission`, "POST", false);
     // Both in one task, before the screen can show that it is sending.
     await page
       .getByRole("form", { name: "Dar de baja este activo" })
@@ -243,8 +243,14 @@ const REASON = "Dañada en el incendio\nSegunda línea";
       });
     await says("Registrando…");
     await again(button("Registrando…"));
+    // The asset is read again after the baja; while it is, the form is still
+    // there and cannot be sent again, nor closed as if nothing had happened.
+    const releaseReading = await hold(API(bought), "GET");
     await release_();
     await says(RECORDED);
+    assert.equal(await button("Baja registrada").isDisabled(), true);
+    assert.equal(await button("Cancelar").isDisabled(), true);
+    await releaseReading();
     await takesFocus(page.getByRole("status"));
     await quiet();
     assert.deepEqual(sentFor(bought), [`POST ${bought.id}/decommission`]);

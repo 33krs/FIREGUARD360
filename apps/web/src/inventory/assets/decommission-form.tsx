@@ -154,17 +154,21 @@ export function DecommissionForm({
           type="submit"
           variant="destructive"
           className="h-10"
-          disabled={busy}
+          disabled={busy || retire.isSuccess}
           focusableWhenDisabled
         >
-          {busy ? "Registrando…" : "Dar de baja"}
+          {busy
+            ? "Registrando…"
+            : retire.isSuccess
+              ? "Baja registrada"
+              : "Dar de baja"}
         </Button>
         <Button
           type="button"
           variant="outline"
           className="h-10"
           onClick={cancel}
-          disabled={busy}
+          disabled={busy || retire.isSuccess}
         >
           Cancelar
         </Button>

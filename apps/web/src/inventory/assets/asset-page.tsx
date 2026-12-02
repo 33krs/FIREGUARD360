@@ -48,7 +48,13 @@ function details(
     ...(asset.state === "DE_BAJA"
       ? ([
           ["Fecha de la baja", formatDay(asset.decommissionedOn ?? null)],
-          ["Motivo de la baja", asset.decommissionReason ?? NO_DATA],
+          [
+            "Motivo de la baja",
+            // A reason may take more than one line.
+            <span key="reason" className="whitespace-pre-line">
+              {asset.decommissionReason ?? NO_DATA}
+            </span>,
+          ],
         ] satisfies [string, ReactNode][])
       : []),
   ];
@@ -99,7 +105,7 @@ export function AssetPage() {
         ).map(([term, value]) => (
           <div key={term}>
             <dt className="text-sm text-muted-foreground">{term}</dt>
-            <dd className="wrap-anywhere whitespace-pre-line">{value}</dd>
+            <dd className="wrap-anywhere">{value}</dd>
           </div>
         ))}
       </dl>
