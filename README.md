@@ -334,18 +334,29 @@ comparten un mismo origen, porque la API solo acepta cambios que vengan de
 Dentro de una organización, la página de inicio es la lista de activos. Las
 direcciones siguientes parten de `/organizaciones/:organizationId`:
 
-- Activos: la lista en la raíz, con los 50 más recientes; `activos/nuevo`,
-  `activos/:assetId` y `activos/:assetId/editar`.
+- Activos: la lista en la raíz; `activos/nuevo`, `activos/:assetId` y
+  `activos/:assetId/editar`.
 - Categorías, por grupo: `categorias`, `categorias/nueva` y
   `categorias/:categoryId/editar`.
 - Lugares, en árbol: `lugares`, `lugares/nuevo` y `lugares/:placeId/editar`.
+
+La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
+trae los siguientes. Se busca por código, nombre o número de serie, sin
+distinguir mayúsculas ni tildes, y se filtra por categoría, lugar (que incluye
+los lugares que contiene) y estado; sin filtro de estado no aparecen los
+activos `DE_BAJA`. Lo que se pide queda en la dirección, por ejemplo
+`?buscar=pitón&categoria=…&lugar=…&estado=de-baja` (`operativo`,
+`en-mantencion` o `de-baja`), así que puede guardarse, compartirse y volver
+atrás. Lo que la dirección diga y no pueda pedirse, como un identificador
+inválido o un estado desconocido, se ignora; una búsqueda de más de 100
+caracteres o de más de 8 palabras distintas se avisa y no se envía.
 
 Solo `Administrador` y `EncargadoMaterial` ven las acciones para crear y editar,
 y la API rechaza de todos modos los cambios de los demás roles. Un activo
 `DE_BAJA` no se puede editar. Las fechas son días de calendario, sin zona
 horaria, y se muestran como `DD-MM-AAAA`; los montos son pesos chilenos enteros.
 La web no guarda datos de la sesión ni del inventario en `localStorage` ni
-`sessionStorage`. Todavía no permite eliminar, dar de baja, buscar ni filtrar.
+`sessionStorage`. Todavía no permite eliminar ni dar de baja.
 
 Antes de cada guardado, la web comprueba que la sesión siga siendo de la cuenta
 que muestra la pantalla, porque otra ventana del navegador puede haberla
