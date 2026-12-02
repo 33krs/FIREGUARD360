@@ -96,6 +96,8 @@ const without = (record, field) =>
       state: "OPERATIVO",
     });
     const empty = {
+      // In a place, not inside a cart.
+      containerId: null,
       brand: null,
       model: null,
       serialNumber: null,
@@ -108,6 +110,8 @@ const without = (record, field) =>
     // Every limit of the ranges, to see that it comes back as sent.
     const full = {
       ...required("BX-04"),
+      // It is in a place, not inside a cart.
+      containerId: null,
       brand: "Elkhart",
       model: "Chief 4000",
       serialNumber: "SN-1",

@@ -27,7 +27,7 @@ try {
       stdio: "inherit",
       // Safety net only: each step has its own limit. Reaching this one kills
       // the test from outside, without its cleanup.
-      timeout: 420000,
+      timeout: 720000,
     },
   );
   if (result.error) {

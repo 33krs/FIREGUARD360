@@ -13,7 +13,7 @@ const MODELS = {
   },
   Asset: {
     fields: Prisma.AssetScalarFieldEnum,
-    compound: [],
+    compound: ["organizationId_id"],
     owned: true,
   },
   AuditEvent: {

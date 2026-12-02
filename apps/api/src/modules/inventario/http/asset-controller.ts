@@ -33,11 +33,15 @@ import {
   AssetCodeTaken,
   AssetDecommissioned,
   AssetNotFound,
+  CartHasContents,
+  ContainerNotFound,
   createAsset,
   decommissionAsset,
   deleteAsset,
   InvalidAsset,
   listAssets,
+  NotACart,
+  NotContainable,
   readAsset,
   regenerateQrToken,
   updateAsset,
@@ -56,10 +60,17 @@ function refusal(error: unknown): unknown {
   if (
     error instanceof AssetNotFound ||
     error instanceof CategoryNotFound ||
-    error instanceof PlaceNotFound
+    error instanceof PlaceNotFound ||
+    error instanceof ContainerNotFound
   )
     return new NotFoundException();
-  if (error instanceof AssetCodeTaken || error instanceof AssetDecommissioned)
+  if (
+    error instanceof AssetCodeTaken ||
+    error instanceof AssetDecommissioned ||
+    error instanceof NotACart ||
+    error instanceof NotContainable ||
+    error instanceof CartHasContents
+  )
     return new ConflictException(error.message);
   return error;
 }

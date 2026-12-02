@@ -57,6 +57,33 @@ export class AssetDecommissioned extends Error {
   }
 }
 
+/** The cart named is not an asset of the organization, or was deleted. */
+export class ContainerNotFound extends Error {}
+
+/** The asset named cannot hold others: see `assertCanBeInside`. */
+export class NotACart extends Error {
+  constructor() {
+    super(
+      "The asset cannot hold others: a cart is a Material Mayor asset in a place, not retired nor deleted",
+    );
+  }
+}
+
+/** Material Mayor is not put inside a cart. */
+export class NotContainable extends Error {
+  constructor() {
+    super("An asset of Material Mayor cannot be inside a cart");
+  }
+}
+
+/** A cart with contents is kept as it is until it is emptied. */
+export class CartHasContents extends Error {
+  /** Says what was asked for, which differs between the routes. */
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 // Read committed: each check made after the lock must see what the previous
 // holder committed. The limits let a burst of changes wait for it.
 const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
@@ -70,6 +97,7 @@ const SELECT = {
   name: true,
   categoryId: true,
   placeId: true,
+  containerId: true,
   state: true,
   brand: true,
   model: true,
@@ -95,7 +123,10 @@ const SELECT_WITH_TOKEN = { ...SELECT, qrToken: true } as const;
 /** What an asset records, as the API answers it and the audit keeps it. */
 type AssetRecord = Omit<AssetValues, "state"> & {
   categoryId: string;
-  placeId: string;
+  /** Where it is, or null when it is inside a cart: one of the two. */
+  placeId: string | null;
+  /** The cart it is inside, which gives it its place. */
+  containerId: string | null;
   state: AssetState;
 };
 
@@ -122,6 +153,7 @@ function toRecord(row: Row): AssetRecord {
     name: row.name,
     categoryId: row.categoryId,
     placeId: row.placeId,
+    containerId: row.containerId,
     state: row.state,
     brand: row.brand,
     model: row.model,
@@ -170,6 +202,9 @@ function identifier(sent: unknown): string | undefined {
   return id;
 }
 
+/** A place or a cart, which can also be said to be none. */
+const location = (sent: unknown) => (sent === null ? null : identifier(sent));
+
 /** The fields sent, as stored. */
 function validChanges(
   sent: Readonly<Record<string, unknown>>,
@@ -177,29 +212,57 @@ function validChanges(
   const values = assetValues(sent);
   if (!values) throw new InvalidAsset();
   const categoryId = identifier(sent.categoryId);
-  const placeId = identifier(sent.placeId);
+  const placeId = location(sent.placeId);
+  const containerId = location(sent.containerId);
   return {
     ...values,
     ...(categoryId && { categoryId }),
-    ...(placeId && { placeId }),
+    ...(placeId !== undefined && { placeId }),
+    ...(containerId !== undefined && { containerId }),
   };
 }
 
-function assertConsistent({ cost, residualValue }: AssetRecord): void {
+/**
+ * A place and a cart exclude each other: sending the one leaves the other
+ * empty, unless it was sent too, which is refused by `assertConsistent`.
+ */
+function leaving({ placeId, containerId }: Partial<AssetRecord>) {
+  if (typeof placeId === "string" && containerId === undefined)
+    return { containerId: null };
+  if (typeof containerId === "string" && placeId === undefined)
+    return { placeId: null };
+  return {};
+}
+
+function assertConsistent({
+  cost,
+  residualValue,
+  placeId,
+  containerId,
+}: AssetRecord): void {
   if (!amountsAgree(cost, residualValue)) throw new InvalidAsset();
+  // In a place or inside a cart, never both and never neither.
+  if ((placeId === null) === (containerId === null)) throw new InvalidAsset();
 }
 
 /** A new asset: what is required must be sent, the rest starts empty. */
 function newRecord(sent: Readonly<Record<string, unknown>>): AssetRecord {
-  const { code, name, categoryId, placeId, state, ...rest } =
-    validChanges(sent);
-  if (!code || !name || !categoryId || !placeId || !state)
-    throw new InvalidAsset();
+  const {
+    code,
+    name,
+    categoryId,
+    placeId = null,
+    containerId = null,
+    state,
+    ...rest
+  } = validChanges(sent);
+  if (!code || !name || !categoryId || !state) throw new InvalidAsset();
   const record: AssetRecord = {
     code,
     name,
     categoryId,
     placeId,
+    containerId,
     state,
     brand: null,
     model: null,
@@ -219,7 +282,7 @@ function newRecord(sent: Readonly<Record<string, unknown>>): AssetRecord {
 async function assertReferences(
   tx: Pick<OrganizationTransaction, "category" | "place">,
   organizationId: string,
-  { categoryId, placeId }: { categoryId?: string; placeId?: string },
+  { categoryId, placeId }: { categoryId?: string; placeId?: string | null },
 ): Promise<void> {
   if (categoryId) {
     const category = await tx.category.findFirst({
@@ -229,6 +292,60 @@ async function assertReferences(
     if (!category) throw new CategoryNotFound();
   }
   if (placeId) await assertPlaceExists(tx, organizationId, placeId);
+}
+
+/** The group of the assets that can hold others, which are the carts. */
+const CART_GROUP = "MaterialMayor";
+
+async function groupOf(
+  tx: Pick<OrganizationTransaction, "category">,
+  organizationId: string,
+  categoryId: string,
+) {
+  const category = await tx.category.findFirst({
+    where: { id: categoryId, organizationId },
+    select: { group: true },
+  });
+  return category?.group;
+}
+
+/**
+ * Refuse a cart that cannot hold an asset of that category. A cart is a live
+ * asset of Material Mayor that is in a place, so never inside another; and what
+ * it holds is not Material Mayor. The database holds the same rules. Call with
+ * the organization locked, so that no change comes between.
+ */
+async function assertCanBeInside(
+  tx: Pick<OrganizationTransaction, "asset" | "category">,
+  organizationId: string,
+  categoryId: string,
+  containerId: string,
+): Promise<void> {
+  if ((await groupOf(tx, organizationId, categoryId)) === CART_GROUP)
+    throw new NotContainable();
+  const cart = await tx.asset.findFirst({
+    where: { id: containerId, organizationId, deletedAt: null },
+    select: { categoryId: true, containerId: true, state: true },
+  });
+  if (!cart) throw new ContainerNotFound();
+  if (
+    cart.state === "DE_BAJA" ||
+    cart.containerId !== null ||
+    (await groupOf(tx, organizationId, cart.categoryId)) !== CART_GROUP
+  )
+    throw new NotACart();
+}
+
+/** Whether something not deleted is inside the asset. */
+async function hasContents(
+  tx: Pick<OrganizationTransaction, "asset">,
+  assetId: string,
+): Promise<boolean> {
+  const inside = await tx.asset.findFirst({
+    where: { containerId: assetId, deletedAt: null },
+    select: { id: true },
+  });
+  return inside !== null;
 }
 
 /** Call with the organization locked, so no one takes the code meanwhile. */
@@ -265,6 +382,8 @@ interface AssetListQuery {
   words: string[];
   categoryId?: string;
   placeId?: string;
+  /** What is inside this cart. */
+  containerId?: string;
   state?: AssetState;
   cursor?: { createdAt: Date; id: string };
 }
@@ -300,6 +419,9 @@ function readListQuery(
     ...(sent.placeId !== undefined && {
       placeId: identifier(queryText(sent.placeId)),
     }),
+    ...(sent.containerId !== undefined && {
+      containerId: identifier(queryText(sent.containerId)),
+    }),
     ...(state !== undefined && { state: state as AssetState }),
     ...(cursor && { cursor }),
   };
@@ -324,6 +446,30 @@ async function placeAndInside(
 }
 
 /**
+ * The carts in those places that have something inside. What is inside has no
+ * place of its own, so it is found by its cart.
+ */
+async function cartsIn(
+  tx: Pick<OrganizationTransaction, "asset">,
+  places: string[],
+): Promise<string[]> {
+  if (places.length === 0) return [];
+  const held = await tx.asset.findMany({
+    where: { containerId: { not: null }, deletedAt: null },
+    select: { containerId: true },
+  });
+  const ids = [
+    ...new Set(held.flatMap(({ containerId }) => containerId ?? [])),
+  ];
+  if (ids.length === 0) return [];
+  const carts = await tx.asset.findMany({
+    where: { id: { in: ids }, placeId: { in: places } },
+    select: { id: true },
+  });
+  return carts.map(({ id }) => id);
+}
+
+/**
  * A page of the assets of the organization, newest first, without the deleted
  * ones, nor the DE_BAJA unless that state is asked for. `nextCursor` is where
  * the following page starts, or null when this was the last.
@@ -334,13 +480,15 @@ export async function listAssets(
   sent: Readonly<Record<string, unknown>> = {},
 ) {
   const query = readListQuery(sent);
-  const rows = await inOrganization(
+  const { rows, containers } = await inOrganization(
     db,
     organizationId,
     async (tx) => {
       const places = query.placeId
         ? await placeAndInside(tx, query.placeId)
         : undefined;
+      // What is inside a cart is where the cart is.
+      const carts = places ? await cartsIn(tx, places) : [];
       const { cursor } = query;
       const and = [
         ...query.words.map((word) => ({
@@ -357,12 +505,21 @@ export async function listAssets(
             ]
           : []),
       ];
-      return tx.asset.findMany({
+      const found = await tx.asset.findMany({
         where: {
           deletedAt: null,
           state: query.state ?? { not: "DE_BAJA" },
           ...(query.categoryId && { categoryId: query.categoryId }),
-          ...(places && { placeId: { in: places } }),
+          ...(query.containerId && { containerId: query.containerId }),
+          ...(places &&
+            (carts.length === 0
+              ? { placeId: { in: places } }
+              : {
+                  OR: [
+                    { placeId: { in: places } },
+                    { containerId: { in: carts } },
+                  ],
+                })),
           ...(and.length > 0 && { AND: and }),
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -370,6 +527,22 @@ export async function listAssets(
         take: LISTED + 1,
         select: SELECT_LISTED,
       });
+      // The carts of this page, so that it can say where each asset is.
+      const held = [
+        ...new Set(
+          found
+            .slice(0, LISTED)
+            .flatMap(({ containerId }) => containerId ?? []),
+        ),
+      ];
+      const containers =
+        held.length === 0
+          ? []
+          : await tx.asset.findMany({
+              where: { id: { in: held } },
+              select: { id: true, code: true, name: true, placeId: true },
+            });
+      return { rows: found, containers };
     },
     WAIT_LIMITS,
   );
@@ -377,6 +550,7 @@ export async function listAssets(
   const last = page.at(-1);
   return {
     assets: page.map(view),
+    containers,
     nextCursor:
       rows.length > LISTED && last
         ? encodeCursor(last.createdAt, last.id)
@@ -434,6 +608,13 @@ export async function createAsset(db: PrismaClient, input: AssetChange) {
         await lockOrganization(tx, organizationId);
         await assertStillManagesInventory(tx, organizationId, actorAccountId);
         await assertReferences(tx, organizationId, record);
+        if (record.containerId)
+          await assertCanBeInside(
+            tx,
+            organizationId,
+            record.categoryId,
+            record.containerId,
+          );
         await assertCodeFree(tx, record.code);
         const row = await tx.asset.create({
           data: { organizationId, qrToken, ...toColumns(record) },
@@ -478,7 +659,11 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
           "A decommissioned asset cannot be edited",
         );
       const before = toRecord(current);
-      const after: AssetRecord = { ...before, ...changes };
+      const after: AssetRecord = {
+        ...before,
+        ...changes,
+        ...leaving(changes),
+      };
       assertConsistent(after);
       const fields = Object.keys(after) as (keyof AssetRecord)[];
       if (fields.every((field) => after[field] === before[field]))
@@ -489,6 +674,25 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
         }),
         ...(after.placeId !== before.placeId && { placeId: after.placeId }),
       });
+      const recategorized = after.categoryId !== before.categoryId;
+      if (
+        after.containerId &&
+        (after.containerId !== before.containerId || recategorized)
+      )
+        await assertCanBeInside(
+          tx,
+          organizationId,
+          after.categoryId,
+          after.containerId,
+        );
+      if (
+        recategorized &&
+        (await groupOf(tx, organizationId, after.categoryId)) !== CART_GROUP &&
+        (await hasContents(tx, assetId))
+      )
+        throw new CartHasContents(
+          "A cart with contents must stay Material Mayor",
+        );
       await assertCodeFree(tx, after.code, assetId);
       const row = await tx.asset.update({
         where: { id: assetId },
@@ -556,6 +760,21 @@ export async function regenerateQrToken(
   );
 }
 
+/** Where an asset leaves to when its cart no longer holds it: the cart's place. */
+async function releasedFrom(
+  tx: Pick<OrganizationTransaction, "asset">,
+  organizationId: string,
+  containerId: string,
+) {
+  const cart = await tx.asset.findFirst({
+    where: { id: containerId, organizationId },
+    select: { placeId: true },
+  });
+  // The database does not let a cart be without a place, nor inside another.
+  if (!cart?.placeId) throw new Error("A cart has no place");
+  return { containerId: null, placeId: cart.placeId };
+}
+
 /**
  * Retire the asset for good, on the day and for the reason sent: it stays in
  * the history and keeps its code, but it is not changed any more. The day has
@@ -579,17 +798,27 @@ export async function decommissionAsset(
       const current = await findAsset(tx, organizationId, assetId);
       if (current.state === "DE_BAJA")
         throw new AssetDecommissioned("The asset is already decommissioned");
+      if (await hasContents(tx, assetId))
+        throw new CartHasContents(
+          "A cart with contents cannot be decommissioned until it is empty",
+        );
       const allowed = allowsDecommissionOn(decommission.decommissionedOn, {
         today: clock().toISOString().slice(0, 10),
         acquisitionDate: day(current.acquisitionDate),
       });
       if (!allowed) throw new InvalidAsset();
+      // A baja is final, so what is inside a cart is taken out of it, to the
+      // cart's place, in the same change.
+      const released = current.containerId
+        ? await releasedFrom(tx, organizationId, current.containerId)
+        : undefined;
       const row = await tx.asset.update({
         where: { id: assetId },
         data: {
           state: "DE_BAJA",
           decommissionedOn: date(decommission.decommissionedOn),
           decommissionReason: decommission.decommissionReason,
+          ...released,
         },
         select: SELECT,
       });
@@ -598,8 +827,11 @@ export async function decommissionAsset(
         actorAccountId,
         action: "asset.decommissioned",
         entityId: assetId,
-        before: { state: current.state },
-        after: { state: "DE_BAJA", ...decommission },
+        before: {
+          state: current.state,
+          ...(current.containerId && { containerId: current.containerId }),
+        },
+        after: { state: "DE_BAJA", ...decommission, ...released },
       });
       return view(row);
     },
@@ -617,9 +849,10 @@ interface AssetDeletion {
 /**
  * Delete an asset that was registered by mistake: it is no longer listed,
  * read or scanned, and its code can be used again. One that was retired is not
- * a mistake and stays in the history. Later deliveries add what an asset must
- * not have to be deleted (movements, maintenance, contents). The caller must
- * authorize first; it is checked again once locked.
+ * a mistake and stays in the history. Nor is a cart that has contents. Later
+ * deliveries add what else an asset must not have to be deleted (movements,
+ * maintenance). The caller must authorize first; it is checked again once
+ * locked.
  */
 export async function deleteAsset(
   db: PrismaClient,
@@ -637,6 +870,10 @@ export async function deleteAsset(
       if (current.state === "DE_BAJA")
         throw new AssetDecommissioned(
           "A decommissioned asset cannot be deleted",
+        );
+      if (await hasContents(tx, assetId))
+        throw new CartHasContents(
+          "A cart with contents cannot be deleted until it is empty",
         );
       await tx.asset.update({
         where: { id: assetId },

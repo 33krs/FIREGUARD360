@@ -27,6 +27,7 @@ import {
 } from "../../../common/json-request";
 import { canonicalOrganizationId as canonicalUuid } from "../../../common/organization-scope";
 import {
+  CategoryGroupInUse,
   CategoryNameTaken,
   CategoryNotFound,
   createCategory,
@@ -46,7 +47,7 @@ function refusal(error: unknown): unknown {
   if (error instanceof InvalidCategoryName)
     return new BadRequestException("Invalid request");
   if (error instanceof CategoryNotFound) return new NotFoundException();
-  if (error instanceof CategoryNameTaken)
+  if (error instanceof CategoryNameTaken || error instanceof CategoryGroupInUse)
     return new ConflictException(error.message);
   return error;
 }

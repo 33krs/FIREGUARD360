@@ -20,7 +20,9 @@ type AssetSnapshot = {
   code: string;
   name: string;
   categoryId: string;
-  placeId: string;
+  /** In a place or inside a cart, never both: the other is null. */
+  placeId: string | null;
+  containerId: string | null;
   state: AssetState;
   brand: string | null;
   model: string | null;
@@ -130,15 +132,20 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       actorAccountId: string;
     }
   | {
-      /** For good: what changes is the state, the day and the reason. */
+      /**
+       * For good: what changes is the state, the day and the reason. What was
+       * inside a cart is taken out to the cart's place, and both are recorded.
+       */
       action: "asset.decommissioned";
       actorAccountId: string;
-      before: { state: AssetState };
+      before: { state: AssetState; containerId?: string };
       after: {
         state: "DE_BAJA";
         /** `YYYY-MM-DD`. */
         decommissionedOn: string;
         decommissionReason: string;
+        containerId?: null;
+        placeId?: string;
       };
     }
   | {

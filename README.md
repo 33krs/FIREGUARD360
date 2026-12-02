@@ -207,7 +207,10 @@ el mismo se comparan en minúsculas.
 `POST categories`, con `group` y `name`, crea una. `PATCH categories/:categoryId`
 cambia el nombre, el grupo o ambos. Los grupos son fijos: `MaterialMayor`
 (Material Mayor), `MaterialMenor` (Material Menor) y `EppEra` (EPP y ERA). El
-nombre es único en la organización sin distinguir mayúsculas (409). Cada
+nombre es único en la organización sin distinguir mayúsculas (409). El grupo
+no cambia bajo los carros: una categoría de carros que tienen contenido sigue
+siendo `MaterialMayor`, y una categoría de activos que están dentro de un carro
+no pasa a serlo (409 en ambos casos; lo eliminado no cuenta). Cada
 organización parte con esta lista, que puede modificar:
 
 - Material Mayor: Carro bomba, Carro escala, Unidad de rescate y Vehículo.
@@ -244,7 +247,7 @@ Los activos usan la misma dirección base, con las mismas condiciones de acceso.
 `GET assets` lista los activos, del más reciente al más antiguo, y
 `GET assets/:assetId` entrega uno; los eliminados no aparecen y responden 404.
 `POST assets` crea uno y exige `code`,
-`name`, `categoryId`, `placeId` y `state`. `PATCH assets/:assetId` cambia solo
+`name`, `categoryId` y `state`, más `placeId` o `containerId`. `PATCH assets/:assetId` cambia solo
 los campos enviados, y las reglas se aplican al activo que resulta. Los demás
 campos son opcionales y `null` los vacía. La auditoría registra el activo
 completo, antes y después de cada cambio.
@@ -260,20 +263,32 @@ completo, antes y después de cada cambio.
 - `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
   es 0 si no se indica, no supera el costo y sin costo debe ser 0.
 - `usefulLifeMonths`: meses, un número entero mayor que 0.
+- `placeId` y `containerId`: un activo está en un lugar o dentro de un carro,
+  nunca en ambos ni en ninguno (400). Enviar uno saca al activo del otro: pasar
+  `placeId` lo saca del carro, y pasar `containerId` lo saca del lugar. Un carro
+  es un activo de una categoría de `MaterialMayor`, que está en un lugar y no
+  está eliminado ni `DE_BAJA` (409 si no lo es; 404 si no existe, está eliminado
+  o es de otra organización). Lo que va dentro de un carro no es `MaterialMayor`
+  (409), de modo que un carro nunca está dentro de otro. Lo que está dentro no
+  tiene lugar propio: está donde está el carro, y mover el carro lo mueve.
 
-`GET assets` responde `{ "assets": [...], "nextCursor": ... }` con hasta 50
+`GET assets` responde `{ "assets": [...], "containers": [...], "nextCursor": ... }` con hasta 50
 activos por página. `nextCursor` es un texto opaco que se envía como `cursor`
 para pedir la página siguiente, y es `null` en la última. El orden es fijo
 (fecha de registro y luego identificador), de modo que ningún activo se repite
 ni se omite entre páginas, aunque se agreguen o eliminen otros mientras tanto.
-Todos los parámetros son opcionales y se combinan:
+`containers` trae `id`, `code`, `name` y `placeId` de los carros de los activos
+de la página, para decir dónde está cada uno. Todos los parámetros son
+opcionales y se combinan:
 
 - `q`: el texto que se busca en el código, el nombre y el número de serie, sin
   distinguir mayúsculas ni tildes (`piton` encuentra «Pitón»; `ñ` se busca como
   `n`). Se separa en palabras y el activo debe tenerlas todas, en cualquier
   orden. Hasta 100 caracteres y 8 palabras; `%` y `_` se buscan como caracteres.
 - `categoryId`: la categoría.
-- `placeId`: el lugar, e incluye los lugares que están dentro de él.
+- `placeId`: el lugar, e incluye los lugares que están dentro de él y lo que
+  está dentro de los carros de esos lugares.
+- `containerId`: lo que está dentro de ese carro.
 - `state`: `OPERATIVO`, `EN_MANTENCION` o `DE_BAJA`. Sin este parámetro la lista
   no incluye los activos `DE_BAJA`.
 - `cursor`: el `nextCursor` de la página anterior.
@@ -308,7 +323,9 @@ cambios.
   cumple estas reglas responde 400 y no cambia nada. El activo se conserva en el
   historial y en los listados que piden el estado `DE_BAJA`, y su código sigue
   ocupado. La auditoría registra `asset.decommissioned` con el estado anterior,
-  el día y el motivo.
+  el día y el motivo. Un carro con contenido no se da de baja hasta vaciarlo
+  (409). La baja de lo que está dentro de un carro lo saca de él, al lugar del
+  carro, en el mismo cambio, y la auditoría registra ambos.
 - Un activo `DE_BAJA` no se edita (409), no recibe un QR nuevo (409), no se da
   de baja otra vez (409) ni se elimina (409). Su QR sigue leyéndose. La base de
   datos lo hace cumplir con un disparador: ninguna instrucción `UPDATE` puede
@@ -319,12 +336,23 @@ cambios.
   responde 200 con `{ "deleted": true }`. Deja de aparecer en la lista, en su
   página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
   baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
-  Las entregas siguientes agregarán sus propias condiciones (movimientos,
-  mantenciones, contenido). La auditoría registra `asset.deleted` con el activo
-  tal como era.
+  Tampoco un carro con contenido, hasta vaciarlo (409). Las entregas siguientes
+  agregarán sus propias condiciones (movimientos, mantenciones). La auditoría
+  registra `asset.deleted` con el activo tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
 asigna tokens, así que desde esa migración ya no puede crear activos.
+
+La migración `9g_asset_containers` agrega `containerId` y deja `placeId`
+opcional; ningún activo existente cambia, porque todos están en un lugar. La
+base de datos hace cumplir las reglas de los carros con restricciones y
+disparadores (un lugar o un carro, un carro vivo de `MaterialMayor`, un carro
+con contenido que no se da de baja, no se elimina ni cambia de grupo), de modo
+que valen también para lo que llegue a la tabla por otra vía. Los disparadores
+no bloquean: cuando dos cambios simultáneos pasan por la tabla sin la API, no
+los ordenan. Eso lo hace el bloqueo de la organización, que toman todas las
+rutas de la API. Una versión anterior de la API no entiende a un activo sin
+lugar: aplique la migración y la API nueva juntas.
 
 `GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
 organización: exige una sesión válida y responde `organizationId` y `assetId`
