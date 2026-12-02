@@ -327,6 +327,11 @@ test(
           "web-asset-end-browser-probe.cjs",
           { limit: 120000 },
         ],
+        [
+          "Web people browser",
+          "web-people-browser-probe.cjs",
+          { limit: 120000 },
+        ],
         ["Web QR browser", "web-qr-browser-probe.cjs", { limit: 120000 }],
         [
           "Web QR scan browser",
