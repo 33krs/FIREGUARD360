@@ -314,6 +314,11 @@ test(
           "web-inventory-browser-probe.cjs",
           { limit: 120000 },
         ],
+        [
+          "Web asset list browser",
+          "web-asset-list-browser-probe.cjs",
+          { limit: 120000 },
+        ],
         ["Web QR browser", "web-qr-browser-probe.cjs", { limit: 120000 }],
         [
           "Web QR scan browser",
