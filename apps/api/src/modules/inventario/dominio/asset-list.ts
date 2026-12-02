@@ -24,7 +24,7 @@ export function foldForSearch(text: string): string {
 
 /**
  * What an asset is found by: its code, its name and its serial number, folded.
- * It is stored with the asset (the migration `9d_asset_list` writes the same for
+ * It is stored with the asset (the migration `9d_asset_search_key` writes the same for
  * those that already existed) and must be written again whenever one changes.
  */
 export function assetSearchKey(asset: {
