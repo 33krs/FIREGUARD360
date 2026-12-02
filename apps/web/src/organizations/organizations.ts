@@ -13,6 +13,12 @@ const INVENTORY_MANAGERS = new Set(["Administrador", "EncargadoMaterial"]);
 export const canManageInventory = (role: string) =>
   INVENTORY_MANAGERS.has(role);
 
+/**
+ * Only the administrator may read the members (`users:manage`), so only they
+ * are offered to link a person with one; the API decides, this only offers.
+ */
+export const canLinkMembers = (role: string) => role === "Administrador";
+
 /** A role the web does not know yet is shown as the API names it. */
 export const roleLabel = (role: string) => ROLE_LABELS.get(role) ?? role;
 

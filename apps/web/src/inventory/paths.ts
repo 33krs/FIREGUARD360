@@ -5,6 +5,7 @@ export function inventoryPaths(organizationId: string) {
   const assets = organizationPath(organizationId);
   const categories = `${assets}/categorias`;
   const places = `${assets}/lugares`;
+  const people = `${assets}/personas`;
   return {
     assets,
     newAsset: `${assets}/activos/nuevo`,
@@ -17,5 +18,8 @@ export function inventoryPaths(organizationId: string) {
     newPlace: `${places}/nuevo`,
     newPlaceInside: (id: string) => `${places}/nuevo?dentro=${id}`,
     editPlace: (id: string) => `${places}/${id}/editar`,
+    people,
+    newPerson: `${people}/nueva`,
+    editPerson: (id: string) => `${people}/${id}/editar`,
   };
 }
