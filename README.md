@@ -356,7 +356,18 @@ y la API rechaza de todos modos los cambios de los demás roles. Un activo
 `DE_BAJA` no se puede editar. Las fechas son días de calendario, sin zona
 horaria, y se muestran como `DD-MM-AAAA`; los montos son pesos chilenos enteros.
 La web no guarda datos de la sesión ni del inventario en `localStorage` ni
-`sessionStorage`. Todavía no permite eliminar ni dar de baja.
+`sessionStorage`.
+
+En la página de un activo, quien administra el inventario puede darlo de baja o
+eliminarlo; ambas acciones piden confirmación en la misma página. La baja pide
+la fecha (de hoy hacia atrás, y no antes de la adquisición) y el motivo (hasta
+500 caracteres, con al menos uno visible); es definitiva, y después la página
+muestra la fecha y el motivo y ya no ofrece editar, generar otro código ni
+eliminar. La eliminación es para un activo registrado por error: lo quita de los
+listados y de la página, y su código puede volver a usarse. Mientras una de las
+dos está en curso, la página del activo no ofrece la otra. La fecha de hoy es la
+del reloj del navegador, y el servidor compara con la suya (UTC): si la
+diferencia hace que la rechace, la web avisa que el servidor no aceptó la fecha.
 
 Antes de cada guardado, la web comprueba que la sesión siga siendo de la cuenta
 que muestra la pantalla, porque otra ventana del navegador puede haberla

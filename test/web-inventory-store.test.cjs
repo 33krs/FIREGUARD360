@@ -629,3 +629,97 @@ test("web: a read still on its way cannot bring a replaced code back", async (t)
   await turn();
   assert.equal(client.getQueryData(queryKey).qrToken, undefined);
 });
+
+const RETIRED = {
+  ...ASSET,
+  state: "DE_BAJA",
+  decommissionedOn: "2026-01-01",
+  decommissionReason: "Retirado",
+};
+const BAJA = { decommissionedOn: "2026-01-01", decommissionReason: "Retirado" };
+const retire = async (client) => {
+  const { decommissionAsset } = await store();
+  return decommissionAsset(client, ORG, {
+    account: "a-1",
+    assetId: ID,
+    body: BAJA,
+  });
+};
+const remove = async (client) => {
+  const { deleteAsset } = await store();
+  return deleteAsset(client, ORG, { account: "a-1", assetId: ID });
+};
+
+test("web: a baja is sent to its asset, in the name of the screen's account", async (t) => {
+  const client = await watching(t);
+  const asked = signedIn(t, () => answer(200, { asset: RETIRED }));
+  assert.deepEqual(await retire(client), RETIRED);
+  assert.deepEqual(routes(asked), [
+    "GET /api/v1/session",
+    `POST ${ROUTE}/assets/${ID}/decommission`,
+  ]);
+  assert.equal(asked[1].init.headers["content-type"], "application/json");
+  assert.deepEqual(JSON.parse(asked[1].init.body), BAJA);
+  // The browser has another account now: nothing is sent.
+  const other = server(t, () => answer(200, BETO));
+  await assert.rejects(retire(client), { name: "NotSent" });
+  assert.deepEqual(sentToTheInventory(other), []);
+});
+
+test("web: a deletion is sent to its asset, in the name of the screen's account", async (t) => {
+  const client = await watching(t);
+  const asked = signedIn(t, () => answer(200, { deleted: true }));
+  assert.equal(await remove(client), undefined);
+  assert.deepEqual(routes(asked), [
+    "GET /api/v1/session",
+    `DELETE ${ROUTE}/assets/${ID}`,
+  ]);
+  assert.equal(asked[1].init.body, undefined);
+  const other = server(t, () => answer(200, BETO));
+  await assert.rejects(remove(client), { name: "NotSent" });
+  assert.deepEqual(sentToTheInventory(other), []);
+});
+
+test("web: an answer that does not show the end of an asset is not reported as made", async (t) => {
+  const client = await watching(t);
+  // A proxy's page, nothing, an asset that was not retired, a deletion not made.
+  for (const reply of [
+    () => new Response("<!doctype html>", { status: 200 }),
+    () => new Response(null, { status: 204 }),
+    () => answer(200, { asset: ASSET }),
+    () => answer(200, { asset: { ...RETIRED, state: "OPERATIVO" } }),
+    () => answer(200, { asset: "x" }),
+  ]) {
+    signedIn(t, reply);
+    await assert.rejects(retire(client), refusedWith(200));
+  }
+  for (const reply of [
+    () => new Response("<!doctype html>", { status: 200 }),
+    () => new Response(null, { status: 204 }),
+    () => answer(200, {}),
+    () => answer(200, { deleted: false }),
+    () => answer(200, { deleted: "true" }),
+  ]) {
+    signedIn(t, reply);
+    await assert.rejects(remove(client), refusedWith(200));
+  }
+});
+
+test("web: a refusal of a baja or a deletion asks about the session again", async (t) => {
+  const client = await watching(t);
+  for (const status of [403, 404]) {
+    for (const attempt of [retire, remove]) {
+      const asked = signedIn(t, () => answer(status));
+      await assert.rejects(attempt(client), refusedWith(status));
+      assert.equal(routes(asked).at(-1), "GET /api/v1/session", `${status}`);
+    }
+  }
+  // Another refusal says what it is, and asks nothing more.
+  for (const attempt of [retire, remove]) {
+    const asked = signedIn(t, () =>
+      answer(409, { statusCode: 409, message: "x" }),
+    );
+    await assert.rejects(attempt(client), refusedWith(409, "x"));
+    assert.equal(asked.length, 2);
+  }
+});

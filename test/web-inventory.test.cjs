@@ -440,6 +440,14 @@ test("web: a failed save is explained next to the form", async () => {
     field: "name",
     message: "Ya existe una categoría con ese nombre.",
   });
+  // The other conflict of an asset: it was retired while it was being edited.
+  assert.deepEqual(
+    said(409, "assets", "A decommissioned asset cannot be edited"),
+    {
+      message:
+        "No se guardó: el activo está dado de baja y ya no se puede editar.",
+    },
+  );
   assert.deepEqual(
     said(409, "places", "A place with that name already exists there"),
     { field: "name", message: "Ya hay un lugar con ese nombre en ese nivel." },
@@ -559,5 +567,119 @@ test("web: a new code that was not made says why", async () => {
   assert.equal(
     qrProblem(new NotSent(new ApiError(null))),
     `No se generó un código nuevo. ${UNREACHABLE}`,
+  );
+});
+
+test("web: an asset that was retired says when and why", async () => {
+  const { readAsset } = await assets();
+  const retired = {
+    ...ASSET,
+    state: "DE_BAJA",
+    decommissionedOn: "2026-01-01",
+    decommissionReason: "Retirado",
+  };
+  assert.deepEqual(readAsset({ asset: retired }), retired);
+  // One that was not has neither, and one retired by hand may lack them.
+  assert.deepEqual(readAsset({ asset: ASSET }), ASSET);
+  for (const none of [null, undefined])
+    assert.notEqual(
+      readAsset({
+        asset: { ...ASSET, decommissionedOn: none, decommissionReason: none },
+      }),
+      undefined,
+    );
+  for (const wrong of [
+    { decommissionedOn: 20260101 },
+    { decommissionedOn: {} },
+    { decommissionReason: 7 },
+    { decommissionReason: ["x"] },
+  ])
+    assert.equal(
+      readAsset({ asset: { ...ASSET, ...wrong } }),
+      undefined,
+      JSON.stringify(wrong),
+    );
+});
+
+/** What is said when the end of an asset was asked for and was not made. */
+async function endProblems() {
+  const { ApiError } = await http();
+  const { NotSent } = await import("../apps/web/src/session/session.ts");
+  const messages_ = await messages();
+  const SERVER =
+    "El servidor tuvo un problema. Inténtelo de nuevo en unos minutos.";
+  const UNREACHABLE =
+    "No se pudo conectar con el servidor. Revise su conexión e inténtelo de nuevo.";
+  const FORBIDDEN =
+    "su cuenta no tiene permiso para hacer cambios. Puede que su rol haya cambiado; si cree que es un error, inténtelo de nuevo.";
+  return { ApiError, NotSent, ...messages_, SERVER, UNREACHABLE, FORBIDDEN };
+}
+
+test("web: a baja that was not made says why", async () => {
+  const {
+    ApiError,
+    NotSent,
+    decommissionProblem,
+    SERVER,
+    UNREACHABLE,
+    FORBIDDEN,
+  } = await endProblems();
+  const not = "No se registró la baja";
+  const unknown = (reason) =>
+    `No se pudo confirmar que se registró la baja. ${reason} Antes de intentarlo de nuevo, revise si el activo figura dado de baja.`;
+  for (const [status, message] of [
+    [
+      400,
+      `${not}: el servidor no aceptó la fecha o el motivo. Revíselos e inténtelo de nuevo.`,
+    ],
+    [403, `${not}: ${FORBIDDEN}`],
+    [404, `${not}: el activo ya no existe.`],
+    [409, `${not}: el activo ya está dado de baja.`],
+    // A refusal the server states leaves no doubt that nothing changed.
+    [429, `No se pudo registrar la baja. ${SERVER}`],
+    // Without an answer that shows the baja or refuses, it may have been made.
+    [408, unknown(SERVER)],
+    [500, unknown(SERVER)],
+    [503, unknown(SERVER)],
+    [200, unknown(SERVER)],
+    [null, unknown(UNREACHABLE)],
+    [502, unknown(UNREACHABLE)],
+    [504, unknown(UNREACHABLE)],
+  ])
+    assert.equal(
+      decommissionProblem(new ApiError(status)),
+      message,
+      `${status}`,
+    );
+  assert.equal(decommissionProblem(new NotSent()), `${not}: la sesión cambió.`);
+  assert.equal(
+    decommissionProblem(new NotSent(new ApiError(null))),
+    `${not}. ${UNREACHABLE}`,
+  );
+});
+
+test("web: a deletion that was not made says why", async () => {
+  const { ApiError, NotSent, deleteProblem, SERVER, UNREACHABLE, FORBIDDEN } =
+    await endProblems();
+  const not = "No se eliminó el activo";
+  const unknown = (reason) =>
+    `No se pudo confirmar que se eliminó el activo. ${reason} Antes de intentarlo de nuevo, revise si sigue en la lista.`;
+  for (const [status, message] of [
+    [403, `${not}: ${FORBIDDEN}`],
+    [404, `${not}: ya no existe.`],
+    [409, `${not}: está dado de baja y no se puede eliminar.`],
+    [429, `No se pudo eliminar el activo. ${SERVER}`],
+    [408, unknown(SERVER)],
+    [500, unknown(SERVER)],
+    [200, unknown(SERVER)],
+    [null, unknown(UNREACHABLE)],
+    [502, unknown(UNREACHABLE)],
+    [504, unknown(UNREACHABLE)],
+  ])
+    assert.equal(deleteProblem(new ApiError(status)), message, `${status}`);
+  assert.equal(deleteProblem(new NotSent()), `${not}: la sesión cambió.`);
+  assert.equal(
+    deleteProblem(new NotSent(new ApiError(null))),
+    `${not}. ${UNREACHABLE}`,
   );
 });

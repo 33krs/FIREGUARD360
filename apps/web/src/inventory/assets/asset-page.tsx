@@ -20,6 +20,7 @@ import {
   NO_DATA,
   type Asset,
 } from "./asset.ts";
+import { AssetEnd } from "./asset-end.tsx";
 import { AssetQr } from "./asset-qr.tsx";
 import { AssetStateBadge } from "./asset-state-badge.tsx";
 
@@ -44,6 +45,18 @@ function details(
     ["Vida útil", formatMonths(asset.usefulLifeMonths)],
     ["Valor residual", formatAmount(asset.residualValue)],
     ["Fecha de vencimiento", formatDay(asset.expiryDate)],
+    ...(asset.state === "DE_BAJA"
+      ? ([
+          ["Fecha de la baja", formatDay(asset.decommissionedOn ?? null)],
+          [
+            "Motivo de la baja",
+            // A reason may take more than one line.
+            <span key="reason" className="whitespace-pre-line">
+              {asset.decommissionReason ?? NO_DATA}
+            </span>,
+          ],
+        ] satisfies [string, ReactNode][])
+      : []),
   ];
 }
 
@@ -97,6 +110,7 @@ export function AssetPage() {
         ))}
       </dl>
       <AssetQr asset={asset.data} reading={asset.isFetching} />
+      <AssetEnd asset={asset.data} />
       <BackLink to={paths.assets}>Volver a Activos</BackLink>
     </>
   );
