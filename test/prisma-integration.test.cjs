@@ -45,6 +45,7 @@ const PROBES = [
   ["Asset baja and deletion", "asset-decommission-probe.cjs"],
   ["Asset containers database", "asset-container-database-probe.cjs"],
   ["Asset carts", "asset-carts-probe.cjs"],
+  ["Asset carts shapes", "asset-carts-shapes-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
   ["People", "people-probe.cjs"],
   ["People database", "people-database-probe.cjs"],
