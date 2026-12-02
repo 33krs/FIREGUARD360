@@ -16,6 +16,7 @@ const {
   answers,
   auditOf,
   newMember,
+  overlap,
   withApp,
 } = require("./inventory-http.cjs");
 const root = process.env.RUNTIME_DIR;
@@ -503,6 +504,34 @@ const day = (offsetDays = 0) =>
           "200,404",
           "200,409",
         ]);
+
+      // --- Held inside the first request's transaction, every other request
+      // finds what it left: after a baja, nothing else can be done to the asset;
+      // after a deletion, the asset is not there.
+      const others = (id) => [
+        () => decommission(id, baja),
+        () => remove(id),
+        () => send("PATCH", `/${id}`, keeper, { name: "tarde" }),
+        () => send("POST", `/${id}/qr`, keeper),
+      ];
+      const retiredFirst = await create("H-1");
+      assert.deepEqual(
+        await overlap(
+          db,
+          () => decommission(retiredFirst.id, baja),
+          ...others(retiredFirst.id),
+        ),
+        [200, 409, 409, 409, 409],
+      );
+      const deletedFirst = await create("H-2");
+      assert.deepEqual(
+        await overlap(
+          db,
+          () => remove(deletedFirst.id),
+          ...others(deletedFirst.id),
+        ),
+        [200, 404, 404, 404, 404],
+      );
     });
     console.log("PASS asset decommission");
     process.exitCode = 0;

@@ -11,6 +11,7 @@ const console = require("node:console");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
+const { Buffer } = require("node:buffer");
 const { URLSearchParams } = require("node:url");
 const { answers, newMember, withApp } = require("./inventory-http.cjs");
 const root = process.env.RUNTIME_DIR;
@@ -348,12 +349,30 @@ const PAGE = 50;
         { cursor: "x" },
         { cursor: first.nextCursor.slice(1) },
         { cursor: `${first.nextCursor}=` },
+        // What the database cannot store is not a search nor a moment.
+        { q: "a\u0000b" },
+        { q: "🔥".repeat(101) },
+        ...[
+          "0000-01-01T00:00:00.000Z",
+          "-000001-01-01T00:00:00.000Z",
+          "-004713-01-01T00:00:00.000Z",
+          "-271821-04-20T00:00:00.000Z",
+        ].map((moment) => ({
+          cursor: Buffer.from(
+            JSON.stringify([moment, "00000000-0000-4000-8000-000000000001"]),
+          ).toString("base64url"),
+        })),
       ])
         await answers(
           await send("GET", `?${new URLSearchParams(query)}`),
           400,
           "Invalid request",
         );
+      // A hundred characters are a hundred, whatever they are made of.
+      await answers(
+        await send("GET", `?${new URLSearchParams({ q: "🔥".repeat(100) })}`),
+        200,
+      );
       // The same name twice is two values, not one.
       await answers(await send("GET", "?q=a&q=b"), 400, "Invalid request");
       await answers(await send("GET", "?state=OPERATIVO&state=DE_BAJA"), 400);

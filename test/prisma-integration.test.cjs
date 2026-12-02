@@ -255,6 +255,9 @@ test(
     const { issueQrToken, readQrToken } = require(
       path.join(runtimeDir, "modules/inventario/dominio/qr-token.js"),
     );
+    const { assetSearchKey } = require(
+      path.join(runtimeDir, "modules/inventario/dominio/asset-list.js"),
+    );
     fs.symlinkSync(
       path.join(api, "node_modules"),
       path.join(runtimeDir, "node_modules"),
@@ -779,6 +782,8 @@ test(
       succeeds(prisma(["migrate", "deploy"], url));
     });
 
+    // Every letter the migration folds with `translate`, in both cases.
+    const SPANISH_LETTERS = "áàäâéèëêíìïîóòöôúùüûñÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑ";
     await check("Search key migration folds each asset that exists", () => {
       const database = "fireguard_search";
       const url = databaseBefore("9d_", database);
@@ -792,6 +797,7 @@ test(
              ["BX-04", "Pitón de 38", "SN-1"],
              ["Ñ-9", "ÑANDÚ", "Ü-2"],
              ["z", "plain", null],
+             ["LTR-1", SPANISH_LETTERS, null],
            ]
              .map(
                ([code, assetName, serial], index) =>
@@ -813,6 +819,8 @@ test(
         "BX-04 = bx-04 piton de 38 sn-1",
         "Ñ-9 = n-9 nandu u-2",
         "z = z plain",
+        // As the application folds it, which is what searches are made with.
+        `LTR-1 = ${assetSearchKey({ code: "LTR-1", name: SPANISH_LETTERS, serialNumber: null })}`,
       ])
         assert.ok(keys.includes(expected), `${expected}\n${keys}`);
       // An asset added by an API that does not know the column gets none yet.
@@ -858,8 +866,28 @@ test(
           /^\s*2\s*$/m,
         );
         // From now on a row has them or is not DE_BAJA; and the one that is
-        // DE_BAJA, however it came to be, no longer changes.
+        // DE_BAJA, however it came to be, no longer changes: whatever the shape
+        // of the statement, and even with triggers set aside.
+        const inUseBefore = counted(`"brand" IS NULL`);
         for (const [statement, refusal] of [
+          [
+            `${asset(11, "OVERWRITE", "OPERATIVO").replace(/;$/, "")} ON CONFLICT ("id") DO UPDATE SET "name" = 'x'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          [
+            `MERGE INTO "Asset" a USING (SELECT '${uuid(11)}'::uuid AS id) s ON a.id = s.id WHEN MATCHED THEN UPDATE SET "name" = 'x'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          [
+            `SET session_replication_role = replica; UPDATE "Asset" SET "name" = 'x' WHERE "code" = 'BY-HAND'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          // One row that is final makes the whole statement fail, which a later
+          // bulk update of assets must remember.
+          [
+            `UPDATE "Asset" SET "brand" = 'z'`,
+            /A decommissioned asset cannot be changed/,
+          ],
           [
             asset(12, "NEW-BAJA", "DE_BAJA"),
             /Asset_decommissioned_has_reason_check/,
@@ -881,6 +909,7 @@ test(
           assert.notEqual(result.status, 0, `Accepted: ${statement}`);
           assert.match(result.stderr, refusal, statement);
         }
+        assert.equal(counted(`"brand" IS NULL`), inUseBefore, "a row changed");
         // The role the API uses may set the two columns, as it may the others.
         assert.match(
           succeeds(

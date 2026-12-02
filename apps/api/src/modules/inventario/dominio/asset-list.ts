@@ -9,8 +9,11 @@ export const LISTABLE_STATES = [
   "DE_BAJA",
 ] as const;
 
+/** Control characters and lone surrogates: the database cannot hold them. */
+const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
 const MAX_SEARCH_LENGTH = 100;
 const MAX_SEARCH_WORDS = 8;
+const FOUR_DIGIT_YEAR = /^[1-9]\d{3}-/;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Without accents and in lower case, so "Pitón" and "PITON" are the same. */
@@ -37,11 +40,14 @@ export function assetSearchKey(asset: {
 
 /**
  * The words of a search, folded and without repeats: an asset is found when it
- * has every one. Blank is no search, and null is a search that cannot be one.
+ * has every one. Blank is no search, and null is a search that cannot be one:
+ * more than 100 characters, or characters the database cannot hold. Whitespace
+ * of any kind only separates words.
  */
 export function searchWords(raw: string): string[] | null {
   const text = raw.trim();
-  if (text.length > MAX_SEARCH_LENGTH) return null;
+  if (Array.from(text).length > MAX_SEARCH_LENGTH) return null;
+  if (UNSTORABLE.test(text.replace(/\s+/g, " "))) return null;
   const words = [
     ...new Set(
       foldForSearch(text)
@@ -88,9 +94,12 @@ export function decodeCursor(
   const [moment, id] = parsed as unknown[];
   if (typeof moment !== "string" || typeof id !== "string") return null;
   const createdAt = new Date(moment);
+  // Years 1000 to 9999, as every date of the API: the database holds more
+  // than a calendar does, and less than the years a Date can write.
   const valid =
     !Number.isNaN(createdAt.getTime()) &&
     createdAt.toISOString() === moment &&
+    FOUR_DIGIT_YEAR.test(moment) &&
     ID.test(id);
   return valid ? { createdAt, id } : null;
 }

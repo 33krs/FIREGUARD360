@@ -50,7 +50,12 @@ export class AssetCodeTaken extends Error {
 }
 
 /** The asset is DE_BAJA, which is for good: it is not changed any more. */
-export class AssetDecommissioned extends Error {}
+export class AssetDecommissioned extends Error {
+  /** Says what was asked for, which differs between the routes. */
+  constructor(message: string) {
+    super(message);
+  }
+}
 
 // Read committed: each check made after the lock must see what the previous
 // holder committed. The limits let a burst of changes wait for it.

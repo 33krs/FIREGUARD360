@@ -61,7 +61,8 @@ márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
 migrate resolve --rolled-back 9e_asset_decommission` y vuelva a migrar. La API
 nunca puso `DE_BAJA`, así que no se espera ninguna fila en ese estado; si
 alguien escribió una a mano, la migración no se detiene, pero esa fila queda sin
-día ni motivo y ya no puede cambiar.
+día ni motivo y ya no puede cambiar. Una versión anterior de la API, mientras
+tanto, responde 500 si se edita un activo `DE_BAJA`.
 
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
@@ -292,8 +293,10 @@ cambios.
   el día y el motivo.
 - Un activo `DE_BAJA` no se edita (409), no recibe un QR nuevo (409), no se da
   de baja otra vez (409) ni se elimina (409). Su QR sigue leyéndose. La base de
-  datos lo hace cumplir: ningún cambio sobre una fila `DE_BAJA` es posible, ni
-  siquiera con el rol de la API.
+  datos lo hace cumplir con un disparador: ninguna instrucción `UPDATE` puede
+  cambiar una fila `DE_BAJA`, tampoco con el rol de la API, que además no puede
+  borrarla ni desactivar el disparador. Por lo mismo, un `UPDATE` de toda la
+  tabla falla completo si alcanza una fila `DE_BAJA`: debe excluirlas.
 - `DELETE assets/:assetId`, sin cuerpo, elimina un activo registrado por error y
   responde 200 con `{ "deleted": true }`. Deja de aparecer en la lista, en su
   página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
