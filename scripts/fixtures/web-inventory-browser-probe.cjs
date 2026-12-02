@@ -563,7 +563,11 @@ const MARKED = "No se guardó. Revise los campos marcados.";
     // An asset out of service offers no editing.
     await db.asset.update({
       where: { id: long.id },
-      data: { state: "DE_BAJA" },
+      data: {
+        state: "DE_BAJA",
+        decommissionedOn: new Date("2026-01-01T00:00:00.000Z"),
+        decommissionReason: "Retirado",
+      },
     });
     await page.reload();
     await says("Este activo está dado de baja y ya no se puede editar.");

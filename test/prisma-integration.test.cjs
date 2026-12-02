@@ -41,6 +41,8 @@ const PROBES = [
   ["Member role change", "member-role-probe.cjs"],
   ["Categories and places", "inventory-probe.cjs"],
   ["Assets", "asset-probe.cjs"],
+  ["Asset list", "asset-list-probe.cjs"],
+  ["Asset baja and deletion", "asset-decommission-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
@@ -252,6 +254,9 @@ test(
     assert.equal(build.status, 0, "API runtime build failed");
     const { issueQrToken, readQrToken } = require(
       path.join(runtimeDir, "modules/inventario/dominio/qr-token.js"),
+    );
+    const { assetSearchKey } = require(
+      path.join(runtimeDir, "modules/inventario/dominio/asset-list.js"),
     );
     fs.symlinkSync(
       path.join(api, "node_modules"),
@@ -777,6 +782,147 @@ test(
       succeeds(prisma(["migrate", "deploy"], url));
     });
 
+    // Every letter the migration folds with `translate`, in both cases.
+    const SPANISH_LETTERS = "áàäâéèëêíìïîóòöôúùüûñÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑ";
+    await check("Search key migration folds each asset that exists", () => {
+      const database = "fireguard_search";
+      const url = databaseBefore("9d_", database);
+      succeeds(
+        sql(
+          `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(1)}', 'x');
+           INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES ('${uuid(51)}', '${uuid(1)}', 'EppEra', 'x', 'x');
+           INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES ('${uuid(61)}', '${uuid(1)}', 'x', 'x');
+           ${[
+             ["ÁR-1", "Cañería de Reserva", null],
+             ["BX-04", "Pitón de 38", "SN-1"],
+             ["Ñ-9", "ÑANDÚ", "Ü-2"],
+             ["z", "plain", null],
+             ["LTR-1", SPANISH_LETTERS, null],
+           ]
+             .map(
+               ([code, assetName, serial], index) =>
+                 `INSERT INTO "Asset" ("id", "organizationId", "code", "codeKey", "name", "categoryId", "placeId", "state", "serialNumber", "qrToken") VALUES ('${uuid(10 + index)}', '${uuid(1)}', '${code}', '${code.toLowerCase()}', '${assetName}', '${uuid(51)}', '${uuid(61)}', 'OPERATIVO', ${serial ? `'${serial}'` : "NULL"}, '${issueQrToken()}');`,
+             )
+             .join("\n")}`,
+          database,
+        ),
+      );
+      succeeds(prisma(["migrate", "deploy"], url));
+      const keys = succeeds(
+        sql(
+          `SELECT "code" || ' = ' || "searchKey" FROM "Asset" ORDER BY "code"`,
+          database,
+        ),
+      );
+      for (const expected of [
+        "ÁR-1 = ar-1 caneria de reserva",
+        "BX-04 = bx-04 piton de 38 sn-1",
+        "Ñ-9 = n-9 nandu u-2",
+        "z = z plain",
+        // As the application folds it, which is what searches are made with.
+        `LTR-1 = ${assetSearchKey({ code: "LTR-1", name: SPANISH_LETTERS, serialNumber: null })}`,
+      ])
+        assert.ok(keys.includes(expected), `${expected}\n${keys}`);
+      // An asset added by an API that does not know the column gets none yet.
+      succeeds(sql(insertAsset(40, 1, "OLD-1"), database));
+      assert.match(
+        succeeds(
+          sql(
+            `SELECT count(*) FROM "Asset" WHERE "code" = 'OLD-1' AND "searchKey" = ''`,
+            database,
+          ),
+        ),
+        /^\s*1\s*$/m,
+      );
+    });
+
+    await check(
+      "Baja migration keeps what exists and makes a baja final",
+      () => {
+        const database = "fireguard_baja";
+        const url = databaseBefore("9e_", database);
+        const asset = (n, code, state) =>
+          `INSERT INTO "Asset" ("id", "organizationId", "code", "codeKey", "name", "categoryId", "placeId", "state", "qrToken") VALUES ('${uuid(n)}', '${uuid(1)}', '${code}', '${code.toLowerCase()}', '${code}', '${uuid(51)}', '${uuid(61)}', '${state}', '${issueQrToken()}');`;
+        succeeds(
+          sql(
+            `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(1)}', 'x');
+           INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES ('${uuid(51)}', '${uuid(1)}', 'EppEra', 'x', 'x');
+           INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES ('${uuid(61)}', '${uuid(1)}', 'x', 'x');
+           ${asset(10, "IN-USE", "OPERATIVO")}
+           ${asset(11, "BY-HAND", "DE_BAJA")}`,
+            database,
+          ),
+        );
+        // A DE_BAJA written by hand, with no day nor reason, does not stop it.
+        succeeds(prisma(["migrate", "deploy"], url));
+        const counted = (where) =>
+          succeeds(
+            sql(`SELECT count(*) FROM "Asset" WHERE ${where}`, database),
+          );
+        assert.match(
+          counted(
+            `"decommissionedOn" IS NULL AND "decommissionReason" IS NULL`,
+          ),
+          /^\s*2\s*$/m,
+        );
+        // From now on a row has them or is not DE_BAJA; and the one that is
+        // DE_BAJA, however it came to be, no longer changes: whatever the shape
+        // of the statement, and even with triggers set aside.
+        const inUseBefore = counted(`"brand" IS NULL`);
+        for (const [statement, refusal] of [
+          [
+            `${asset(11, "OVERWRITE", "OPERATIVO").replace(/;$/, "")} ON CONFLICT ("id") DO UPDATE SET "name" = 'x'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          [
+            `MERGE INTO "Asset" a USING (SELECT '${uuid(11)}'::uuid AS id) s ON a.id = s.id WHEN MATCHED THEN UPDATE SET "name" = 'x'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          [
+            `SET session_replication_role = replica; UPDATE "Asset" SET "name" = 'x' WHERE "code" = 'BY-HAND'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          // One row that is final makes the whole statement fail, which a later
+          // bulk update of assets must remember.
+          [
+            `UPDATE "Asset" SET "brand" = 'z'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          [
+            asset(12, "NEW-BAJA", "DE_BAJA"),
+            /Asset_decommissioned_has_reason_check/,
+          ],
+          [
+            `UPDATE "Asset" SET "decommissionReason" = 'x' WHERE "code" = 'IN-USE'`,
+            /Asset_decommission_check/,
+          ],
+          [
+            `UPDATE "Asset" SET "name" = 'Other' WHERE "code" = 'BY-HAND'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+          [
+            `UPDATE "Asset" SET "state" = 'OPERATIVO' WHERE "code" = 'BY-HAND'`,
+            /A decommissioned asset cannot be changed/,
+          ],
+        ]) {
+          const result = sql(statement, database);
+          assert.notEqual(result.status, 0, `Accepted: ${statement}`);
+          assert.match(result.stderr, refusal, statement);
+        }
+        assert.equal(counted(`"brand" IS NULL`), inUseBefore, "a row changed");
+        // The role the API uses may set the two columns, as it may the others.
+        assert.match(
+          succeeds(
+            sql(
+              `SELECT has_column_privilege('fireguard_app', '"Asset"', 'decommissionedOn', 'UPDATE') AND has_column_privilege('fireguard_app', '"Asset"', 'decommissionReason', 'UPDATE')`,
+              database,
+            ),
+          ),
+          /^\s*t\s*$/m,
+        );
+      },
+    );
+
     await check("QR migration gives each asset a token of its own", () => {
       const database = "fireguard_qr";
       const url = databaseBefore("9c_", database);
@@ -816,7 +962,8 @@ test(
         );
       const assets = () =>
         lines(
-          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+          // 9d and 9e, applied on the way, add columns of their own.
+          `SELECT md5(string_agg((to_jsonb(t) - 'qrToken' - 'searchKey' - 'decommissionedOn' - 'decommissionReason')::text, '|' ORDER BY t."id")) FROM "Asset" t`,
         );
       const unchanged = assets();
       // One that stops midway leaves nothing behind, so it can be run again once

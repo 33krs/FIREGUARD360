@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Header,
@@ -13,6 +14,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import type { PrismaClient } from "../../../generated/prisma/client";
@@ -32,6 +34,8 @@ import {
   AssetDecommissioned,
   AssetNotFound,
   createAsset,
+  decommissionAsset,
+  deleteAsset,
   InvalidAsset,
   listAssets,
   readAsset,
@@ -86,11 +90,18 @@ function assetIdentifier(value: string): string {
 export class AssetController {
   constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
 
-  /** The newest ones only; searching and paging come later. */
+  /** A page, newest first: `q`, `categoryId`, `placeId`, `state` and `cursor`. */
   @Get()
   @RequirePermission("read")
-  async list(@Req() request: OrganizationRequest) {
-    return { assets: await listAssets(this.db, organization(request)) };
+  async list(
+    @Req() request: OrganizationRequest,
+    @Query() query: Record<string, unknown>,
+  ) {
+    try {
+      return await listAssets(this.db, organization(request), query);
+    } catch (error) {
+      throw refusal(error);
+    }
   }
 
   @Get(":assetId")
@@ -150,6 +161,50 @@ export class AssetController {
     } catch (error) {
       throw refusal(error);
     }
+  }
+
+  /** For good: the day (`decommissionedOn`) and the reason (`decommissionReason`). */
+  @Post(":assetId/decommission")
+  @HttpCode(200)
+  @RequirePermission("inventory:manage")
+  async decommission(
+    @Param("assetId") identifier: string,
+    @Body() body: unknown,
+    @Req() request: OrganizationRequest,
+    @Headers("content-type") contentType: string | undefined,
+    @Headers("origin") origin: string | undefined,
+  ) {
+    assertTrustedOrigin(origin);
+    const who = changer(request);
+    const assetId = assetIdentifier(identifier);
+    const fields = readJsonObject(contentType, body);
+    try {
+      return {
+        asset: await decommissionAsset(this.db, { ...who, assetId, fields }),
+      };
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+
+  /** For an asset registered by mistake. It takes no body. */
+  @Delete(":assetId")
+  @HttpCode(200)
+  @RequirePermission("inventory:manage")
+  async remove(
+    @Param("assetId") identifier: string,
+    @Req() request: OrganizationRequest,
+    @Headers("origin") origin: string | undefined,
+  ) {
+    assertTrustedOrigin(origin);
+    const who = changer(request);
+    const assetId = assetIdentifier(identifier);
+    try {
+      await deleteAsset(this.db, { ...who, assetId });
+    } catch (error) {
+      throw refusal(error);
+    }
+    return { deleted: true };
   }
 
   /** For a label lost or damaged. It takes no body. */

@@ -120,10 +120,12 @@ function assets() {
   const service = useCases(
     ["InvalidAsset", "AssetNotFound", "AssetCodeTaken", "AssetDecommissioned"],
     {
-      listAssets: [asset],
+      listAssets: { assets: [asset], nextCursor: null },
       readAsset: asset,
       createAsset: asset,
       updateAsset: asset,
+      decommissionAsset: asset,
+      deleteAsset: undefined,
       regenerateQrToken: asset,
     },
   );
@@ -401,17 +403,22 @@ test("an answer that carries a QR token is not cached", () => {
 
 test("assets are read for the organization the guard allowed", async () => {
   const { controller, asset, calls, module, state } = assets();
-  assert.deepEqual(plain(await controller.list(request)), {
+  assert.deepEqual(plain(await controller.list(request, {})), {
     assets: [asset],
+    nextCursor: null,
   });
+  // What was asked for goes to the use case as it came; it is the one to read it.
+  const query = { q: "pitón", state: "DE_BAJA", cursor: "x", more: ["a", "b"] };
+  await controller.list(request, query);
   assert.deepEqual(plain(await controller.read(ID.toUpperCase(), request)), {
     asset,
   });
   assert.deepEqual(calls, [
-    ["listAssets", "org-1"],
+    ["listAssets", "org-1", {}],
+    ["listAssets", "org-1", query],
     ["readAsset", "org-1", ID],
   ]);
-  await assert.rejects(controller.list({}), status(403));
+  await assert.rejects(controller.list({}, {}), status(403));
   await assert.rejects(controller.read(ID, {}), status(403));
   for (const id of ["nope", "", `${ID}0`, "\ud800", "\u0000"])
     await assert.rejects(
@@ -419,9 +426,15 @@ test("assets are read for the organization the guard allowed", async () => {
       status(404),
       JSON.stringify(id),
     );
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   state.failure = new module.AssetNotFound();
   await assert.rejects(controller.read(ID, request), status(404, "Not Found"));
+  // A query that cannot be read is a bad request, not a failure of the server.
+  state.failure = new module.InvalidAsset();
+  await assert.rejects(
+    controller.list(request, { q: "x" }),
+    status(400, "Invalid request"),
+  );
 });
 
 test("creating an asset passes what was sent, and who sent it", async () => {
@@ -542,4 +555,83 @@ test("a new QR is refused with 403, 404 or 409", async () => {
   await assert.rejects(attempt(), status(403, "Forbidden"));
   state.failure = new Error("database down");
   await assert.rejects(attempt(), (error) => error === state.failure);
+});
+
+test("a baja needs a trusted origin, a JSON body and an asset id", async () => {
+  const { controller, asset, calls } = assets();
+  const send = (body, ...rest) => controller.decommission(ID, body, ...rest);
+  await refusesUntrusted(send, calls);
+  await assert.rejects(
+    controller.decommission("nope", {}, request, JSON_TYPE, ORIGIN),
+    status(404),
+  );
+  assert.deepEqual(calls, []);
+  const fields = {
+    decommissionedOn: "2026-03-04",
+    decommissionReason: "Dañada",
+    id: "other",
+    state: "OPERATIVO",
+  };
+  assert.deepEqual(
+    plain(
+      await controller.decommission(
+        ID.toUpperCase(),
+        fields,
+        request,
+        JSON_TYPE,
+        ORIGIN,
+      ),
+    ),
+    { asset },
+  );
+  // What was sent goes on as it came, and who sent it comes from the session.
+  assert.deepEqual(calls, [
+    [
+      "decommissionAsset",
+      {
+        organizationId: "org-1",
+        actorAccountId: "account-1",
+        assetId: ID,
+        fields,
+      },
+    ],
+  ]);
+});
+
+test("deleting an asset needs a trusted origin and an asset id, and no body", async () => {
+  const { controller, calls } = assets();
+  for (const origin of [undefined, "https://evil.test"])
+    await assert.rejects(controller.remove(ID, request, origin), status(403));
+  await assert.rejects(controller.remove(ID, {}, ORIGIN), status(403));
+  await assert.rejects(controller.remove("nope", request, ORIGIN), status(404));
+  assert.deepEqual(calls, []);
+  assert.deepEqual(
+    plain(await controller.remove(ID.toUpperCase(), request, ORIGIN)),
+    { deleted: true },
+  );
+  assert.deepEqual(calls, [
+    [
+      "deleteAsset",
+      { organizationId: "org-1", actorAccountId: "account-1", assetId: ID },
+    ],
+  ]);
+});
+
+test("a baja and a deletion are refused with 400, 403, 404 or 409", async () => {
+  const { controller, module, state } = assets();
+  const decommission = () =>
+    controller.decommission(ID, {}, request, JSON_TYPE, ORIGIN);
+  const remove = () => controller.remove(ID, request, ORIGIN);
+  for (const attempt of [decommission, remove]) {
+    state.failure = new module.AssetNotFound();
+    await assert.rejects(attempt(), status(404, "Not Found"));
+    state.failure = new module.AssetDecommissioned();
+    await assert.rejects(attempt(), status(409, "AssetDecommissioned"));
+    state.failure = new NotAnInventoryManager();
+    await assert.rejects(attempt(), status(403, "Forbidden"));
+    state.failure = new Error("database down");
+    await assert.rejects(attempt(), (error) => error === state.failure);
+  }
+  state.failure = new module.InvalidAsset();
+  await assert.rejects(decommission(), status(400, "Invalid request"));
 });

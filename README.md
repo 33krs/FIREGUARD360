@@ -44,6 +44,26 @@ con `corepack pnpm --filter @fireguard/api exec prisma migrate resolve
 --rolled-back 9c_asset_qr_token` y vuelva a migrar. Mientras se ejecuta, una
 versión anterior de la API no puede crear activos.
 
+La migración `9d_asset_search_key` agrega la columna con que se buscan los
+activos (código, nombre y número de serie, sin tildes ni mayúsculas) y la
+escribe para los que ya existían, con las letras del español. Cualquier otra
+letra con tilde se corrige la próxima vez que se guarde el activo. Se aplica
+completa o no cambia nada; si falla, corrija la causa, márquela como revertida
+con `corepack pnpm --filter @fireguard/api exec prisma migrate resolve
+--rolled-back 9d_asset_search_key` y vuelva a migrar. Una versión anterior de la
+API sigue funcionando mientras tanto, pero sus activos nuevos o editados solo se encuentran
+por la búsqueda cuando se guardan otra vez con la versión nueva.
+
+La migración `9e_asset_decommission` agrega el día y el motivo de la baja, exige
+que los tenga todo activo `DE_BAJA` y hace que una fila `DE_BAJA` no pueda
+cambiar. Se aplica completa o no cambia nada; si falla, corrija la causa,
+márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
+migrate resolve --rolled-back 9e_asset_decommission` y vuelva a migrar. La API
+nunca puso `DE_BAJA`, así que no se espera ninguna fila en ese estado; si
+alguien escribió una a mano, la migración no se detiene, pero esa fila queda sin
+día ni motivo y ya no puede cambiar. Una versión anterior de la API, mientras
+tanto, responde 500 si se edita un activo `DE_BAJA`.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
@@ -203,8 +223,9 @@ mayúsculas (409). Un lugar no puede moverse dentro de sí mismo ni de uno que
 contiene (409).
 
 Los activos usan la misma dirección base, con las mismas condiciones de acceso.
-`GET assets` lista los 50 más recientes y `GET assets/:assetId` entrega uno; los
-eliminados no aparecen y responden 404. `POST assets` crea uno y exige `code`,
+`GET assets` lista los activos, del más reciente al más antiguo, y
+`GET assets/:assetId` entrega uno; los eliminados no aparecen y responden 404.
+`POST assets` crea uno y exige `code`,
 `name`, `categoryId`, `placeId` y `state`. `PATCH assets/:assetId` cambia solo
 los campos enviados, y las reglas se aplican al activo que resulta. Los demás
 campos son opcionales y `null` los vacía. La auditoría registra el activo
@@ -215,12 +236,31 @@ completo, antes y después de cada cambio.
   se escribe, sin espacios en los extremos, y es único entre los activos no
   eliminados de la organización sin distinguir mayúsculas (409).
 - `name`, `brand`, `model` y `serialNumber`: la regla de los nombres.
-- `state`: `OPERATIVO` o `EN_MANTENCION`.
+- `state`: `OPERATIVO` o `EN_MANTENCION`. `DE_BAJA` solo lo da la baja.
 - `acquisitionDate` y `expiryDate`: una fecha real `AAAA-MM-DD`, de los años
   1000 a 9999.
 - `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
   es 0 si no se indica, no supera el costo y sin costo debe ser 0.
 - `usefulLifeMonths`: meses, un número entero mayor que 0.
+
+`GET assets` responde `{ "assets": [...], "nextCursor": ... }` con hasta 50
+activos por página. `nextCursor` es un texto opaco que se envía como `cursor`
+para pedir la página siguiente, y es `null` en la última. El orden es fijo
+(fecha de registro y luego identificador), de modo que ningún activo se repite
+ni se omite entre páginas, aunque se agreguen o eliminen otros mientras tanto.
+Todos los parámetros son opcionales y se combinan:
+
+- `q`: el texto que se busca en el código, el nombre y el número de serie, sin
+  distinguir mayúsculas ni tildes (`piton` encuentra «Pitón»; `ñ` se busca como
+  `n`). Se separa en palabras y el activo debe tenerlas todas, en cualquier
+  orden. Hasta 100 caracteres y 8 palabras; `%` y `_` se buscan como caracteres.
+- `categoryId`: la categoría.
+- `placeId`: el lugar, e incluye los lugares que están dentro de él.
+- `state`: `OPERATIVO`, `EN_MANTENCION` o `DE_BAJA`. Sin este parámetro la lista
+  no incluye los activos `DE_BAJA`.
+- `cursor`: el `nextCursor` de la página anterior.
+
+Una consulta que no cumple estas reglas responde 400 y no lista nada.
 
 Cada activo tiene un token para su código QR: 128 bits aleatorios en base64url
 (22 caracteres), único entre todas las organizaciones. Lo genera la API, y la
@@ -236,6 +276,34 @@ el permiso `inventory:manage` y desde el origen de `APP_PUBLIC_URL`, genera un
 token nuevo y responde 200 con el activo y su `qrToken`. El anterior deja de
 funcionar de inmediato. Un activo `DE_BAJA` responde 409. La auditoría registra
 `asset.qr_regenerated` con el activo, sin ningún token.
+
+La baja y la eliminación exigen el permiso `inventory:manage` (`Administrador` y
+`EncargadoMaterial`) y el origen de `APP_PUBLIC_URL`, como el resto de los
+cambios.
+
+- `POST assets/:assetId/decommission` da de baja el activo: es definitiva. Pide
+  `decommissionedOn`, un día real `AAAA-MM-DD` que no sea futuro (según el día UTC
+  del servidor) ni anterior a la fecha de adquisición del activo, y
+  `decommissionReason`, el motivo: de 1 a 500 caracteres, que pueden ser varias
+  líneas. Responde 200 con el activo, que pasa a `DE_BAJA` y desde entonces
+  lleva ambos campos al final (los demás activos no los tienen). Lo que no
+  cumple estas reglas responde 400 y no cambia nada. El activo se conserva en el
+  historial y en los listados que piden el estado `DE_BAJA`, y su código sigue
+  ocupado. La auditoría registra `asset.decommissioned` con el estado anterior,
+  el día y el motivo.
+- Un activo `DE_BAJA` no se edita (409), no recibe un QR nuevo (409), no se da
+  de baja otra vez (409) ni se elimina (409). Su QR sigue leyéndose. La base de
+  datos lo hace cumplir con un disparador: ninguna instrucción `UPDATE` puede
+  cambiar una fila `DE_BAJA`, tampoco con el rol de la API, que además no puede
+  borrarla ni desactivar el disparador. Por lo mismo, un `UPDATE` de toda la
+  tabla falla completo si alcanza una fila `DE_BAJA`: debe excluirlas.
+- `DELETE assets/:assetId`, sin cuerpo, elimina un activo registrado por error y
+  responde 200 con `{ "deleted": true }`. Deja de aparecer en la lista, en su
+  página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
+  baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
+  Las entregas siguientes agregarán sus propias condiciones (movimientos,
+  mantenciones, contenido). La auditoría registra `asset.deleted` con el activo
+  tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
 asigna tokens, así que desde esa migración ya no puede crear activos.

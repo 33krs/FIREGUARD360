@@ -8,6 +8,7 @@ import {
   assertStillManagesInventory,
   lockOrganization,
 } from "../../organizaciones";
+import { systemClock, type Clock } from "../../../common/clock";
 import {
   canonicalOrganizationId as canonicalUuid,
   inOrganization,
@@ -20,6 +21,18 @@ import {
   assetValues,
   type AssetValues,
 } from "../dominio/asset";
+import {
+  allowsDecommissionOn,
+  readDecommission,
+} from "../dominio/asset-decommission";
+import {
+  assetSearchKey,
+  decodeCursor,
+  encodeCursor,
+  escapeLike,
+  LISTABLE_STATES,
+  searchWords,
+} from "../dominio/asset-list";
 import { issueQrToken } from "../dominio/qr-token";
 import { CategoryNotFound } from "./categories";
 
@@ -36,10 +49,11 @@ export class AssetCodeTaken extends Error {
   }
 }
 
-/** The asset is DE_BAJA, so no new label is made for it. */
+/** The asset is DE_BAJA, which is for good: it is not changed any more. */
 export class AssetDecommissioned extends Error {
-  constructor() {
-    super("A decommissioned asset cannot get a new QR");
+  /** Says what was asked for, which differs between the routes. */
+  constructor(message: string) {
+    super(message);
   }
 }
 
@@ -47,7 +61,7 @@ export class AssetDecommissioned extends Error {
 // holder committed. The limits let a burst of changes wait for it.
 const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
 
-/** How many assets the list holds. */
+/** How many assets a page of the list holds. */
 const LISTED = 50;
 
 const SELECT = {
@@ -65,7 +79,12 @@ const SELECT = {
   cost: true,
   usefulLifeMonths: true,
   residualValue: true,
+  decommissionedOn: true,
+  decommissionReason: true,
 } as const;
+
+/** The list also needs the moment each asset was registered, to go on from it. */
+const SELECT_LISTED = { ...SELECT, createdAt: true } as const;
 
 /**
  * One asset read by itself also has the token of its QR. It is no part of the
@@ -89,6 +108,8 @@ type Row = Omit<
   expiryDate: Date | null;
   cost: bigint | null;
   residualValue: bigint;
+  decommissionedOn?: Date | null;
+  decommissionReason?: string | null;
 };
 
 const day = (date: Date | null) => date && date.toISOString().slice(0, 10);
@@ -118,6 +139,7 @@ function toColumns(record: AssetRecord) {
   return {
     ...record,
     codeKey: assetCodeKey(record.code),
+    searchKey: assetSearchKey(record),
     acquisitionDate: date(record.acquisitionDate),
     expiryDate: date(record.expiryDate),
     cost: record.cost === null ? null : BigInt(record.cost),
@@ -125,7 +147,15 @@ function toColumns(record: AssetRecord) {
   };
 }
 
-const view = (row: Row) => ({ id: row.id, ...toRecord(row) });
+const view = (row: Row) => ({
+  id: row.id,
+  ...toRecord(row),
+  // Only an asset that was retired has them, and they come last.
+  ...(row.state === "DE_BAJA" && {
+    decommissionedOn: day(row.decommissionedOn ?? null),
+    decommissionReason: row.decommissionReason ?? null,
+  }),
+});
 
 const viewWithToken = (row: Row & { qrToken: string }) => ({
   ...view(row),
@@ -231,21 +261,127 @@ async function findAsset(
   return row;
 }
 
-/** The newest assets of the organization, without the deleted ones. */
-export async function listAssets(db: PrismaClient, organizationId: string) {
+interface AssetListQuery {
+  words: string[];
+  categoryId?: string;
+  placeId?: string;
+  state?: AssetState;
+  cursor?: { createdAt: Date; id: string };
+}
+
+/** One value of the query, which must be text; undefined when it is not sent. */
+function queryText(sent: unknown): string | undefined {
+  if (sent === undefined) return undefined;
+  if (typeof sent !== "string") throw new InvalidAsset();
+  return sent;
+}
+
+/** What a search, filters and a cursor ask for; what is not known is ignored. */
+function readListQuery(
+  sent: Readonly<Record<string, unknown>>,
+): AssetListQuery {
+  const words = searchWords(queryText(sent.q) ?? "");
+  if (!words) throw new InvalidAsset();
+  const state = queryText(sent.state);
+  if (
+    state !== undefined &&
+    !(LISTABLE_STATES as readonly string[]).includes(state)
+  )
+    throw new InvalidAsset();
+  const cursorText = queryText(sent.cursor);
+  const cursor =
+    cursorText === undefined ? undefined : decodeCursor(cursorText);
+  if (cursor === null) throw new InvalidAsset();
+  return {
+    words,
+    ...(sent.categoryId !== undefined && {
+      categoryId: identifier(queryText(sent.categoryId)),
+    }),
+    ...(sent.placeId !== undefined && {
+      placeId: identifier(queryText(sent.placeId)),
+    }),
+    ...(state !== undefined && { state: state as AssetState }),
+    ...(cursor && { cursor }),
+  };
+}
+
+/** A place and every place inside it, at any depth. */
+async function placeAndInside(
+  tx: Pick<OrganizationTransaction, "place">,
+  placeId: string,
+): Promise<string[]> {
+  const places = await tx.place.findMany({
+    select: { id: true, parentId: true },
+  });
+  const inside = new Map<string, string[]>();
+  for (const { id, parentId } of places)
+    if (parentId) inside.set(parentId, [...(inside.get(parentId) ?? []), id]);
+  const known = new Set(places.map(({ id }) => id));
+  const found = known.has(placeId) ? [placeId] : [];
+  // The list grows as it is read, so each place is visited once.
+  for (const id of found) found.push(...(inside.get(id) ?? []));
+  return found;
+}
+
+/**
+ * A page of the assets of the organization, newest first, without the deleted
+ * ones, nor the DE_BAJA unless that state is asked for. `nextCursor` is where
+ * the following page starts, or null when this was the last.
+ */
+export async function listAssets(
+  db: PrismaClient,
+  organizationId: string,
+  sent: Readonly<Record<string, unknown>> = {},
+) {
+  const query = readListQuery(sent);
   const rows = await inOrganization(
     db,
     organizationId,
-    (tx) =>
-      tx.asset.findMany({
-        where: { deletedAt: null },
+    async (tx) => {
+      const places = query.placeId
+        ? await placeAndInside(tx, query.placeId)
+        : undefined;
+      const { cursor } = query;
+      const and = [
+        ...query.words.map((word) => ({
+          searchKey: { contains: escapeLike(word) },
+        })),
+        ...(cursor
+          ? [
+              {
+                OR: [
+                  { createdAt: { lt: cursor.createdAt } },
+                  { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                ],
+              },
+            ]
+          : []),
+      ];
+      return tx.asset.findMany({
+        where: {
+          deletedAt: null,
+          state: query.state ?? { not: "DE_BAJA" },
+          ...(query.categoryId && { categoryId: query.categoryId }),
+          ...(places && { placeId: { in: places } }),
+          ...(and.length > 0 && { AND: and }),
+        },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: LISTED,
-        select: SELECT,
-      }),
+        // One more than the page tells whether there is a next one.
+        take: LISTED + 1,
+        select: SELECT_LISTED,
+      });
+    },
     WAIT_LIMITS,
   );
-  return rows.map(view);
+  const page = rows.slice(0, LISTED);
+  const last = page.at(-1);
+  return {
+    assets: page.map(view),
+    nextCursor:
+      rows.length > LISTED && last
+        ? encodeCursor(last.createdAt, last.id)
+        : null,
+  };
 }
 
 export async function readAsset(
@@ -337,6 +473,10 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
       await lockOrganization(tx, organizationId);
       await assertStillManagesInventory(tx, organizationId, actorAccountId);
       const current = await findAsset(tx, organizationId, assetId);
+      if (current.state === "DE_BAJA")
+        throw new AssetDecommissioned(
+          "A decommissioned asset cannot be edited",
+        );
       const before = toRecord(current);
       const after: AssetRecord = { ...before, ...changes };
       assertConsistent(after);
@@ -394,7 +534,10 @@ export async function regenerateQrToken(
         await lockOrganization(tx, organizationId);
         await assertStillManagesInventory(tx, organizationId, actorAccountId);
         const { state } = await findAsset(tx, organizationId, assetId);
-        if (state === "DE_BAJA") throw new AssetDecommissioned();
+        if (state === "DE_BAJA")
+          throw new AssetDecommissioned(
+            "A decommissioned asset cannot get a new QR",
+          );
         const row = await tx.asset.update({
           where: { id: assetId },
           data: { qrToken },
@@ -410,5 +553,104 @@ export async function regenerateQrToken(
       },
       options,
     ),
+  );
+}
+
+/**
+ * Retire the asset for good, on the day and for the reason sent: it stays in
+ * the history and keeps its code, but it is not changed any more. The day has
+ * come (in UTC, as the server counts it) and is not before the asset was
+ * acquired. The caller must authorize first; it is checked again once locked.
+ */
+export async function decommissionAsset(
+  db: PrismaClient,
+  input: AssetUpdate,
+  clock: Clock = systemClock,
+) {
+  const { organizationId, actorAccountId, assetId } = input;
+  const decommission = readDecommission(input.fields);
+  if (!decommission) throw new InvalidAsset();
+  return inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      await lockOrganization(tx, organizationId);
+      await assertStillManagesInventory(tx, organizationId, actorAccountId);
+      const current = await findAsset(tx, organizationId, assetId);
+      if (current.state === "DE_BAJA")
+        throw new AssetDecommissioned("The asset is already decommissioned");
+      const allowed = allowsDecommissionOn(decommission.decommissionedOn, {
+        today: clock().toISOString().slice(0, 10),
+        acquisitionDate: day(current.acquisitionDate),
+      });
+      if (!allowed) throw new InvalidAsset();
+      const row = await tx.asset.update({
+        where: { id: assetId },
+        data: {
+          state: "DE_BAJA",
+          decommissionedOn: date(decommission.decommissionedOn),
+          decommissionReason: decommission.decommissionReason,
+        },
+        select: SELECT,
+      });
+      await recordAudit(tx, {
+        organizationId,
+        actorAccountId,
+        action: "asset.decommissioned",
+        entityId: assetId,
+        before: { state: current.state },
+        after: { state: "DE_BAJA", ...decommission },
+      });
+      return view(row);
+    },
+    options,
+  );
+}
+
+interface AssetDeletion {
+  organizationId: string;
+  /** Who deletes it, taken from their authenticated session. */
+  actorAccountId: string;
+  assetId: string;
+}
+
+/**
+ * Delete an asset that was registered by mistake: it is no longer listed,
+ * read or scanned, and its code can be used again. One that was retired is not
+ * a mistake and stays in the history. Later deliveries add what an asset must
+ * not have to be deleted (movements, maintenance, contents). The caller must
+ * authorize first; it is checked again once locked.
+ */
+export async function deleteAsset(
+  db: PrismaClient,
+  input: AssetDeletion,
+  clock: Clock = systemClock,
+): Promise<void> {
+  const { organizationId, actorAccountId, assetId } = input;
+  await inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      await lockOrganization(tx, organizationId);
+      await assertStillManagesInventory(tx, organizationId, actorAccountId);
+      const current = await findAsset(tx, organizationId, assetId);
+      if (current.state === "DE_BAJA")
+        throw new AssetDecommissioned(
+          "A decommissioned asset cannot be deleted",
+        );
+      await tx.asset.update({
+        where: { id: assetId },
+        data: { deletedAt: clock() },
+        select: { id: true },
+      });
+      await recordAudit(tx, {
+        organizationId,
+        actorAccountId,
+        action: "asset.deleted",
+        entityId: assetId,
+        before: toRecord(current),
+      });
+    },
+    options,
   );
 }

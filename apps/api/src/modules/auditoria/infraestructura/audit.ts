@@ -109,6 +109,24 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       action: "asset.qr_regenerated";
       actorAccountId: string;
     }
+  | {
+      /** For good: what changes is the state, the day and the reason. */
+      action: "asset.decommissioned";
+      actorAccountId: string;
+      before: { state: AssetState };
+      after: {
+        state: "DE_BAJA";
+        /** `YYYY-MM-DD`. */
+        decommissionedOn: string;
+        decommissionReason: string;
+      };
+    }
+  | {
+      /** Deleted as registered by mistake; the record is what it was. */
+      action: "asset.deleted";
+      actorAccountId: string;
+      before: AssetSnapshot;
+    }
 );
 
 const ENTITY_TYPES = {
@@ -126,6 +144,8 @@ const ENTITY_TYPES = {
   "asset.created": "Asset",
   "asset.updated": "Asset",
   "asset.qr_regenerated": "Asset",
+  "asset.decommissioned": "Asset",
+  "asset.deleted": "Asset",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {
