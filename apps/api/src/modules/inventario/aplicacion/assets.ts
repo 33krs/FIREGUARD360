@@ -365,7 +365,8 @@ async function assertCodeFree(
   if (other) throw new AssetCodeTaken();
 }
 
-async function findAsset(
+/** The asset, which is not found when it was deleted. */
+export async function findAsset(
   tx: Pick<OrganizationTransaction, "asset">,
   organizationId: string,
   assetId: string,
@@ -375,6 +376,18 @@ async function findAsset(
     select: SELECT_WITH_TOKEN,
   });
   if (!row) throw new AssetNotFound();
+  return row;
+}
+
+/** The asset, if it can still be changed: a baja is for good. */
+export async function findEditableAsset(
+  tx: Pick<OrganizationTransaction, "asset">,
+  organizationId: string,
+  assetId: string,
+) {
+  const row = await findAsset(tx, organizationId, assetId);
+  if (row.state === "DE_BAJA")
+    throw new AssetDecommissioned("A decommissioned asset cannot be edited");
   return row;
 }
 
@@ -653,11 +666,7 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
     async (tx) => {
       await lockOrganization(tx, organizationId);
       await assertStillManagesInventory(tx, organizationId, actorAccountId);
-      const current = await findAsset(tx, organizationId, assetId);
-      if (current.state === "DE_BAJA")
-        throw new AssetDecommissioned(
-          "A decommissioned asset cannot be edited",
-        );
+      const current = await findEditableAsset(tx, organizationId, assetId);
       const before = toRecord(current);
       const after: AssetRecord = {
         ...before,

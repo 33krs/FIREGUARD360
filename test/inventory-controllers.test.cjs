@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
 const { load, plain } = require("../scripts/fixtures/inventory-load.cjs");
 const nest = require("../apps/api/node_modules/@nestjs/common");
 
@@ -660,4 +661,288 @@ test("a baja and a deletion are refused with 400, 403, 404 or 409", async () => 
   }
   state.failure = new module.InvalidAsset();
   await assert.rejects(decommission(), status(400, "Invalid request"));
+});
+
+const PHOTO_ID = "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+function photos() {
+  const ports = load("modules/inventario/aplicacion/photo-ports.ts");
+  const photo = { id: PHOTO_ID, main: true, url: "https://photos.test/p" };
+  const calls = [];
+  const logged = [];
+  const state = { failure: undefined };
+  const record =
+    (name, result) =>
+    async (_db, ...inputs) => {
+      if (state.failure) throw state.failure;
+      calls.push([name, ...inputs]);
+      return result;
+    };
+  class PhotoNotFound extends Error {}
+  class PhotoLimitReached extends Error {
+    constructor() {
+      super("An asset can have at most 5 photos");
+    }
+  }
+  class AssetNotFound extends Error {}
+  class AssetDecommissioned extends Error {}
+  class PhotoUploadInterceptor {}
+  const { PhotoController } = load(
+    "modules/inventario/http/photo-controller.ts",
+    {
+      "@nestjs/common": {
+        ...nest,
+        Logger: {
+          error: (...line) => logged.push(["error", ...line]),
+          warn: (...line) => logged.push(["warn", ...line]),
+        },
+      },
+      "../../identidad": identidad,
+      "../../organizaciones": { NotAnInventoryManager },
+      "../../../common/json-request": jsonRequest,
+      "../../../common/organization-scope": { canonicalOrganizationId },
+      "../aplicacion/assets": { AssetNotFound, AssetDecommissioned },
+      "../aplicacion/photo-ports": ports,
+      "../aplicacion/photos": {
+        PhotoNotFound,
+        PhotoLimitReached,
+        listPhotos: record("listPhotos", [photo]),
+        addPhoto: record("addPhoto", photo),
+        chooseMainPhoto: record("chooseMainPhoto", photo),
+        removePhoto: record("removePhoto"),
+      },
+      "./photo-upload": { PhotoUploadInterceptor },
+    },
+  );
+  const storage = { storage: true };
+  const cleaner = { cleaner: true };
+  return {
+    controller: new PhotoController({}, storage, cleaner),
+    PhotoController,
+    PhotoUploadInterceptor,
+    PhotoNotFound,
+    PhotoLimitReached,
+    AssetNotFound,
+    AssetDecommissioned,
+    ports,
+    photo,
+    storage,
+    cleaner,
+    calls,
+    logged,
+    state,
+  };
+}
+
+const who = { organizationId: "org-1", actorAccountId: "account-1" };
+
+test("photos are read for the organization the guard allowed, and no answer with an address is cached", async () => {
+  const { controller, photo, storage, calls } = photos();
+  assert.deepEqual(plain(await controller.list(ID.toUpperCase(), request)), {
+    photos: [photo],
+  });
+  assert.deepEqual(calls, [["listPhotos", storage, "org-1", ID]]);
+  await assert.rejects(controller.list(ID, {}), status(403));
+  await assert.rejects(controller.list("nope", request), status(404));
+  assert.equal(calls.length, 1);
+  for (const route of ["list", "add", "chooseMain"])
+    assert.deepEqual(
+      plain(Reflect.getMetadata("__headers__", controller[route])),
+      [{ name: "Cache-Control", value: "no-store" }],
+      route,
+    );
+});
+
+test("adding a photo goes through the upload checks and passes the file and who sent it", async () => {
+  const found = photos();
+  const { controller, photo, storage, cleaner, calls } = found;
+  // The origin, the size and how many at once are checked before the body is read.
+  assert.deepEqual(
+    [...Reflect.getMetadata("__interceptors__", controller.add)],
+    [found.PhotoUploadInterceptor],
+  );
+  const file = { buffer: Buffer.from("the file") };
+  assert.deepEqual(plain(await controller.add(ID, file, request)), { photo });
+  const [[name, services, input]] = calls;
+  assert.equal(name, "addPhoto");
+  assert.equal(services.storage, storage);
+  assert.equal(services.cleaner, cleaner);
+  assert.equal(typeof services.orphaned, "function");
+  assert.equal(input.file, file.buffer);
+  assert.deepEqual(plain({ ...input, file: undefined }), {
+    ...who,
+    assetId: ID,
+  });
+  await assert.rejects(
+    controller.add(ID, undefined, request),
+    status(400, "Invalid request"),
+  );
+  await assert.rejects(controller.add("nope", file, request), status(404));
+  await assert.rejects(controller.add(ID, file, {}), status(403));
+  assert.equal(calls.length, 1);
+});
+
+test("choosing the main photo and removing one need a trusted origin and both identifiers, and no body", async () => {
+  const { controller, photo, storage, calls } = photos();
+  const routes = [
+    (asset, id, from, origin) => controller.chooseMain(asset, id, from, origin),
+    (asset, id, from, origin) => controller.remove(asset, id, from, origin),
+  ];
+  for (const send of routes) {
+    for (const origin of [undefined, "https://evil.test"])
+      await assert.rejects(send(ID, PHOTO_ID, request, origin), status(403));
+    await assert.rejects(send(ID, PHOTO_ID, {}, ORIGIN), status(403));
+    await assert.rejects(send("nope", PHOTO_ID, request, ORIGIN), status(404));
+    await assert.rejects(send(ID, "nope", request, ORIGIN), status(404));
+  }
+  assert.deepEqual(calls, []);
+
+  const upper = [ID.toUpperCase(), PHOTO_ID.toUpperCase(), request, ORIGIN];
+  assert.deepEqual(plain(await controller.chooseMain(...upper)), { photo });
+  assert.deepEqual(plain(await controller.remove(...upper)), {
+    deleted: true,
+  });
+  const input = { ...who, assetId: ID, photoId: PHOTO_ID };
+  assert.equal(calls[0][1], storage);
+  assert.deepEqual(plain(calls[0][2]), input);
+  assert.equal(calls[1][1].storage, storage);
+  assert.equal(typeof calls[1][1].orphaned, "function");
+  assert.deepEqual(plain(calls[1][2]), input);
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["chooseMainPhoto", "removePhoto"],
+  );
+});
+
+test("photo refusals become 400, 403, 404, 409, 413 and 415", async () => {
+  const found = photos();
+  const { controller, state, ports, logged } = found;
+  const file = { buffer: Buffer.from("x") };
+  const attempts = [
+    () => controller.list(ID, request),
+    () => controller.add(ID, file, request),
+    () => controller.chooseMain(ID, PHOTO_ID, request, ORIGIN),
+    () => controller.remove(ID, PHOTO_ID, request, ORIGIN),
+  ];
+  for (const attempt of attempts) {
+    for (const [failure, code, message] of [
+      [new found.AssetNotFound(), 404, "Not Found"],
+      [new found.PhotoNotFound(), 404, "Not Found"],
+      [new found.AssetDecommissioned("retired"), 409, "retired"],
+      [
+        new found.PhotoLimitReached(),
+        409,
+        "An asset can have at most 5 photos",
+      ],
+      [new NotAnInventoryManager(), 403, "Forbidden"],
+      [new ports.UnsupportedImage("size"), 413, "The image is too large"],
+      [
+        new ports.UnsupportedImage("type"),
+        415,
+        "Only JPEG, PNG and WebP images are accepted",
+      ],
+      [
+        new ports.UnsupportedImage("unreadable"),
+        400,
+        "The image could not be read",
+      ],
+    ]) {
+      state.failure = failure;
+      await assert.rejects(attempt(), status(code, message));
+    }
+    state.failure = new Error("database down");
+    await assert.rejects(attempt(), (error) => error === state.failure);
+  }
+  assert.deepEqual(logged, []);
+});
+
+test("a failure of the server answers 503 and its cause goes to the log only", async () => {
+  const { controller, state, ports, logged } = photos();
+  const attempt = () =>
+    controller.add(ID, { buffer: Buffer.from("x") }, request);
+  const answered = async (failure, code) => {
+    state.failure = failure;
+    logged.length = 0;
+    await assert.rejects(attempt(), (error) => {
+      assert.equal(error.getStatus(), code);
+      // Nothing of the cause in what the client is sent.
+      assert.doesNotMatch(
+        JSON.stringify(error.getResponse()),
+        /secret|vips|AccessDenied|space left/i,
+      );
+      return true;
+    });
+    return logged;
+  };
+  assert.deepEqual(
+    await answered(new ports.PhotoStorageError("AccessDenied"), 503),
+    [["error", "Photo storage failed: AccessDenied", "PhotoController"]],
+  );
+  assert.deepEqual(
+    await answered(
+      new ports.ImageProcessingFailed({
+        cause: new Error("vips: unable to write\nsystem error: No space left"),
+      }),
+      503,
+    ),
+    [
+      [
+        "error",
+        "Photo processing failed: vips: unable to write system error: No space left",
+        "PhotoController",
+      ],
+    ],
+  );
+  // A broken file may hide a fault the words did not give away.
+  assert.deepEqual(
+    await answered(
+      new ports.UnsupportedImage("unreadable", {
+        cause: new Error(`VipsJpeg: premature end\r\n${"x".repeat(500)}`),
+      }),
+      400,
+    ),
+    [
+      [
+        "warn",
+        `Photo refused: VipsJpeg: premature end ${"x".repeat(500)}`.slice(
+          0,
+          "Photo refused: ".length + 200,
+        ),
+        "PhotoController",
+      ],
+    ],
+  );
+  // A cause that is no Error, or none at all, still says so.
+  assert.deepEqual(await answered(new ports.ImageProcessingFailed(), 503), [
+    ["error", "Photo processing failed: unknown", "PhotoController"],
+  ]);
+});
+
+test("an object that may be left in the storage is logged with its key and a code", async () => {
+  const { controller, calls, logged, ports } = photos();
+  await controller.add(ID, { buffer: Buffer.from("x") }, request);
+  await controller.remove(ID, PHOTO_ID, request, ORIGIN);
+  for (const [, services] of calls) {
+    logged.length = 0;
+    services.orphaned("organizations/o/assets/a/p.webp", {
+      name: "Error",
+      message: "a password in a message",
+    });
+    services.orphaned(
+      "organizations/o/assets/a/p.webp",
+      new ports.PhotoStorageError("TimeoutError"),
+    );
+    assert.deepEqual(logged, [
+      [
+        "error",
+        "Photo object may be left in the storage: organizations/o/assets/a/p.webp (Error)",
+        "PhotoController",
+      ],
+      [
+        "error",
+        "Photo object may be left in the storage: organizations/o/assets/a/p.webp (TimeoutError)",
+        "PhotoController",
+      ],
+    ]);
+  }
 });

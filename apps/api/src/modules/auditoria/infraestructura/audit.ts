@@ -154,6 +154,25 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       actorAccountId: string;
       before: AssetSnapshot;
     }
+  /* A photo is recorded by its identifier alone, never the image. */
+  | {
+      action: "asset.photo_added";
+      actorAccountId: string;
+      after: { photoId: string };
+    }
+  | {
+      /** `after` names the photo that became the main one in its place. */
+      action: "asset.photo_removed";
+      actorAccountId: string;
+      before: { photoId: string };
+      after?: { mainPhotoId: string };
+    }
+  | {
+      action: "asset.main_photo_changed";
+      actorAccountId: string;
+      before: { photoId: string | null };
+      after: { photoId: string };
+    }
 );
 
 const ENTITY_TYPES = {
@@ -175,6 +194,9 @@ const ENTITY_TYPES = {
   "asset.qr_regenerated": "Asset",
   "asset.decommissioned": "Asset",
   "asset.deleted": "Asset",
+  "asset.photo_added": "Asset",
+  "asset.photo_removed": "Asset",
+  "asset.main_photo_changed": "Asset",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {

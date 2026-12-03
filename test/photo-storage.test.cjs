@@ -16,6 +16,7 @@ const { URL } = require("node:url");
 const zlib = require("node:zlib");
 const { createRequire } = require("node:module");
 const { spawn, spawnSync } = require("node:child_process");
+const { load: loadSource } = require("../scripts/fixtures/inventory-load.cjs");
 
 const root = path.resolve(__dirname, "..");
 const sharp = createRequire(path.join(root, "apps/api/package.json"))("sharp");
@@ -531,7 +532,7 @@ function pngHeader(width, height) {
   ]);
 }
 
-test("a side longer than a WebP can have is refused from the header, before anything is decoded", async () => {
+test("a side longer than 16,384 px is refused from the header, before anything is decoded", async () => {
   const cleaner = newCleaner();
   const row = (width, height) =>
     sharp(Buffer.alloc(width * height * 3), {
@@ -848,4 +849,259 @@ test("values with whitespace or control characters, a port 0 and names S3 reserv
         (error) => error.message === `invalid ${name}`,
         `${name}=${JSON.stringify(value)}`,
       );
+});
+
+/**
+ * The cleaner as written, with a decoder of the test's own in place of sharp:
+ * a fresh module each time, so each has its own shared gate.
+ */
+function cleanerWith({ toBuffer }) {
+  const calls = [];
+  const sharpLike = () => {
+    const image = {
+      metadata: async () => ({ width: 10, height: 10 }),
+      rotate: () => image,
+      resize: () => image,
+      webp: () => image,
+      timeout: (options) => {
+        calls.push(["timeout", { ...options }]);
+        return image;
+      },
+      toBuffer: () => {
+        calls.push(["toBuffer"]);
+        return toBuffer();
+      },
+    };
+    return image;
+  };
+  sharpLike.cache = () => {};
+  const exported = loadSource(
+    "modules/inventario/infraestructura/sharp-image-cleaner.ts",
+    {
+      sharp: sharpLike,
+      "../../../common/concurrency-gate": loadSource(
+        "common/concurrency-gate.ts",
+      ),
+      "../dominio/photo": loadSource("modules/inventario/dominio/photo.ts"),
+      "../aplicacion/photo-ports": loadSource(
+        "modules/inventario/aplicacion/photo-ports.ts",
+      ),
+    },
+  );
+  return { ...exported, calls };
+}
+
+/** Enough for the first bytes to announce a JPEG. */
+const JPEG_START = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+const decoded = () => ({
+  data: Buffer.from("w"),
+  info: { width: 1, height: 1 },
+});
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test(
+  "the default cleaner decodes two images at most at once, and separate cleaners share that bound",
+  { timeout: 10_000 },
+  async () => {
+    const decoding = [];
+    let running = 0;
+    let peak = 0;
+    const { createSharpImageCleaner } = cleanerWith({
+      toBuffer: () =>
+        new Promise((resolve) => {
+          peak = Math.max(peak, ++running);
+          decoding.push(() => {
+            running -= 1;
+            resolve(decoded());
+          });
+        }),
+    });
+    const first = createSharpImageCleaner();
+    const second = createSharpImageCleaner();
+    const all = [first, second, first, second, second].map((cleaner) =>
+      cleaner.clean(JPEG_START),
+    );
+    await turn();
+    assert.equal(running, 2);
+    for (let finished = 0; finished < all.length; finished++) {
+      decoding.shift()();
+      await turn();
+      assert.ok(running <= 2, `${running} decodes at once`);
+    }
+    assert.equal(peak, 2);
+    assert.equal((await Promise.all(all)).length, 5);
+  },
+);
+
+test("a decode that the server cannot finish is not reported as a broken file, and its cause is kept", async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-fault-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "photo.webp");
+  fs.writeFileSync(file, await picture(600, 400).webp().toBuffer());
+  const cleaner = path.join(
+    scratch,
+    "modules/inventario/infraestructura/sharp-image-cleaner.js",
+  );
+  // The decoder writes a working file for a WebP, in a directory that is not
+  // there, so a good file fails for a reason of the machine's.
+  const child = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `const cleaner = require(${JSON.stringify(cleaner)}).createSharpImageCleaner();
+       cleaner.clean(require("node:fs").readFileSync(${JSON.stringify(file)})).then(
+         () => console.log(JSON.stringify({ name: "cleaned" })),
+         (error) => console.log(JSON.stringify({
+           name: error.name, message: error.message, reason: error.reason,
+           cause: error.cause && error.cause.message,
+         })),
+       );`,
+    ],
+    {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        TMPDIR: path.join(directory, "no-such-directory"),
+        VIPS_DISC_THRESHOLD: "1k",
+      },
+    },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  const failure = JSON.parse(child.stdout);
+  assert.equal(failure.name, "ImageProcessingFailed", child.stdout);
+  assert.equal(failure.message, "Image processing failed");
+  assert.equal(failure.reason, undefined);
+  assert.match(failure.cause, /unable to write/);
+});
+
+test("a broken file is still unreadable, and what the decoder said is kept for the log", async () => {
+  const jpeg = await picture(400, 300).jpeg().toBuffer();
+  await assert.rejects(
+    newCleaner().clean(jpeg.subarray(0, jpeg.length >> 1)),
+    (error) =>
+      error.name === "UnsupportedImage" &&
+      error.reason === "unreadable" &&
+      error.message === "Unsupported image" &&
+      /premature end/i.test(error.cause.message),
+  );
+});
+
+test("out of memory, a full disk and anything that is not the decoder's word on the file are the server's fault", async () => {
+  const classified = async (thrown) => {
+    const { createSharpImageCleaner } = cleanerWith({
+      toBuffer: () => Promise.reject(thrown),
+    });
+    return createSharpImageCleaner()
+      .clean(JPEG_START)
+      .then(
+        () => assert.fail("it was cleaned"),
+        (error) => {
+          assert.equal(error.cause, thrown, String(thrown));
+          return error.name;
+        },
+      );
+  };
+  for (const thrown of [
+    new Error("vips_tracked: out of memory -- size == 140MB"),
+    new Error("VipsJpeg: Insufficient memory (case 4)"),
+    new Error(
+      'VipsImage: unable to write to "/tmp/v.v"\nsystem error: No space left on device',
+    ),
+    new Error("std::bad_alloc"),
+    new Error("unable to create thread: Resource temporarily unavailable"),
+    new TypeError("not a function"),
+    new RangeError("Array buffer allocation failed"),
+    Object.assign(new Error("spawn failed"), { code: "ENOMEM" }),
+    "a string",
+  ])
+    assert.equal(
+      await classified(thrown),
+      "ImageProcessingFailed",
+      String(thrown),
+    );
+  for (const message of [
+    "VipsJpeg: premature end of JPEG image",
+    "vipspng: libpng read error",
+    "Input buffer has corrupt header: webp: unable to parse image",
+    "Input buffer contains unsupported image format",
+  ])
+    assert.equal(
+      await classified(new Error(message)),
+      "UnsupportedImage",
+      message,
+    );
+});
+
+test("a decode is given a time limit, and passing it is the server's fault", async () => {
+  const { createSharpImageCleaner, DECODE_SECONDS, calls } = cleanerWith({
+    toBuffer: () =>
+      Promise.reject(
+        new Error('timeout: 40% complete\nVipsImage: killed for image "t"'),
+      ),
+  });
+  assert.ok(DECODE_SECONDS >= 5 && DECODE_SECONDS <= 60);
+  await assert.rejects(createSharpImageCleaner().clean(JPEG_START), {
+    name: "ImageProcessingFailed",
+  });
+  assert.deepEqual(calls, [
+    ["timeout", { seconds: DECODE_SECONDS }],
+    ["toBuffer"],
+  ]);
+});
+
+test("a name with several addresses that all refuse is recorded with its network code", async (t) => {
+  const closed = await fakeStorage(() => {});
+  const { port } = new URL(closed.url);
+  await closed.close();
+  const dns = require("node:dns");
+  const lookup = dns.lookup;
+  t.after(() => {
+    dns.lookup = lookup;
+  });
+  let asked = 0;
+  // Two addresses of this machine, with nothing listening on either.
+  dns.lookup = (host, options, callback) => {
+    if (host !== "several.test") return lookup(host, options, callback);
+    asked += 1;
+    const addresses = ["127.0.0.1", "127.0.0.2"].map((address) => ({
+      address,
+      family: 4,
+    }));
+    process.nextTick(() =>
+      options.all
+        ? callback(null, addresses)
+        : callback(null, addresses[0].address, 4),
+    );
+  };
+  await assert.rejects(
+    storageFor(`http://several.test:${port}`, {
+      S3_PUBLIC_ENDPOINT: "https://photos.example.test",
+    }).remove(KEY),
+    (error) =>
+      error.name === "PhotoStorageError" && error.reason === "ECONNREFUSED",
+  );
+  assert.ok(asked > 0, "the name was resolved by the test");
+});
+
+test("an admission takes only so many at once, turns the rest away and gives a place back once", () => {
+  const { createAdmission } = require(
+    path.join(scratch, "common/concurrency-gate.js"),
+  );
+  for (const bad of [0, -1, 1.5, NaN, Infinity])
+    assert.throws(() => createAdmission(bad), /Invalid admission limit/);
+  const admission = createAdmission(2);
+  const first = admission.enter();
+  const second = admission.enter();
+  assert.equal(typeof first, "function");
+  assert.equal(typeof second, "function");
+  assert.equal(admission.enter(), null);
+  first();
+  // Leaving twice frees one place, not two.
+  first();
+  const third = admission.enter();
+  assert.equal(typeof third, "function");
+  assert.equal(admission.enter(), null);
+  second();
+  third();
 });

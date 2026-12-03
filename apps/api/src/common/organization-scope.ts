@@ -16,6 +16,11 @@ const MODELS = {
     compound: ["organizationId_id"],
     owned: true,
   },
+  AssetPhoto: {
+    fields: Prisma.AssetPhotoScalarFieldEnum,
+    compound: ["organizationId_assetId_slot"],
+    owned: true,
+  },
   AuditEvent: {
     fields: Prisma.AuditEventScalarFieldEnum,
     compound: [],
@@ -251,6 +256,8 @@ const DELEGATES = {
   ],
   invitationOutbox: ["create", "update", "updateMany"],
   asset: KEPT,
+  // A photo is removed for good, one at a time.
+  assetPhoto: ["create", "delete", "findFirst", "findMany", "update"],
   auditEvent: OPERATIONS,
   category: KEPT,
   invitation: OPERATIONS,

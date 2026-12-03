@@ -14,11 +14,31 @@ export const PHOTO_CONTENT_TYPE = "image/webp";
 export const MAX_INPUT_PIXELS = 50_000_000;
 
 /**
- * The longest side an image may have to be decoded, and the most a WebP can
- * hold itself. Pixels alone do not bound the cost: 50 million in one row took
- * 1.3 GB to decode from a file of 146 KB, which a side this short rules out.
+ * The longest side an image may have to be decoded. It bounds the cost of
+ * decoding, which pixels alone do not: 50 million in one row took 1.3 GB from a
+ * file of 146 KB. It is not a limit of WebP, whose sides hold 16,383 at most:
+ * what is stored is far smaller (`MAX_PHOTO_SIDE`).
  */
 export const MAX_INPUT_SIDE = 16_384;
+
+/** Where a photo is kept: nothing but identifiers, never a name sent. */
+export function photoKey(
+  organizationId: string,
+  assetId: string,
+  photoId: string,
+): string {
+  return `organizations/${organizationId}/assets/${assetId}/${photoId}.webp`;
+}
+
+/**
+ * Each photo of an asset takes one of the slots, so the database can hold the
+ * limit. The lowest one not taken, or undefined when none is left.
+ */
+export function freeSlot(taken: readonly number[]): number | undefined {
+  return Array.from({ length: MAX_PHOTOS_PER_ASSET }, (_, slot) => slot).find(
+    (slot) => !taken.includes(slot),
+  );
+}
 
 export type PhotoFormat = "jpeg" | "png" | "webp";
 

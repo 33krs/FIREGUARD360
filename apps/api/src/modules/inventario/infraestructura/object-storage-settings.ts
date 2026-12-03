@@ -12,7 +12,7 @@ export interface ObjectStorageSettings {
 type Environment = Record<string, string | undefined>;
 
 const DEFAULT_REGION = "us-east-1";
-/** A signed address may be plain HTTP only when it never leaves this machine. */
+/** The hosts that never leave this machine. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** A space, a control character or a line break anywhere in a value. */
@@ -67,8 +67,8 @@ function travelsSafely(url: URL): boolean {
 
 /**
  * Read the object storage settings. Errors name the setting, never its value.
- * `S3_PUBLIC_ENDPOINT` defaults to `S3_ENDPOINT` only when that one is HTTPS or
- * on this machine: the browser is sent the address the photo is signed for.
+ * `S3_PUBLIC_ENDPOINT` defaults to `S3_ENDPOINT` only when that one travels
+ * safely: the browser is sent the address the photo is signed for.
  */
 export function readObjectStorageSettings(
   env: Environment,

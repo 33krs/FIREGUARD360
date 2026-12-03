@@ -85,6 +85,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     },
     account: delegate("Account"),
     asset: delegate("Asset"),
+    assetPhoto: delegate("AssetPhoto"),
     auditEvent: delegate("AuditEvent"),
     category: delegate("Category"),
     invitation: delegate("Invitation"),
@@ -138,6 +139,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   const models = [
     "account",
     "asset",
+    "assetPhoto",
     "auditEvent",
     "category",
     "invitation",
@@ -152,6 +154,8 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   const inventory = ["create", "findFirst", "findMany", "update"];
   const narrow = {
     asset: inventory,
+    // A photo is removed for good, one at a time.
+    assetPhoto: ["create", "delete", "findFirst", "findMany", "update"],
     category: inventory,
     person: inventory,
     place: inventory,
@@ -187,6 +191,30 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     });
     assert.deepEqual((await model.create({ data: {} })).data, mine);
   }
+  const { assetPhoto } = scope;
+  assert.deepEqual((await assetPhoto.findMany()).where, mine);
+  assert.deepEqual((await assetPhoto.findFirst()).where, mine);
+  for (const operation of ["update", "delete"])
+    assert.deepEqual(
+      (await assetPhoto[operation]({ where: { id: "a" } })).where,
+      { id: "a", AND: [mine] },
+      operation,
+    );
+  assert.deepEqual((await assetPhoto.create({ data: {} })).data, mine);
+  const slot = {
+    organizationId_assetId_slot: { organizationId: OTHER, assetId: "a" },
+  };
+  assert.deepEqual((await assetPhoto.findFirst({ where: slot })).where, {
+    AND: [slot, mine],
+  });
+  await assert.rejects(
+    assetPhoto.create({ data: { organizationId: OTHER } }),
+    /organization/,
+  );
+  await assert.rejects(
+    assetPhoto.findMany({ select: { asset: true } }),
+    /select field asset/,
+  );
   // Without an organization column, arguments pass through unchanged.
   for (const [operation, args] of [
     [account.findMany, {}],

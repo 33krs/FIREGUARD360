@@ -53,6 +53,7 @@ model Organization {
   name        String
   users       User[]
   assets      Asset[]
+  assetPhotos AssetPhoto[]
   categories  Category[]
   places      Place[]
   people      Person[]
@@ -123,6 +124,7 @@ model Asset {
   containerId        String?      @db.Uuid
   container          Asset?       @relation("AssetContainer", fields: [organizationId, containerId], references: [organizationId, id], onDelete: Restrict)
   contents           Asset[]      @relation("AssetContainer")
+  photos             AssetPhoto[]
   state              AssetState
   brand              String?
   model              String?
@@ -150,6 +152,23 @@ model Asset {
 
   @@unique([organizationId, id])
   @@index([organizationId, containerId])
+}
+
+/// A photo of an asset: five at most, one of them the main one at most. Each
+/// takes a slot from 0 to 4: that range and the one main photo are a check and a
+/// partial index of the migration, which Prisma cannot declare. The image is in
+/// the object storage, under a key made from the three identifiers.
+model AssetPhoto {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assetId        String       @db.Uuid
+  asset          Asset        @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  slot           Int
+  main           Boolean      @default(false)
+  createdAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@unique([organizationId, assetId, slot])
 }
 
 model Category {
