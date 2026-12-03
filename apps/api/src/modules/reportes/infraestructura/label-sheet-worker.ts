@@ -13,5 +13,9 @@ async function build(): Promise<void> {
   parentPort?.postMessage(await drawLabelSheet(size, labels));
 }
 
-// A rejection ends the thread, which tells the one that started it.
-if (parentPort) void build();
+// A rejection ends the thread, which tells the one that started it. pdfmake
+// rejects with text at times, which Node would bury under a long preamble.
+if (parentPort)
+  void build().catch((reason: unknown) => {
+    throw reason instanceof Error ? reason : new Error(String(reason));
+  });

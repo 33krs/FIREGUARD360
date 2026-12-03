@@ -14,7 +14,7 @@ const MEMORY_MB = 768;
 
 /**
  * Each document in a thread of its own, so that the API keeps answering while
- * it is built and gets the memory back when it is done.
+ * it is built.
  */
 export function createLabelRenderer({
   timeLimit = TIME_LIMIT,

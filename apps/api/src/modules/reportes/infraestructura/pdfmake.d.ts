@@ -14,6 +14,23 @@ declare module "pdfmake/fonts/Roboto" {
   export default fonts;
 }
 
+// Internal: what pdfmake measures text with. The version is pinned.
+declare module "pdfmake/js/PDFDocument" {
+  const PDFDocument: new (
+    fonts: object,
+    images: object,
+    patterns: object,
+    attachments: object,
+    options: { autoFirstPage: boolean },
+  ) => {
+    provideFont(
+      family: string,
+      bold: boolean,
+    ): { widthOfString(text: string, size: number): number };
+  };
+  export default PDFDocument;
+}
+
 // Internal: what draws pdfmake's own `qr` node. The version is pinned.
 declare module "pdfmake/js/qrEnc" {
   const qr: {

@@ -160,10 +160,10 @@ test("labels: building a large document leaves the process free to answer", asyn
 
 test("labels: what cannot be built is a failure, and the next one is built", async () => {
   const build = renderer();
-  // No QR holds so much.
+  // No QR holds so much. The log gets the reason the library gave.
   await assert.rejects(
     build.render(3, [label(1, { address: "x".repeat(5_000) })]),
-    failed,
+    (error) => failed(error) && /^too large data/.test(error.cause.message),
   );
   const document = await build.render(3, labels(1));
   assert.equal(readLabels(document).length, 1);
@@ -171,4 +171,88 @@ test("labels: what cannot be built is a failure, and the next one is built", asy
 
 test("labels: a document that takes too long is given up", async () => {
   await assert.rejects(renderer({ timeLimit: 1 }).render(3, labels(1)), failed);
+});
+
+test("labels: each QR is drawn with error correction level Q", async () => {
+  for (const size of [2, 3, 5]) {
+    const [page] = readSheet(await renderer().render(size, labels(1)));
+    const runs = page.fills.find((squares) => squares.length > 20);
+    const left = Math.min(...runs.map((run) => run.left));
+    const top = Math.min(...runs.map((run) => run.top));
+    const side = Math.max(...runs.map((run) => run.right)) - left;
+    // The top row of a finder pattern is seven dark modules.
+    const first = runs.find(
+      (run) => run.top - top < 0.01 && run.left - left < 0.01,
+    );
+    const unit = (first.right - first.left) / 7;
+    assert.equal(Math.round(side / unit) % 4, 1);
+    const dark = (row, column) => {
+      const x = left + (column + 0.5) * unit;
+      const y = top + (row + 0.5) * unit;
+      return runs.some(
+        (run) => x > run.left && x < run.right && y > run.top && y < run.bottom,
+      );
+    };
+    // The format bits: row 8, columns 0 and 1 hold the level, masked. Only Q
+    // reads light, dark.
+    assert.deepEqual([dark(8, 0), dark(8, 1)], [false, true], `${size} cm`);
+  }
+});
+
+test("labels: four modules are left white above and below each QR", async () => {
+  for (const size of [2, 3, 5]) {
+    const [drawn] = readLabels(await renderer().render(size, labels(1)));
+    const quiet = ((size * CM) / 37) * 4;
+    const [first] = drawn.lines;
+    // Roboto rises 0.93 of its size above the line it is written on.
+    const white = first.y - first.size * 0.93 - drawn.box.bottom;
+    assert.ok(white >= quiet - 0.5, `${size} cm: ${white} pt below`);
+    assert.ok(drawn.box.top - CM >= quiet - 0.5, `${size} cm: above`);
+  }
+});
+
+test("labels: names of wide characters stay in two lines and on their page", async () => {
+  for (const unit of ["@", "½", "%", "æ", "Щ", "№", "ß@ "]) {
+    const asked = Array.from({ length: 35 }, (_, at) =>
+      label(at + 1, { code: "M".repeat(50), name: unit.repeat(40) }),
+    );
+    const pages = readSheet(await renderer().render(2, asked));
+    assert.equal(pages.length, 1, unit);
+    const names = pages[0].texts.filter(({ size }) => size === 6);
+    const lines = new Set(names.map(({ y }) => Math.round(y)));
+    assert.ok(lines.size <= 2 * 7, `${unit}: ${lines.size} lines`);
+  }
+});
+
+// What the sheet's pdfmake may read: its own fonts and nothing else.
+const refused = (definition) =>
+  assert.rejects(
+    require(path.join(scratch, "node_modules/pdfmake"))
+      .createPdf(definition)
+      .getBuffer(),
+    /denied by resource access policy/,
+  );
+
+test("labels: the configured pdfmake reaches no other file and no address", async () => {
+  load("infraestructura/label-document.js");
+  const outside = path.join(scratch, "outside.txt");
+  fs.writeFileSync(outside, "not for a document");
+  await refused({ content: [{ image: outside }] });
+  await refused({
+    content: [{ image: "far" }],
+    images: { far: "http://127.0.0.1:9/a.png" },
+  });
+  await refused({ content: ["a"], files: { f: { src: outside, name: "f" } } });
+});
+
+test("labels: a path that climbs out of the font directory is refused", async () => {
+  load("infraestructura/label-document.js");
+  const fonts = path.dirname(
+    require(path.join(scratch, "node_modules/pdfmake/fonts/Roboto")).Roboto
+      .normal,
+  );
+  const outside = path.join(scratch, "climbed.txt");
+  fs.writeFileSync(outside, "not for a document");
+  const climbing = `${fonts}${path.sep}${path.relative(fonts, outside)}`;
+  await refused({ content: ["a"], files: { f: { src: climbing, name: "f" } } });
 });

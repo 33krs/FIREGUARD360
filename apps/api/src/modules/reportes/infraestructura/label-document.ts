@@ -2,6 +2,7 @@
 import path from "node:path";
 import pdfmake from "pdfmake";
 import fonts from "pdfmake/fonts/Roboto";
+import PDFDocument from "pdfmake/js/PDFDocument";
 import qr from "pdfmake/js/qrEnc";
 import type { Label, LabelSize } from "../dominio/label-sheet";
 
@@ -15,28 +16,28 @@ const SIDE_PADDING = 4;
 /** The smallest a long code is printed. */
 const SMALLEST = 5;
 
-/** By the side of the QR. Fonts in points, `above` and `below` the QR too. */
+/** By the side of the QR. Fonts in points. */
 const GRIDS: Record<
   LabelSize,
-  {
-    columns: number;
-    rows: number;
-    code: number;
-    name: number;
-    above: number;
-    below: number;
-  }
+  { columns: number; rows: number; code: number; name: number }
 > = {
-  2: { columns: 5, rows: 7, code: 8, name: 6, above: 7, below: 4 },
-  3: { columns: 4, rows: 5, code: 9, name: 7, above: 9, below: 5 },
-  5: { columns: 3, rows: 3, code: 11, name: 8, above: 14, below: 8 },
+  2: { columns: 5, rows: 7, code: 8, name: 6 },
+  3: { columns: 4, rows: 5, code: 9, name: 7 },
+  5: { columns: 3, rows: 3, code: 11, name: 8 },
 };
 
-const fontDirectory = path.dirname(fonts.Roboto.normal) + path.sep;
+/** The white a reader needs around a QR, in modules. */
+const QUIET_MODULES = 4;
+
+const fontDirectory =
+  path.resolve(path.dirname(fonts.Roboto.normal)) + path.sep;
 pdfmake.setFonts(fonts);
 // The document is made of what it is given: it reads its fonts and no more.
 pdfmake.setUrlAccessPolicy(() => false);
-pdfmake.setLocalAccessPolicy((file) => file.startsWith(fontDirectory));
+// Resolved first: a path may start in that directory and climb out of it.
+pdfmake.setLocalAccessPolicy((file) =>
+  path.resolve(file).startsWith(fontDirectory),
+);
 
 /** Far more than a QR has modules, so that each comes out a whole number. */
 const ENLARGED = 17_700;
@@ -46,7 +47,7 @@ const ENLARGED = 17_700;
  * rounds each module down to a whole point, which would print a 2 cm code at
  * 1.3 cm.
  */
-function qrImage(address: string): string {
+function qrImage(address: string): { svg: string; modules: number } {
   const [background, ...modules] = qr.measure({
     qr: address,
     eccLevel: "Q",
@@ -66,27 +67,28 @@ function qrImage(address: string): string {
   const shape = runs
     .map(({ x, y, width }) => `M${x} ${y}h${width}v1h-${width}z`)
     .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${count} ${count}"><path d="${shape}" fill="#000"/></svg>`;
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${count} ${count}"><path d="${shape}" fill="#000"/></svg>`,
+    modules: count,
+  };
 }
 
-/**
- * The widest a character of Roboto can be, in ems. Estimated upwards, so that
- * pdfmake never has to wrap a line again.
- */
-function advance(character: string): number {
-  if (/[MWm]/.test(character)) return 0.92;
-  if (character === "w") return 0.8;
-  if (/[ ijlI.,:;'!|]/.test(character)) return 0.3;
-  if (/\p{Lu}/u.test(character)) return 0.74;
-  // Latin letters, digits and their punctuation; anything else may be square.
-  return /[\u0020-\u024f]/.test(character) ? 0.6 : 1;
+/** Never written to: it measures text with the fonts, as pdfmake does. */
+const measurer = new PDFDocument(fonts, {}, {}, {}, { autoFirstPage: false });
+
+/** The width of a text in ems. */
+type Measure = (text: string) => number;
+
+function measureOf(bold: boolean): Measure {
+  const font = measurer.provideFont("Roboto", bold);
+  return (text) => font.widthOfString(text, 1);
 }
 
-const widthOf = (text: string) =>
-  Array.from(text).reduce((sum, character) => sum + advance(character), 0);
+/** Left unused of a line, so that pdfmake never has to wrap it again. */
+const SPARE = 1;
 
 /** Lines of `most` ems at most; a word is broken only when no line holds it. */
-function wrap(text: string, most: number): string[] {
+function wrap(text: string, most: number, widthOf: Measure): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(" ")) {
@@ -116,16 +118,19 @@ function wrap(text: string, most: number): string[] {
 
 /** A code is never cut: a long one is printed smaller. */
 function codeLines(code: string, width: number, size: number) {
+  const widthOf = measureOf(true);
+  const lines = (fontSize: number) =>
+    wrap(code, (width - SPARE) / fontSize, widthOf);
   let fitting = size;
-  while (fitting > SMALLEST && wrap(code, width / fitting).length > 2)
-    fitting -= 0.5;
-  return { lines: wrap(code, width / fitting), size: fitting };
+  while (fitting > SMALLEST && lines(fitting).length > 2) fitting -= 0.5;
+  return { lines: lines(fitting), size: fitting };
 }
 
 /** A name that would take more than two lines ends in an ellipsis. */
 function nameLines(name: string, width: number, size: number): string[] {
-  const most = width / size;
-  const lines = wrap(name, most);
+  const widthOf = measureOf(false);
+  const most = (width - SPARE) / size;
+  const lines = wrap(name, most, widthOf);
   if (lines.length <= 2) return lines;
   const second = Array.from(lines[1]);
   while (second.length && widthOf(`${second.join("")}…`) > most) second.pop();
@@ -138,14 +143,16 @@ function cell(size: LabelSize, { code, name, address }: Label, width: number) {
   const margin = [SIDE_PADDING, 0, SIDE_PADDING, 0];
   const centred = { alignment: "center", margin };
   const printed = codeLines(code, text, grid.code);
+  const { svg, modules } = qrImage(address);
+  const quiet = (QUIET_MODULES * size * CM) / modules;
   return {
     stack: [
       {
-        svg: qrImage(address),
+        svg,
         width: size * CM,
         height: size * CM,
         alignment: "center",
-        margin: [0, grid.above, 0, grid.below],
+        margin: [0, quiet, 0, quiet],
       },
       {
         ...centred,

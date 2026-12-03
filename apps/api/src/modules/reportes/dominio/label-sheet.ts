@@ -16,6 +16,10 @@ export interface Label {
 export const isLabelSize = (value: unknown): value is LabelSize =>
   (LABEL_SIZES as readonly unknown[]).includes(value);
 
-/** Codes in the order a person counts them: B-2 before B-10. */
+/**
+ * Codes in the order a person counts them: B-2 before B-10. Those that count
+ * the same, such as A-1 and A-01, are ordered as text.
+ */
 export const byCode = (one: { code: string }, other: { code: string }) =>
-  one.code.localeCompare(other.code, "es", { numeric: true });
+  one.code.localeCompare(other.code, "es", { numeric: true }) ||
+  (one.code < other.code ? -1 : Number(one.code > other.code));

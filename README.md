@@ -339,7 +339,8 @@ la china o la árabe) salen como un recuadro; el QR no depende de ellos.
 | 503       | Ya se está generando otra plancha (con `Retry-After`), o falló generarla. |
 
 La API genera una plancha a la vez, en un hilo aparte para seguir atendiendo: 500
-etiquetas toman unos segundos y varios cientos de MB de memoria mientras duran.
+etiquetas toman unos segundos y unos cientos de MB de memoria, que el proceso
+puede seguir ocupando después.
 El registro de la API anota `Label sheet failed: <detalle>`, sin tokens, cuando
 no se puede generar.
 

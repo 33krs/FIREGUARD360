@@ -150,6 +150,20 @@ test("labels: a QR carries the public address and the token, and nothing else", 
   ]);
 });
 
+test("labels: codes that count the same keep one order, however they are read", async () => {
+  for (const codes of [
+    ["A-1", "A-01"],
+    ["A-01", "A-1"],
+  ]) {
+    const { make, rendered } = sheet(codes.map(tooled));
+    await make({ size: 3, selection: { containerId: ID } });
+    assert.deepEqual(
+      rendered[0].labels.map(({ code }) => code),
+      ["A-01", "A-1"],
+    );
+  }
+});
+
 test("labels: nothing to label and too much to label make no document", async () => {
   const request = { size: 3, selection: { containerId: ID } };
   const empty = sheet([]);
