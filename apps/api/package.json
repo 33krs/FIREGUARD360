@@ -9,6 +9,8 @@
     "create:organization": "node dist/cli/create-organization.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1184.0",
+    "@aws-sdk/s3-request-presigner": "3.1184.0",
     "@nestjs/common": "12.4.0",
     "@nestjs/core": "12.4.0",
     "@nestjs/platform-express": "12.4.0",
@@ -18,7 +20,8 @@
     "@prisma/client": "7.10.1",
     "nodemailer": "10.5.0",
     "reflect-metadata": "0.2.2",
-    "rxjs": "7.8.2"
+    "rxjs": "7.8.2",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@standard-schema/spec": "1.1.0",
