@@ -91,7 +91,7 @@ async function createRole(name, attributes, memberOf) {
         rut: "1-9",
       },
     });
-    await db.asset.create({
+    const asset = await db.asset.create({
       data: {
         organizationId: organization,
         code: "X",
@@ -101,6 +101,14 @@ async function createRole(name, attributes, memberOf) {
         placeId: place.id,
         state: "OPERATIVO",
         qrToken: issueQrToken(),
+      },
+    });
+    await db.assetPhoto.create({
+      data: {
+        organizationId: organization,
+        assetId: asset.id,
+        slot: 0,
+        main: true,
       },
     });
     await db.invitation.create({
@@ -124,7 +132,12 @@ async function createRole(name, attributes, memberOf) {
         entityId: organization,
       },
     });
-    seed[key] = { invitationId, categoryId: category.id, placeId: place.id };
+    seed[key] = {
+      invitationId,
+      categoryId: category.id,
+      placeId: place.id,
+      assetId: asset.id,
+    };
   }
   // A membership of the second organization, to see whether the API's user can
   // rewrite it through the account it belongs to.
@@ -139,6 +152,7 @@ async function createRole(name, attributes, memberOf) {
     Organization: (id) => `"id" = '${id}'`,
     User: (id) => `"organizationId" = '${id}'`,
     Asset: (id) => `"organizationId" = '${id}'`,
+    AssetPhoto: (id) => `"organizationId" = '${id}'`,
     Category: (id) => `"organizationId" = '${id}'`,
     Place: (id) => `"organizationId" = '${id}'`,
     Person: (id) => `"organizationId" = '${id}'`,
@@ -217,6 +231,7 @@ async function createRole(name, attributes, memberOf) {
     `INSERT INTO "Category" (id, "organizationId", "group", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'EppEra', 'y', 'y')`,
     `INSERT INTO "Place" (id, "organizationId", name, "nameKey") VALUES ('${randomUUID()}', '${ids.b}', 'y', 'y')`,
     `INSERT INTO "Person" (id, "organizationId", name, "nameKey", rut) VALUES ('${randomUUID()}', '${ids.b}', 'y', 'y', '2-7')`,
+    `INSERT INTO "AssetPhoto" (id, "organizationId", "assetId", slot) VALUES ('${randomUUID()}', '${ids.b}', '${seed.b.assetId}', 1)`,
   ])
     await assert.rejects(
       inA((q) => q(statement)),
@@ -236,6 +251,33 @@ async function createRole(name, attributes, memberOf) {
         statement,
       );
   }
+  // A photo only changes in whether it is the main one, and cannot be hung on
+  // another organization's asset.
+  const fixedPhoto = await rows(
+    db,
+    `SELECT attname AS column FROM pg_attribute
+     WHERE attrelid = '"AssetPhoto"'::regclass AND attnum > 0 AND NOT attisdropped
+       AND NOT has_column_privilege('fireguard_app', attrelid, attnum, 'UPDATE')
+     ORDER BY 1`,
+  );
+  assert.deepEqual(
+    fixedPhoto.map(({ column }) => column),
+    ["assetId", "createdAt", "id", "organizationId", "slot"],
+  );
+  for (const column of ["slot = 1", `"assetId" = "assetId"`])
+    await assert.rejects(
+      inA((q) => q(`UPDATE "AssetPhoto" SET ${column}`)),
+      /permission denied/,
+      column,
+    );
+  await assert.rejects(
+    inA((q) =>
+      q(
+        `INSERT INTO "AssetPhoto" (id, "organizationId", "assetId", slot) VALUES ('${randomUUID()}', '${ids.a}', '${seed.b.assetId}', 1)`,
+      ),
+    ),
+    /foreign key/,
+  );
   // An asset keeps the day it was registered; all else about it may change.
   const fixed = await rows(
     db,
@@ -266,6 +308,8 @@ async function createRole(name, attributes, memberOf) {
   );
   for (const statement of [
     `UPDATE "Asset" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `UPDATE "AssetPhoto" SET main = false WHERE "organizationId" = '${ids.b}' RETURNING 1`,
+    `DELETE FROM "AssetPhoto" WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Category" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Place" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
     `UPDATE "Person" SET name = 'taken' WHERE "organizationId" = '${ids.b}' RETURNING 1`,
