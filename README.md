@@ -365,13 +365,13 @@ el token ni el mensaje de la base.
 
 ### Almacenamiento de fotografías
 
-Las fotografías de los activos se guardarán en un servidor compatible con S3
-(Silo, en desarrollo local). Esta entrega deja listo el almacenamiento y la
-limpieza de las imágenes; ninguna ruta de la API sube ni muestra fotografías
-todavía.
+Las fotografías de los activos se guardan en un servidor compatible con S3
+(Silo, en desarrollo local). La API las sube, las muestra y las quita; la web
+todavía no tiene la sección para hacerlo.
 
-La API lee estos ajustes del entorno. Si falta uno o es inválido, el error
-nombra el ajuste y nunca su valor:
+La API lee estos ajustes del entorno. Si falta uno o es inválido, arranca de
+todos modos sin las rutas de fotografías (responden 404) y avisa en el registro
+`Photos disabled: …`, que nombra el ajuste y nunca su valor:
 
 | Ajuste                 | Qué es                                                                                                                                                   |
 | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -403,17 +403,86 @@ píxeles o con un lado de más de 16.384, y un archivo que no puede decodificar
 (por ejemplo, uno cortado a la mitad), sin intentar repararlo. Los límites se
 comprueban antes de decodificar, porque un PNG de pocos KB puede ocultar millones
 de píxeles y decodificarlos es lo que consume memoria; por la misma razón
-procesa como máximo dos imágenes a la vez y las demás esperan su turno. Un daño
+procesa como máximo dos imágenes a la vez y las demás esperan su turno. `sharp`
+recibe además un límite de 20 segundos por imagen; no se ha comprobado que ese
+límite interrumpa todas las etapas de la decodificación. Un daño
 que el decodificador tolera (un PNG sin su marca final, algunos bytes alterados
 en un JPEG) no se detecta: la imagen se acepta y se dibuja de nuevo. De una
 imagen animada queda solo el primer cuadro.
 
 Las direcciones que muestran una fotografía están firmadas y duran cinco
 minutos. Una clave del almacenamiento solo admite segmentos de letras, dígitos,
-punto, guion y guion bajo: sin `..`, partes vacías ni barra inicial. Cada
-escritura o borrado tiene 30 segundos como máximo, reintentos incluidos. Un
-fallo del almacenamiento se registra con su código (`NoSuchBucket`,
-`AccessDenied`, `ECONNREFUSED`) y sin el texto que respondió el servidor.
+punto, guion y guion bajo: sin `..`, partes vacías ni barra inicial. La de una
+fotografía se forma solo con identificadores
+(`organizations/…/assets/…/….webp`), así que la base de datos no guarda
+direcciones. Cada escritura o borrado tiene 30 segundos como máximo, reintentos
+incluidos.
+
+#### Rutas de fotografías
+
+Bajo `/api/v1/organizations/:organizationId/assets/:assetId/photos`. Verlas
+exige el permiso `read` (todos los roles) y cambiarlas, `inventory:manage`
+(`Administrador` y `EncargadoMaterial`) y el origen de `APP_PUBLIC_URL`.
+
+- `GET` responde `{ "photos": [{ "id", "main", "url" }] }`, de la más antigua a
+  la más nueva. Cada `url` es una dirección firmada: quien la tenga ve la
+  fotografía hasta que venza. Firmarla no llama al almacenamiento.
+- `POST` agrega una. El cuerpo es `multipart/form-data` con un solo archivo en
+  el campo `photo` y ningún otro campo; responde 201 con `{ "photo": … }`. La
+  primera fotografía de un activo es la principal.
+- `POST :photoId/main`, sin cuerpo, elige la principal y responde 200 con
+  `{ "photo": … }`. Elegir la que ya lo es no cambia nada.
+- `DELETE :photoId`, sin cuerpo, la quita y responde 200 con
+  `{ "deleted": true }`. Si era la principal, pasa a serlo la más antigua de las
+  que quedan.
+
+Un activo tiene cinco fotografías como máximo y una sola principal; la base de
+datos lo hace cumplir (cada una ocupa un lugar del 0 al 4, único por activo). Un
+activo `DE_BAJA` conserva y muestra sus fotografías, pero no se agregan, eligen
+ni quitan (409). Un activo eliminado o de otra organización responde 404; las
+fotografías de un activo eliminado quedan en el almacenamiento, porque todavía
+no se ha definido cuándo borrarlas. La auditoría registra `asset.photo_added`,
+`asset.photo_removed` y `asset.main_photo_changed` con el activo y los
+identificadores de las fotografías, nunca la imagen.
+
+| Respuesta | Cuándo                                                                                      |
+| :-------- | :------------------------------------------------------------------------------------------ |
+| 400       | No llega un solo archivo en `photo`, o la imagen no se puede decodificar.                   |
+| 409       | El activo ya tiene cinco fotografías o está `DE_BAJA`.                                      |
+| 413       | El archivo pasa de 10 MB, o la imagen, de los límites de píxeles.                           |
+| 415       | El cuerpo no es `multipart/form-data`, o el archivo no es JPEG, PNG ni WebP.                |
+| 503       | Hay demasiadas subidas a la vez, o falló el almacenamiento o el procesamiento en el equipo. |
+
+La API recibe como máximo 8 subidas a la vez por proceso, porque cada una
+mantiene hasta 10 MB en memoria mientras espera su turno. La siguiente se
+rechaza antes de leer su cuerpo, con 503 y `Retry-After: 5`. El lugar se libera
+cuando termina el trabajo, aunque el cliente se haya ido antes. Un cliente que
+envía muy despacio ocupa el suyo mientras su solicitud siga abierta.
+
+El objeto se escribe antes que su fila y se borra si la fila no se guarda. Al
+quitar una fotografía se borra primero la fila; si el objeto no se puede borrar,
+la solicitud responde 200 igualmente. El adaptador del almacenamiento solo
+informa el código del fallo (`NoSuchBucket`, `AccessDenied`, `ECONNREFUSED`), sin
+el texto que respondió el servidor, y son estas rutas las que lo anotan:
+
+- `Photo storage failed: <código>` cuando el fallo impide terminar la solicitud
+  (responde 503).
+- `Photo object may be left in the storage: <clave> (<código>)` cuando puede
+  haber quedado un objeto sin fila. Nada lo borra automáticamente.
+- `Photo processing failed: <detalle>` cuando el equipo no pudo procesar la
+  imagen (memoria, disco temporal o tiempo; responde 503).
+- `Photo refused: <detalle>` (advertencia) cuando la imagen no se pudo
+  decodificar: sirve para reconocer un fallo del equipo que se presente como un
+  archivo dañado.
+
+El detalle es el del decodificador, en una línea y recortado; el cliente nunca lo
+recibe.
+
+La migración `9h_asset_photos` crea la tabla de fotografías con su seguridad a
+nivel de fila; no cambia datos existentes. Se aplica completa o no cambia nada;
+si falla, corrija la causa, márquela como revertida con `corepack pnpm --filter
+@fireguard/api exec prisma migrate resolve --rolled-back 9h_asset_photos` y
+vuelva a migrar.
 
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
@@ -630,7 +699,7 @@ organización dentro de una transacción que declara cuál es
 (`app.organization_id`). La seguridad a nivel de fila (RLS) de PostgreSQL
 limita a esa organización todo lo que lee y escribe, incluidas las consultas
 SQL directas, y una extensión de Prisma filtra además miembros, invitaciones,
-activos, categorías, lugares y auditoría. Solo cuatro funciones de la base leen
+activos, sus fotografías, categorías, lugares y auditoría. Solo cuatro funciones de la base leen
 fuera de una organización: la que encuentra la organización de una invitación
 por su token, la que encuentra la de un activo no eliminado por el token de su
 QR, la que toma el próximo correo pendiente y la que da los identificadores de

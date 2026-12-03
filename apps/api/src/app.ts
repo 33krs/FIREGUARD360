@@ -20,7 +20,12 @@ import {
   SessionModule,
   createConfiguredSmtpMailer,
 } from "./modules/organizaciones";
-import { AssetModule, CategoryModule } from "./modules/inventario";
+import {
+  AssetModule,
+  CategoryModule,
+  PhotoModule,
+  readObjectStorageSettings,
+} from "./modules/inventario";
 import { readPublicUrl } from "./common/public-url";
 import { readTrustedProxies } from "./common/trusted-proxies";
 
@@ -101,6 +106,18 @@ function canSendInvitations(): boolean {
   }
 }
 
+/** Photos also need complete object storage settings. */
+function canStorePhotos(): boolean {
+  try {
+    readObjectStorageSettings(process.env);
+    return true;
+  } catch (error) {
+    // The error names the setting, never its value.
+    Logger.warn(`Photos disabled: ${(error as Error).message}`, "AppModule");
+    return false;
+  }
+}
+
 /** Issuing and, with SMTP, sending invitations. */
 function invitationModules() {
   if (!canIssueInvitations()) return [];
@@ -122,6 +139,7 @@ export async function createApp() {
         PlaceModule,
         CategoryModule,
         AssetModule,
+        ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),
       ]
     : [];

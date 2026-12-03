@@ -52,6 +52,7 @@ const PROBES = [
   ["Asset carts shapes", "asset-carts-shapes-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
   ["Photo storage", "photo-storage-probe.cjs"],
+  ["Asset photos", "asset-photo-probe.cjs"],
   ["People", "people-probe.cjs"],
   ["People database", "people-database-probe.cjs"],
   ["People races", "people-races-probe.cjs", { limit: 120000 }],
