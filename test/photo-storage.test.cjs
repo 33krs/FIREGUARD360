@@ -3,9 +3,12 @@ const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const fs = require("node:fs");
 const http = require("node:http");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
+const { setImmediate, setInterval, clearInterval } = require("node:timers");
 const { URL } = require("node:url");
+const zlib = require("node:zlib");
 const { createRequire } = require("node:module");
 const { spawnSync } = require("node:child_process");
 
@@ -157,6 +160,8 @@ test("only JPEG, PNG and WebP are accepted, whatever the file claims to be", asy
     ]),
     text: Buffer.from("this is not an image"),
     "a script": Buffer.from("#!/bin/sh\nrm -rf /\n"),
+    "an empty file": Buffer.alloc(0),
+    "a single byte": Buffer.from([0xff]),
   };
   for (const [name, input] of Object.entries(refused))
     await assert.rejects(
@@ -169,12 +174,11 @@ test("only JPEG, PNG and WebP are accepted, whatever the file claims to be", asy
     );
 });
 
-test("a file that is empty, cut short or broken is not an image", async () => {
+test("a file that is cut short or broken is not an image", async () => {
   const cleaner = newCleaner();
   const jpeg = await picture(400, 300).jpeg().toBuffer();
   const png = await picture(400, 300).png().toBuffer();
   const broken = {
-    "an empty file": Buffer.alloc(0),
     "a JPEG cut in half": jpeg.subarray(0, jpeg.length >> 1),
     "a PNG cut in half": png.subarray(0, png.length >> 1),
     "a JPEG header and nothing else": jpeg.subarray(0, 4),
@@ -497,4 +501,293 @@ test("the address to view a photo is signed for the public endpoint and lasts fi
     }).presignedUrl(KEY),
   );
   assert.equal(short.searchParams.get("X-Amz-Expires"), "1");
+});
+
+/** A PNG whose header claims a size its data does not have. */
+function pngHeader(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    // Far fewer pixels than the header claims, which is what a hostile file has.
+    chunk("IDAT", zlib.deflateSync(Buffer.alloc(16))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("a side longer than a WebP can have is refused from the header, before anything is decoded", async () => {
+  const cleaner = newCleaner();
+  const row = (width, height) =>
+    sharp(Buffer.alloc(width * height * 3), {
+      raw: { width, height, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+  const refused = (error) =>
+    error.name === "UnsupportedImage" && error.reason === "size";
+  // Few pixels in all, so only the longest side can be what refuses them.
+  assert.deepEqual(
+    [await cleaner.clean(await row(16384, 1))].map((r) => [
+      r.width,
+      r.height,
+    ])[0],
+    [1600, 1],
+  );
+  assert.deepEqual(
+    [await cleaner.clean(await row(1, 16384))].map((r) => [
+      r.width,
+      r.height,
+    ])[0],
+    [1, 1600],
+  );
+  await assert.rejects(cleaner.clean(await row(16385, 1)), refused);
+  await assert.rejects(cleaner.clean(await row(1, 16385)), refused);
+  // Refused from the header, with no time spent: 50 million pixels in one row
+  // once took 1.3 GB of memory to decode.
+  for (const [width, height] of [
+    [50_000_000, 1],
+    [1, 50_000_000],
+    [100_000_000, 1],
+    [1, 100_000_000],
+  ]) {
+    const started = Date.now();
+    await assert.rejects(cleaner.clean(pngHeader(width, height)), refused);
+    assert.ok(Date.now() - started < 1000, `${width}x${height}`);
+  }
+});
+
+test(
+  "a concurrency gate lets only so many tasks run at once, in order, and a failure frees its place",
+  { timeout: 10_000 },
+  async () => {
+    const { createConcurrencyGate } = require(
+      path.join(scratch, "common/concurrency-gate.js"),
+    );
+    for (const bad of [0, -1, 1.5, NaN, Infinity])
+      assert.throws(
+        () => createConcurrencyGate(bad),
+        /Invalid concurrency limit/,
+      );
+
+    const gate = createConcurrencyGate(2);
+    let running = 0;
+    let peak = 0;
+    const started = [];
+    const task = (id, { fail = false } = {}) =>
+      gate.run(async () => {
+        started.push(id);
+        peak = Math.max(peak, ++running);
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+        running--;
+        if (fail) throw new Error(`task ${id} failed`);
+        return id;
+      });
+    const results = await Promise.allSettled(
+      [0, 1, 2, 3, 4, 5].map((id) => task(id, { fail: id === 1 || id === 4 })),
+    );
+    assert.equal(peak, 2);
+    assert.deepEqual(started, [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(
+      results.map((r) =>
+        r.status === "fulfilled" ? r.value : r.reason.message,
+      ),
+      [0, "task 1 failed", 2, 3, "task 4 failed", 5],
+    );
+    // Nothing is left held: one more runs straight away.
+    assert.equal(await gate.run(async () => "free"), "free");
+  },
+);
+
+test("every decode goes through the gate, and a file refused by its first bytes never waits for it", async () => {
+  const calls = [];
+  const gate = {
+    run(task) {
+      calls.push("run");
+      return task();
+    },
+  };
+  const cleaner = load(
+    "infraestructura/sharp-image-cleaner.js",
+  ).createSharpImageCleaner(gate);
+  const jpeg = await picture(40, 30).jpeg().toBuffer();
+  await Promise.all([
+    cleaner.clean(jpeg),
+    cleaner.clean(jpeg),
+    cleaner.clean(jpeg),
+  ]);
+  assert.equal(calls.length, 3);
+  await assert.rejects(cleaner.clean(Buffer.from("not an image")), {
+    reason: "type",
+  });
+  await assert.rejects(cleaner.clean(Buffer.alloc(10 * MIB + 1)), {
+    reason: "size",
+  });
+  assert.equal(calls.length, 3);
+  // The shared gate, with the real work, still gives every caller its answer.
+  const shared = newCleaner();
+  const many = await Promise.all(
+    Array.from({ length: 8 }, () => shared.clean(jpeg)),
+  );
+  assert.deepEqual(
+    many.map((r) => [r.width, r.height]),
+    Array(8).fill([40, 30]),
+  );
+});
+
+test(
+  "a storage that stops answering ends in a PhotoStorageError within the time given",
+  { timeout: 30_000 },
+  async (t) => {
+    const { PhotoStorageError } = load("aplicacion/photo-ports.js");
+    const { createS3PhotoStorage, STORAGE_CALL_MS } = load(
+      "infraestructura/s3-photo-storage.js",
+    );
+    const { readObjectStorageSettings } = load(
+      "infraestructura/object-storage-settings.js",
+    );
+    // What nobody sets still ends: well under a minute.
+    assert.ok(STORAGE_CALL_MS > 0 && STORAGE_CALL_MS <= 60_000);
+    const behaviors = {
+      "never answers": (socket) => socket.on("data", () => {}),
+      "answers the head and then nothing": (socket) =>
+        socket.once("data", () =>
+          socket.write("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n"),
+        ),
+      "drips a byte at a time": (socket) =>
+        socket.once("data", () => {
+          socket.write("HTTP/1.1 500 Error\r\nContent-Length: 100000\r\n\r\n");
+          const timer = setInterval(() => socket.write("x"), 50);
+          socket.on("close", () => clearInterval(timer));
+        }),
+    };
+    for (const [mode, behave] of Object.entries(behaviors)) {
+      const sockets = new Set();
+      const server = net.createServer((socket) => {
+        sockets.add(socket);
+        socket.on("error", () => {});
+        socket.on("close", () => sockets.delete(socket));
+        behave(socket);
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      t.after(() => {
+        for (const socket of sockets) socket.destroy();
+        server.close();
+      });
+      const storage = createS3PhotoStorage(
+        readObjectStorageSettings({
+          ...complete,
+          S3_ENDPOINT: `http://127.0.0.1:${server.address().port}`,
+        }),
+        { timeoutMs: 400 },
+      );
+      for (const [name, call] of [
+        ["put", () => storage.put(KEY, Buffer.alloc(100, 1))],
+        ["remove", () => storage.remove(KEY)],
+      ]) {
+        const started = Date.now();
+        await assert.rejects(
+          call(),
+          (error) =>
+            error instanceof PhotoStorageError &&
+            error.message === "Photo storage failed",
+          `${mode}: ${name}`,
+        );
+        assert.ok(
+          Date.now() - started < 3000,
+          `${mode}: ${name} took ${Date.now() - started} ms`,
+        );
+      }
+    }
+  },
+);
+
+test("the address that shows a photo is HTTPS unless it stays on this machine, also when it is the internal one", () => {
+  const { readObjectStorageSettings } = load(
+    "infraestructura/object-storage-settings.js",
+  );
+  for (const endpoint of [
+    "http://s3.example.test:9000",
+    "http://10.0.0.5:9000",
+    "http://localhost.evil.test:9000",
+    "http://minio:9000",
+  ])
+    assert.throws(
+      () => readObjectStorageSettings({ ...complete, S3_ENDPOINT: endpoint }),
+      { message: "missing S3_PUBLIC_ENDPOINT" },
+      endpoint,
+    );
+  for (const endpoint of [
+    "http://127.0.0.1:9000",
+    "http://localhost:9000",
+    "http://[::1]:9000",
+    "https://s3.example.test",
+  ])
+    assert.equal(
+      readObjectStorageSettings({ ...complete, S3_ENDPOINT: endpoint })
+        .publicEndpoint,
+      new URL(endpoint).origin,
+      endpoint,
+    );
+  // The usual deployment: plain HTTP inside, HTTPS outside.
+  assert.equal(
+    readObjectStorageSettings({
+      ...complete,
+      S3_ENDPOINT: "http://minio:9000",
+      S3_PUBLIC_ENDPOINT: "https://photos.example.test",
+    }).publicEndpoint,
+    "https://photos.example.test",
+  );
+});
+
+test("values with whitespace or control characters, a port 0 and names S3 reserves are refused", () => {
+  const { readObjectStorageSettings } = load(
+    "infraestructura/object-storage-settings.js",
+  );
+  const invalid = {
+    S3_ENDPOINT: [
+      "http://127.0.0.1:9\n000",
+      "http://127.0.0.1:9\t000",
+      "http://127.0.0.1 :9000",
+      "http://127.0.0.1:0",
+    ],
+    S3_PUBLIC_ENDPOINT: [
+      "https://photos.example.test\n",
+      "https://photos .example.test",
+    ],
+    S3_BUCKET: ["192.168.1.1", "xn--photos", "sthree-photos", "photos-s3alias"],
+    S3_ACCESS_KEY_ID: [
+      "access id",
+      "access\nid",
+      "access\tid",
+      "access\u0000id",
+      // A space that is not ASCII, as a copied value may bring.
+      "access id",
+    ],
+    S3_SECRET_ACCESS_KEY: [
+      "secret value",
+      "secret\nvalue",
+      "secret\u0007value",
+      "secret\u007fvalue",
+      "secret value",
+    ],
+  };
+  for (const [name, values] of Object.entries(invalid))
+    for (const value of values)
+      assert.throws(
+        () => readObjectStorageSettings({ ...complete, [name]: value }),
+        (error) => error.message === `invalid ${name}`,
+        `${name}=${JSON.stringify(value)}`,
+      );
 });

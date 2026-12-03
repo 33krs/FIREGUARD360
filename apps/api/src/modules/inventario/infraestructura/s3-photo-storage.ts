@@ -12,8 +12,13 @@ import {
 } from "../aplicacion/photo-ports";
 import type { ObjectStorageSettings } from "./object-storage-settings";
 
-/** A call that gets no answer must fail well before the client gives up. */
-const LIMITS = { connectionTimeout: 5_000, requestTimeout: 20_000 };
+/**
+ * The whole of a call, retries included, and the only limit it has: the SDK's
+ * socket timeouts only log a warning unless told to throw, and a storage that
+ * answers a byte at a time never goes quiet. A request to the API waits for
+ * this call, so it must end.
+ */
+export const STORAGE_CALL_MS = 30_000;
 
 /**
  * Segments of letters, digits, dot, dash and underscore, each starting with a
@@ -37,7 +42,6 @@ function newClient(settings: ObjectStorageSettings, endpoint: string) {
     // the SDK adds by default.
     requestChecksumCalculation: "WHEN_REQUIRED",
     responseChecksumValidation: "WHEN_REQUIRED",
-    requestHandler: LIMITS,
   });
 }
 
@@ -58,6 +62,8 @@ function failureReason(error: unknown): string {
 export interface S3PhotoStorageOptions {
   /** How long the address that shows a photo works. Tests make it short. */
   urlSeconds?: number;
+  /** The most a put or a removal may take. Tests make it short. */
+  timeoutMs?: number;
 }
 
 export function createS3PhotoStorage(
@@ -67,6 +73,10 @@ export function createS3PhotoStorage(
   const urlSeconds = options.urlSeconds ?? PHOTO_URL_SECONDS;
   if (!Number.isInteger(urlSeconds) || urlSeconds < 1) {
     throw new Error("Invalid photo address lifetime");
+  }
+  const timeoutMs = options.timeoutMs ?? STORAGE_CALL_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1) {
+    throw new Error("Invalid photo storage time limit");
   }
   const bucket = settings.bucket;
   const storage = newClient(settings, settings.endpoint);
@@ -81,9 +91,11 @@ export function createS3PhotoStorage(
     if (!KEY.test(key)) throw new PhotoStorageError("invalid key");
     return key;
   };
-  const guarded = async <T>(call: () => Promise<T>): Promise<T> => {
+  const guarded = async <T>(
+    call: (limit: { abortSignal: AbortSignal }) => Promise<T>,
+  ): Promise<T> => {
     try {
-      return await call();
+      return await call({ abortSignal: AbortSignal.timeout(timeoutMs) });
     } catch (error) {
       throw new PhotoStorageError(failureReason(error));
     }
@@ -92,7 +104,7 @@ export function createS3PhotoStorage(
   return {
     async put(key, body) {
       const Key = keyed(key);
-      await guarded(() =>
+      await guarded((limit) =>
         storage.send(
           new PutObjectCommand({
             Bucket: bucket,
@@ -100,17 +112,19 @@ export function createS3PhotoStorage(
             Body: body,
             ContentType: PHOTO_CONTENT_TYPE,
           }),
+          limit,
         ),
       );
     },
     async remove(key) {
       const Key = keyed(key);
-      await guarded(() =>
-        storage.send(new DeleteObjectCommand({ Bucket: bucket, Key })),
+      await guarded((limit) =>
+        storage.send(new DeleteObjectCommand({ Bucket: bucket, Key }), limit),
       );
     },
     async presignedUrl(key) {
       const Key = keyed(key);
+      // Signing makes no request, so it has no time to limit.
       return guarded(() =>
         getSignedUrl(signer, new GetObjectCommand({ Bucket: bucket, Key }), {
           expiresIn: urlSeconds,

@@ -13,6 +13,13 @@ export const PHOTO_CONTENT_TYPE = "image/webp";
  */
 export const MAX_INPUT_PIXELS = 50_000_000;
 
+/**
+ * The longest side an image may have to be decoded, and the most a WebP can
+ * hold itself. Pixels alone do not bound the cost: 50 million in one row took
+ * 1.3 GB to decode from a file of 146 KB, which a side this short rules out.
+ */
+export const MAX_INPUT_SIDE = 16_384;
+
 export type PhotoFormat = "jpeg" | "png" | "webp";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
