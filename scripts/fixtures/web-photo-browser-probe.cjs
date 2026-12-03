@@ -12,6 +12,8 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { Buffer } = require("node:buffer");
 const { createRequire } = require("node:module");
+const { setTimeout: delay } = require("node:timers/promises");
+const { URL } = require("node:url");
 const { accounts, onPage, startWeb } = require("./web-harness.cjs");
 const root = process.env.RUNTIME_DIR;
 const sharp = createRequire(path.join(root, "package.json"))("sharp");
@@ -152,6 +154,78 @@ const NOT_ADDED = "No se agregó la fotografía:";
     await add(red);
     assert.deepEqual(await mains(), [true, false]);
     await none(button("Marcar la fotografía 1 como principal"));
+    // The input is emptied, so that choosing the same file counts again.
+    assert.equal(await input().inputValue(), "");
+
+    // Another change leaves no removal question open, nor says it is removing.
+    let letGo;
+    const wait = new Promise((resolve) => (letGo = resolve));
+    await page.route(`${API}/*/main`, async (handled) => {
+      await wait;
+      await handled.fulfill({ status: 503 });
+    });
+    await button("Quitar la fotografía 1").click();
+    await button("Marcar la fotografía 2 como principal").click();
+    await none(button("Quitando…"), button("Sí, quitar"));
+    letGo();
+    await alerts("No se cambió la fotografía principal:");
+    await quiet();
+    await page.unroute(`${API}/*/main`);
+
+    // Cancelling and a removal that fails give the focus back to their button.
+    await button("Quitar la fotografía 1").focus();
+    await page.keyboard.press("Enter");
+    await takesFocus(button("Cancelar"));
+    await page.keyboard.press("Enter");
+    await takesFocus(button("Quitar la fotografía 1"));
+    await page.route(`${API}/*`, (handled) =>
+      handled.request().method() === "DELETE"
+        ? handled.fulfill({ status: 503 })
+        : handled.continue(),
+    );
+    await button("Quitar la fotografía 1").click();
+    await button("Sí, quitar").click();
+    await alerts("No se quitó la fotografía:");
+    await takesFocus(button("Quitar la fotografía 1"));
+    await quiet();
+    await page.unroute(`${API}/*`);
+
+    // Images that keep failing do not read the list over and over.
+    const storage = new URL(process.env.S3_ENDPOINT).origin;
+    const stored = (url) => url.origin === storage;
+    const broken = async (handled) => {
+      await delay(1200);
+      await handled.fulfill({ status: 404 }).catch(() => {});
+    };
+    const lists = () =>
+      asked.filter(
+        (line) => line.startsWith("GET /api/") && line.endsWith("/photos"),
+      ).length;
+    await page.route(stored, broken);
+    const listed = lists();
+    await page.reload();
+    await heading(axe.name);
+    await delay(9000);
+    assert.ok(lists() - listed <= 3, `${lists() - listed} lists in 9 s`);
+    await page.unroute(stored, broken);
+
+    // An address that fails once is read again, and the photo is drawn.
+    const failed = new Set();
+    const once = async (handled) => {
+      const { pathname } = new URL(handled.request().url());
+      if (failed.has(pathname)) return handled.continue();
+      failed.add(pathname);
+      await delay(1200);
+      await handled.fulfill({ status: 403 });
+    };
+    await page.route(stored, once);
+    await page.reload();
+    await heading(axe.name);
+    await drawn(1);
+    await drawn(2);
+    assert.equal(failed.size, 2);
+    await quiet();
+    await page.unroute(stored, once);
 
     // Another one can be chosen.
     await button("Marcar la fotografía 2 como principal").click();
@@ -160,17 +234,18 @@ const NOT_ADDED = "No se agregó la fotografía:";
     assert.deepEqual(await mains(), [false, true]);
 
     // Removing asks first, with the safe answer under the keyboard.
+    const removals = sent("DELETE");
     await button("Quitar la fotografía 2").click();
     await takesFocus(button("Cancelar"));
     await page.keyboard.press("Enter");
     await none(button("Sí, quitar"));
-    assert.equal(sent("DELETE"), 0);
+    assert.equal(sent("DELETE"), removals);
     // Two clicks send once, and the other becomes the main one.
     await button("Quitar la fotografía 2").click();
     await button("Sí, quitar").dblclick();
     await says("Se quitó la fotografía.");
     await quiet();
-    assert.equal(sent("DELETE"), 1);
+    assert.equal(sent("DELETE"), removals + 1);
     assert.deepEqual(await mains(), [true]);
     await none(photo(2));
 
@@ -193,8 +268,11 @@ const NOT_ADDED = "No se agregó la fotografía:";
         if (handled.request().method() !== "POST") return handled.continue();
         return status ? handled.fulfill({ status }) : handled.abort();
       });
+      await input().focus();
       await choose(blue);
       await alerts(message);
+      // A refused upload leaves the keyboard where it was.
+      await takesFocus(input());
       await quiet();
       await page.unroute(API);
     }
@@ -207,16 +285,30 @@ const NOT_ADDED = "No se agregó la fotografía:";
       if (handled.request().method() === "POST") await held;
       await handled.continue();
     });
+    await input().focus();
     await choose(blue);
     await says("Subiendo la fotografía…");
-    assert.equal(await input().isDisabled(), true);
+    await takesFocus(input());
+    assert.equal(await input().getAttribute("aria-disabled"), "true");
+    // It opens no chooser meanwhile.
+    let choosers = 0;
+    const opened = () => (choosers += 1);
+    page.on("filechooser", opened);
+    await input().click({ force: true });
+    await delay(300);
+    page.off("filechooser", opened);
+    assert.equal(choosers, 0);
     assert.equal(
       await button("Quitar la fotografía 1").getAttribute("aria-disabled"),
       "true",
     );
+    // Left and opened again, the asset still knows one is on its way.
+    await ui.link("Volver a Activos").click();
+    await ui.link(axe.code).click();
+    await drawn(1);
+    assert.equal(await input().getAttribute("aria-disabled"), "true");
     release();
     await drawn(2);
-    await says(ADDED);
     await quiet();
     await page.unroute(API);
 

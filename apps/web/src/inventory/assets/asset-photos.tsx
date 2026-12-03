@@ -34,6 +34,9 @@ import {
   type Photo,
 } from "./photo.ts";
 
+/** A photo that does not load reads the list again, this often at most. */
+const REREAD_MS = 60_000;
+
 type Asked =
   | { change: "add"; file: File }
   | { change: "main" | "remove"; photoId: string };
@@ -52,8 +55,12 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
   const client = useQueryClient();
   const { accountId, organization, canManage } = useOrganization();
   const photos = useQuery(photosQuery(organization.id, asset.id));
-  // The photo whose removal is being asked about.
+  // The photo whose removal is being asked about, and the one whose question
+  // was left or whose removal failed, which gets the focus back.
   const [asking, setAsking] = useState<string>();
+  const [back, setBack] = useState<string>();
+  // When a photo that did not load last had the list read again.
+  const rereadAt = useRef(0);
   const [tooLarge, setTooLarge] = useState(false);
   // Set at once, unlike the state of the mutation: a double click sends once.
   const sending = useRef(false);
@@ -85,10 +92,14 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
     if (sending.current || busy) return;
     sending.current = true;
     setTooLarge(false);
+    setBack(undefined);
+    // Another change leaves no question open about a removal.
+    if (asked.change !== "remove") setAsking(undefined);
     change.mutate(asked, {
-      onSettled: () => {
+      onSettled: (_, error) => {
         sending.current = false;
         setAsking(undefined);
+        if (error && asked.change === "remove") setBack(asked.photoId);
       },
     });
   }
@@ -97,7 +108,8 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
     const file = target.files?.[0];
     // Emptied, so that the same file can be chosen again.
     target.value = "";
-    if (!file) return;
+    // One at a time: a file could still be dropped while one is on its way.
+    if (!file || sending.current || busy) return;
     change.reset();
     // The API would cut the upload, which a browser may report as no answer.
     if (file.size > MAX_PHOTO_BYTES) setTooLarge(true);
@@ -117,15 +129,19 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
         alt={`Fotografía ${index + 1} del activo ${asset.code}`}
         // Its room is kept before it loads, so the page does not move.
         className="aspect-4/3 w-full rounded-lg border bg-muted object-contain"
-        // The address may have run out: read the list again, once per address.
+        // Its address may have run out. Every reading gives all of them new
+        // ones, so failures that go on must not read over and over.
         onError={() => {
-          if (!photos.isFetching && !photos.isError) void photos.refetch();
+          if (Date.now() - rereadAt.current < REREAD_MS) return;
+          rereadAt.current = Date.now();
+          void photos.refetch({ cancelRefetch: false });
         }}
       />
       {photo.main && <Badge>Principal</Badge>}
       {canChange &&
         (asking === photo.id ? (
           <div
+            key="question"
             role="group"
             aria-label={`Quitar la fotografía ${index + 1}`}
             className="flex flex-col gap-2"
@@ -149,7 +165,10 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
                 autoFocus
                 variant="outline"
                 className="h-10"
-                onClick={() => setAsking(undefined)}
+                onClick={() => {
+                  setAsking(undefined);
+                  setBack(photo.id);
+                }}
                 disabled={busy}
               >
                 Cancelar
@@ -157,7 +176,7 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
             </div>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div key="actions" className="flex flex-wrap gap-2">
             {!photo.main && (
               <Button
                 variant="outline"
@@ -171,10 +190,12 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
               </Button>
             )}
             <Button
+              autoFocus={back === photo.id}
               variant="outline"
               className="h-10"
               aria-label={`Quitar la fotografía ${index + 1}`}
               onClick={() => {
+                setBack(undefined);
                 change.reset();
                 setTooLarge(false);
                 setAsking(photo.id);
@@ -235,8 +256,12 @@ export function AssetPhotos({ asset }: { asset: Asset }) {
                   id="photo-file"
                   type="file"
                   accept={PHOTO_TYPES}
-                  className="h-10"
-                  disabled={busy}
+                  className="h-10 aria-disabled:opacity-50"
+                  // Not `disabled`, which would drop the keyboard's focus.
+                  aria-disabled={busy}
+                  onClick={(event) => {
+                    if (busy) event.preventDefault();
+                  }}
                   onChange={chosen}
                 />
                 <p className="text-sm text-muted-foreground">

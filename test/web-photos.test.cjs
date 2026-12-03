@@ -216,6 +216,11 @@ test("web photos: each failure says whether the change was made and why not", as
     said(413, "The image is too large"),
     `${not}: la imagen tiene demasiados píxeles.`,
   );
+  // Something in between, such as a proxy, gives no reason.
+  assert.equal(
+    said(413),
+    `${not}: el archivo es demasiado grande para el servidor.`,
+  );
   assert.equal(said(415), `${not}: solo se aceptan imágenes JPEG, PNG o WebP.`);
   assert.equal(
     said(429),
@@ -249,4 +254,5 @@ test("web photos: the reasons told apart are the ones the API gives", () => {
     /`An asset can have at most \$\{MAX_PHOTOS_PER_ASSET\} photos`/,
   );
   assert.match(read("http/photo-upload.ts"), /"The file is larger than 10 MB"/);
+  assert.match(read("http/photo-controller.ts"), /"The image is too large"/);
 });

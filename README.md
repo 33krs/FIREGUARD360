@@ -585,7 +585,9 @@ almacenamiento, la sección dice que las fotografías no están disponibles.
 
 El navegador carga las imágenes directamente desde `S3_PUBLIC_ENDPOINT`. Como la
 web va por HTTPS, esa dirección debe ser HTTPS para cualquier otro equipo; una
-dirección HTTP solo sirve en el mismo equipo del almacenamiento.
+dirección HTTP solo sirve en el mismo equipo del almacenamiento. Si hay un proxy
+delante de la API, su límite de tamaño de solicitud debe admitir archivos de
+10 MB.
 
 ### Códigos QR
 

@@ -274,6 +274,7 @@ export function deleteProblem(error: unknown): string {
 /** The reasons of a photo's refusal that call for different words. */
 const PHOTOS_FULL_REASON = "An asset can have at most 5 photos";
 const FILE_TOO_LARGE_REASON = "The file is larger than 10 MB";
+const IMAGE_TOO_LARGE_REASON = "The image is too large";
 
 /** The refusal of a file too large to send, said without sending it. */
 export const tooLargeToSend = () => new ApiError(413, FILE_TOO_LARGE_REASON);
@@ -323,10 +324,13 @@ export function photoProblem(error: unknown, change: PhotoChange): string {
       return reason === PHOTOS_FULL_REASON
         ? `${not}: el activo ya tiene 5 fotografías, el máximo.`
         : `${not}: el activo está dado de baja.`;
+    // Something in between may refuse a size too, and says no reason.
     case 413:
-      return reason === FILE_TOO_LARGE_REASON
-        ? `${not}: el archivo pesa más de 10 MB.`
-        : `${not}: la imagen tiene demasiados píxeles.`;
+      if (reason === FILE_TOO_LARGE_REASON)
+        return `${not}: el archivo pesa más de 10 MB.`;
+      return reason === IMAGE_TOO_LARGE_REASON
+        ? `${not}: la imagen tiene demasiados píxeles.`
+        : `${not}: el archivo es demasiado grande para el servidor.`;
     case 415:
       return `${not}: solo se aceptan imágenes JPEG, PNG o WebP.`;
     case 429:
