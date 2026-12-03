@@ -540,6 +540,8 @@ test("when the commit fails after the last statement, the object goes only if th
   assert.equal(late.rows().length, 1);
   assert.equal(late.stored().length, 1);
   assert.deepEqual(late.orphans, []);
+  // Read committed: an older snapshot would not see what the wait was for.
+  assert.deepEqual(plain(late.transactions.at(-1)), WRITE);
 
   // The lock cannot be had: nothing is asked or removed, and the key is told.
   const stuck = service();
