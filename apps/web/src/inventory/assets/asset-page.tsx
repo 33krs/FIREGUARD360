@@ -26,6 +26,7 @@ import {
 } from "./asset.ts";
 import { AssetContents } from "./asset-contents.tsx";
 import { AssetEnd } from "./asset-end.tsx";
+import { AssetPhotos } from "./asset-photos.tsx";
 import { AssetQr } from "./asset-qr.tsx";
 import { AssetStateBadge } from "./asset-state-badge.tsx";
 
@@ -146,6 +147,8 @@ export function AssetPage() {
           </div>
         ))}
       </dl>
+      {/* Of this asset only: what was asked on another does not follow. */}
+      <AssetPhotos key={id} asset={asset.data} />
       {holdsOthers(category) && !retired && (
         <AssetContents
           asset={asset.data}

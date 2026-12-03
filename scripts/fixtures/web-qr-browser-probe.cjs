@@ -162,6 +162,8 @@ const BROKEN = /No se pudo cargar. El servidor tuvo un problema/;
     /** The QR on the screen says the public address and the token, no more. */
     const draws = async (asset) => {
       await image(asset).waitFor();
+      // What is read above it, the photos, moves it when it arrives.
+      await quiet();
       const token = await tokenOf(asset);
       assert.equal(await decoded(asset), `${origin}/q/${token}`);
     };
