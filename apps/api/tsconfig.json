@@ -5,8 +5,6 @@
     "allowImportingTsExtensions": false,
     "module": "commonjs",
     "moduleResolution": "node",
-    // sharp is a CommonJS module whose types are written as an ES module.
-    "esModuleInterop": true,
     "ignoreDeprecations": "6.0",
     "rootDir": "src",
     "outDir": "dist",
