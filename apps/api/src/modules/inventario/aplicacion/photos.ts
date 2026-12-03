@@ -182,15 +182,22 @@ export async function addPhoto(
     });
   } catch (error) {
     try {
-      // An object a row names must stay: past the last statement, ask first.
+      // An object a row names must stay: past the last statement, ask first,
+      // and behind the lock. A commit whose answer was lost may still be under
+      // way, and it holds the lock until it ends.
       const written =
         committing &&
         (await inOrganization(
           db,
           organizationId,
-          (tx) =>
-            tx.assetPhoto.findFirst({ where: { id }, select: { id: true } }),
-          WAIT_LIMITS,
+          async (tx) => {
+            await lockOrganization(tx, organizationId);
+            return tx.assetPhoto.findFirst({
+              where: { id },
+              select: { id: true },
+            });
+          },
+          options,
         ));
       if (!written) await storage.remove(key);
     } catch (cleanup) {

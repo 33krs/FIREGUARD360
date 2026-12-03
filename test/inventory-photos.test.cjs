@@ -169,6 +169,7 @@ function service({ photos = [], asset = {}, others = [] } = {}) {
     assertPlaceExists: async () => {},
     lockOrganization: async (_tx, organizationId) => {
       fake.log.push(["lock", organizationId]);
+      await hooks.lock?.();
     },
     assertStillManagesInventory: async (_tx, organizationId, accountId) => {
       fake.log.push(["recheck", organizationId, accountId]);
@@ -520,6 +521,40 @@ test("when the commit fails after the last statement, the object goes only if th
   await assert.rejects(gone.add(), /commit refused/);
   assert.deepEqual(gone.stored(), []);
   assert.deepEqual(gone.orphans, []);
+
+  // The commit is still under way when its answer is lost: the row cannot be
+  // seen until the organization's lock, which that commit holds, is free.
+  const late = service();
+  let pending;
+  late.hooks.commit = () => {
+    if (late.tables.assetPhoto.length === 1) {
+      late.hooks.commit = undefined;
+      pending = late.tables.assetPhoto.splice(0);
+      throw new Error("connection lost");
+    }
+  };
+  late.hooks.lock = () => {
+    if (pending) late.tables.assetPhoto.push(...pending.splice(0));
+  };
+  await assert.rejects(late.add(), /connection lost/);
+  assert.equal(late.rows().length, 1);
+  assert.equal(late.stored().length, 1);
+  assert.deepEqual(late.orphans, []);
+
+  // The lock cannot be had: nothing is asked or removed, and the key is told.
+  const stuck = service();
+  stuck.hooks.commit = () => {
+    if (stuck.tables.assetPhoto.length === 1) {
+      stuck.hooks.commit = undefined;
+      stuck.hooks.lock = () => {
+        throw new Error("lock not available");
+      };
+      throw new Error("connection lost");
+    }
+  };
+  await assert.rejects(stuck.add(), /connection lost/);
+  assert.equal(stuck.stored().length, 1);
+  assert.deepEqual(stuck.orphans, [[stuck.stored()[0], "lock not available"]]);
 
   // Nobody can say: the object stays and its key is reported.
   const unknown = service();
