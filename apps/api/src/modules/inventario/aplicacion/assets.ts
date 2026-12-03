@@ -441,7 +441,7 @@ function readListQuery(
 }
 
 /** A place and every place inside it, at any depth. */
-async function placeAndInside(
+export async function placeAndInside(
   tx: Pick<OrganizationTransaction, "place">,
   placeId: string,
 ): Promise<string[]> {
@@ -462,7 +462,7 @@ async function placeAndInside(
  * The carts in those places that have something inside. What is inside has no
  * place of its own, so it is found by its cart.
  */
-async function cartsIn(
+export async function cartsIn(
   tx: Pick<OrganizationTransaction, "asset">,
   places: string[],
 ): Promise<string[]> {
