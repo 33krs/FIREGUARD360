@@ -38,6 +38,12 @@ module.exports = {
       { path: `${MODULES}(identidad|organizaciones)/` },
       { path: `${MODULES}inventario/` },
     ),
+    // reportes reads from the others to print; they never use it back.
+    rule(
+      "reportes-above-the-others",
+      { path: `${MODULES}(identidad|organizaciones|inventario)/` },
+      { path: `${MODULES}reportes/` },
+    ),
     rule(
       "auditoria-uses-no-module",
       { path: `${MODULES}auditoria/` },

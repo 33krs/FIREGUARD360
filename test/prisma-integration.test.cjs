@@ -51,6 +51,7 @@ const PROBES = [
   ["Asset carts", "asset-carts-probe.cjs"],
   ["Asset carts shapes", "asset-carts-shapes-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
+  ["Label sheets", "label-probe.cjs", { limit: 120000 }],
   ["Photo storage", "photo-storage-probe.cjs"],
   ["Asset photos", "asset-photo-probe.cjs"],
   ["People", "people-probe.cjs"],

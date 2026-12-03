@@ -39,6 +39,7 @@ const PERMISSIONS = [
   "CategoryController.list: read",
   "CategoryController.update: inventory:manage",
   "InvitationController.issue: users:manage",
+  "LabelController.create: inventory:manage",
   "MemberController.changeRole: users:manage",
   "MemberController.list: users:manage",
   "MemberController.remove: users:manage",

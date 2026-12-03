@@ -310,6 +310,39 @@ token nuevo y responde 200 con el activo y su `qrToken`. El anterior deja de
 funcionar de inmediato. Un activo `DE_BAJA` responde 409. La auditoría registra
 `asset.qr_regenerated` con el activo, sin ningún token.
 
+Las planchas de etiquetas son un PDF A4 que genera `POST
+/api/v1/organizations/:organizationId/labels`, con el permiso `inventory:manage`
+y desde el origen de `APP_PUBLIC_URL`. El cuerpo lleva `size`, el lado del QR en
+centímetros (2, 3 o 5), y una sola de estas selecciones:
+
+- `assetIds`: los activos elegidos.
+- `placeId`: los activos de ese lugar y de sus lugares interiores, incluido lo
+  que está dentro de sus carros.
+- `containerId`: lo que está dentro de ese carro, sin el carro.
+
+Cada QR lleva solo la dirección de `APP_PUBLIC_URL` seguida de `q/{token}`, con
+corrección de errores Q, y debajo van el código completo y el nombre del activo
+(un nombre largo termina en puntos suspensivos). Las etiquetas salen ordenadas
+por código, con líneas de corte: 35 por página de 2 cm, 20 de 3 cm y 9 de 5 cm,
+para papel común o adhesivo de hoja completa. Imprima a tamaño real (100 %), sin
+«ajustar a la página», o los QR saldrán de otro tamaño. Lo que se elige de un
+lugar o de un carro no incluye activos `DE_BAJA` ni eliminados. La respuesta es
+`etiquetas.pdf` con `Cache-Control: no-store`; generarla no cambia nada y no
+queda en la auditoría. Los caracteres que la tipografía no tiene (emojis o escrituras como
+la china o la árabe) salen como un recuadro; el QR no depende de ellos.
+
+| Respuesta | Causa                                                                     |
+| --------- | ------------------------------------------------------------------------- |
+| 400       | Cuerpo que no cumple estas reglas.                                        |
+| 404       | Activo, lugar o carro inexistente, eliminado o de otra organización.      |
+| 409       | Un activo elegido está `DE_BAJA`, no hay activos o son más de 500.        |
+| 503       | Ya se está generando otra plancha (con `Retry-After`), o falló generarla. |
+
+La API genera una plancha a la vez, en un hilo aparte para seguir atendiendo: 500
+etiquetas toman unos segundos y varios cientos de MB de memoria mientras duran.
+El registro de la API anota `Label sheet failed: <detalle>`, sin tokens, cuando
+no se puede generar.
+
 La baja y la eliminación exigen el permiso `inventory:manage` (`Administrador` y
 `EncargadoMaterial`) y el origen de `APP_PUBLIC_URL`, como el resto de los
 cambios.
