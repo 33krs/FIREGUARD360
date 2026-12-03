@@ -411,6 +411,11 @@ test(
         ],
         ["Web QR browser", "web-qr-browser-probe.cjs", { limit: 120000 }],
         [
+          "Web photos browser",
+          "web-photo-browser-probe.cjs",
+          { limit: 120000 },
+        ],
+        [
           "Web QR scan browser",
           "web-qr-scan-browser-probe.cjs",
           { limit: 120000 },

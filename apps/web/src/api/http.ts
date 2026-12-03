@@ -29,12 +29,16 @@ function either(first: AbortSignal, second: AbortSignal): AbortSignal {
   return both.signal;
 }
 
-/** The web and the API share one origin, so the session cookie goes along. */
+/**
+ * The web and the API share one origin, so the session cookie goes along.
+ * `limitMs` is for what may rightly take longer, such as sending a file.
+ */
 export async function request(
   path: string,
   init: RequestInit = {},
+  limitMs = TIMEOUT_MS,
 ): Promise<Response> {
-  const limit = AbortSignal.timeout(TIMEOUT_MS);
+  const limit = AbortSignal.timeout(limitMs);
   try {
     return await fetch(path, {
       ...init,

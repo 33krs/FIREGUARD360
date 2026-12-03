@@ -366,8 +366,8 @@ el token ni el mensaje de la base.
 ### Almacenamiento de fotografías
 
 Las fotografías de los activos se guardan en un servidor compatible con S3
-(Silo, en desarrollo local). La API las sube, las muestra y las quita; la web
-todavía no tiene la sección para hacerlo.
+(Silo, en desarrollo local). La API las sube, las muestra y las quita, y la web
+lo hace desde la página de cada activo (ver «Inventario», en «Web»).
 
 La API lee estos ajustes del entorno. Si falta uno o es inválido, arranca de
 todos modos sin las rutas de fotografías (responden 404) y avisa en el registro
@@ -571,6 +571,23 @@ web anterior descarta la lista completa si un activo está dentro de un carro.
 Antes de cada guardado, la web comprueba que la sesión siga siendo de la cuenta
 que muestra la pantalla, porque otra ventana del navegador puede haberla
 cambiado. Si cambió, no envía nada, descarta lo escrito y lo avisa.
+
+La página de un activo muestra sus fotografías a todos los roles, con la
+principal marcada. Quien administra el inventario puede agregar una (de a una por
+vez), elegir la principal y quitarlas, con confirmación; en un activo `DE_BAJA`
+solo se ven. El formulario declara únicamente JPEG, PNG y WebP, para que un
+iPhone entregue JPEG y no HEIC; eso debe comprobarse en un teléfono real. Un
+archivo de más de 10 MB se rechaza sin enviarlo, y una subida espera hasta cinco
+minutos. Cuando la API está ocupada (429 o 503) la web lo dice y no reintenta
+sola; si no llega respuesta, avisa que no se pudo confirmar, porque reenviar
+podría agregar la misma fotografía dos veces. Donde la API no tiene
+almacenamiento, la sección dice que las fotografías no están disponibles.
+
+El navegador carga las imágenes directamente desde `S3_PUBLIC_ENDPOINT`. Como la
+web va por HTTPS, esa dirección debe ser HTTPS para cualquier otro equipo; una
+dirección HTTP solo sirve en el mismo equipo del almacenamiento. Si hay un proxy
+delante de la API, su límite de tamaño de solicitud debe admitir archivos de
+10 MB.
 
 ### Códigos QR
 

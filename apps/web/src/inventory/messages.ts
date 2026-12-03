@@ -271,6 +271,75 @@ export function deleteProblem(error: unknown): string {
   }
 }
 
+/** The reasons of a photo's refusal that call for different words. */
+const PHOTOS_FULL_REASON = "An asset can have at most 5 photos";
+const FILE_TOO_LARGE_REASON = "The file is larger than 10 MB";
+const IMAGE_TOO_LARGE_REASON = "The image is too large";
+
+/** The refusal of a file too large to send, said without sending it. */
+export const tooLargeToSend = () => new ApiError(413, FILE_TOO_LARGE_REASON);
+
+export type PhotoChange = "add" | "main" | "remove";
+
+const PHOTO_FAILED: Record<PhotoChange, { not: string; unsure: string }> = {
+  add: {
+    not: "No se agregó la fotografía",
+    unsure: "No se pudo confirmar que se agregó la fotografía",
+  },
+  main: {
+    not: "No se cambió la fotografía principal",
+    unsure: "No se pudo confirmar que se cambió la fotografía principal",
+  },
+  remove: {
+    not: "No se quitó la fotografía",
+    unsure: "No se pudo confirmar que se quitó la fotografía",
+  },
+};
+
+/** What is said when a change of photos was not confirmed. */
+export function photoProblem(error: unknown, change: PhotoChange): string {
+  const { not, unsure } = PHOTO_FAILED[change];
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  // The API's own: it is busy, or its storage or its machine failed.
+  if (statusOf(error) === 503)
+    return `${not}: el servidor no pudo atenderlo ahora. Espere unos segundos, revise las fotografías e inténtelo de nuevo.`;
+  // Sending again could add the same photo twice.
+  if (!isRefused(error))
+    return `${unsure}. ${serverProblem(error)} Antes de intentarlo de nuevo, revise las fotografías.`;
+  const reason = error instanceof ApiError ? error.reason : undefined;
+  switch (statusOf(error)) {
+    case 400:
+      return `${not}: el archivo no se pudo leer como imagen.`;
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return change === "add"
+        ? `${not}: el activo ya no existe.`
+        : `${not}: la fotografía o el activo ya no existe.`;
+    // Two conflicts: no room for another, or an asset retired.
+    case 409:
+      return reason === PHOTOS_FULL_REASON
+        ? `${not}: el activo ya tiene 5 fotografías, el máximo.`
+        : `${not}: el activo está dado de baja.`;
+    // Something in between may refuse a size too, and says no reason.
+    case 413:
+      if (reason === FILE_TOO_LARGE_REASON)
+        return `${not}: el archivo pesa más de 10 MB.`;
+      return reason === IMAGE_TOO_LARGE_REASON
+        ? `${not}: la imagen tiene demasiados píxeles.`
+        : `${not}: el archivo es demasiado grande para el servidor.`;
+    case 415:
+      return `${not}: solo se aceptan imágenes JPEG, PNG o WebP.`;
+    case 429:
+      return `${not}: usted ya tiene varias subidas en curso. Espere unos segundos e inténtelo de nuevo.`;
+    default:
+      return `${not}. ${serverProblem(error)}`;
+  }
+}
+
 export function loadProblem(error: unknown): string {
   if (statusOf(error) === 403)
     return "El servidor no permitió ver esta información. Puede que su rol haya cambiado; inténtelo de nuevo.";

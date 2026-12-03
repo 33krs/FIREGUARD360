@@ -8,6 +8,7 @@ import { hasStrings, isRecord } from "../api/answers.ts";
 import { ApiError, request } from "../api/http.ts";
 import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
 import { readAsset, type Asset } from "./assets/asset.ts";
+import { readPhoto, readPhotos } from "./assets/photo.ts";
 import {
   NO_FILTERS,
   listQuery,
@@ -42,8 +43,13 @@ const address = (
 };
 
 /** The body of a successful answer; anything else is an `ApiError`. */
-async function call(client: QueryClient, path: string, init: RequestInit) {
-  const response = await request(path, init);
+async function call(
+  client: QueryClient,
+  path: string,
+  init: RequestInit,
+  limitMs?: number,
+) {
+  const response = await request(path, init, limitMs);
   const body: unknown = await response.json().catch(() => undefined);
   if (response.ok) return body;
   // The session may have ended, or the role or the membership changed. Ask, so
@@ -290,4 +296,67 @@ export async function regenerateQr(
     throw error;
   }
   await drop();
+}
+
+const photosAddress = (organizationId: string, assetId: string) =>
+  `${address(organizationId, "assets", assetId)}/photos`;
+
+/**
+ * The photos of an asset. Their addresses stop working in minutes, so nothing
+ * is kept once the screen is left.
+ */
+export const photosQuery = (organizationId: string, assetId: string) => ({
+  queryKey: [...inventoryKey(organizationId), "photos", assetId],
+  gcTime: 0,
+  queryFn: (asking: Asking) =>
+    get(asking, photosAddress(organizationId, assetId), readPhotos),
+});
+
+/** A photo of 10 MB on a slow connection: as long as the API waits for it. */
+const UPLOAD_MS = 5 * 60_000;
+
+interface AssetChange {
+  /** Whose screen it was asked on. */
+  account: string;
+  assetId: string;
+}
+
+export async function addPhoto(
+  client: QueryClient,
+  organizationId: string,
+  { account, assetId, file }: AssetChange & { file: Blob },
+): Promise<void> {
+  await confirmAccount(client, account);
+  // The browser writes the content type, with the boundary of the form.
+  const body = new FormData();
+  body.append("photo", file);
+  const answer = await call(
+    client,
+    photosAddress(organizationId, assetId),
+    { method: "POST", body },
+    UPLOAD_MS,
+  );
+  if (!readPhoto(answer)) throw new ApiError(200);
+}
+
+export async function chooseMainPhoto(
+  client: QueryClient,
+  organizationId: string,
+  { account, assetId, photoId }: AssetChange & { photoId: string },
+): Promise<void> {
+  await confirmAccount(client, account);
+  const path = `${photosAddress(organizationId, assetId)}/${photoId}/main`;
+  const answer = await call(client, path, { method: "POST" });
+  if (!readPhoto(answer)?.main) throw new ApiError(200);
+}
+
+export async function removePhoto(
+  client: QueryClient,
+  organizationId: string,
+  { account, assetId, photoId }: AssetChange & { photoId: string },
+): Promise<void> {
+  await confirmAccount(client, account);
+  const path = `${photosAddress(organizationId, assetId)}/${photoId}`;
+  const answer = await call(client, path, { method: "DELETE" });
+  if (!isRecord(answer) || answer.deleted !== true) throw new ApiError(200);
 }
