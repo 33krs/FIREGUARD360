@@ -12,12 +12,18 @@ import {
   detectPhotoFormat,
 } from "../dominio/photo";
 import {
+  ImageProcessingFailed,
   UnsupportedImage,
   type CleanImage,
   type ImageCleaner,
 } from "../aplicacion/photo-ports";
 
 const WEBP_QUALITY = 80;
+/**
+ * sharp abandons a conversion that has run this long. The wait for a turn does
+ * not count: it starts when the image is opened.
+ */
+export const DECODE_SECONDS = 20;
 
 // libvips keeps what it has just done in a cache, and what decoding a large
 // progressive JPEG needs is not counted against its limit: eight such uploads
@@ -35,6 +41,29 @@ const decodes = createConcurrencyGate(MAX_CONCURRENT_DECODES);
 /** sharp's own words for an image that is too big to decode. */
 function exceedsPixelLimit(error: unknown): boolean {
   return error instanceof Error && /exceeds pixel limit/i.test(error.message);
+}
+
+/** What libvips and its libraries say when the machine fails, not the file. */
+const SERVER_WORDS =
+  /out of memory|insufficient memory|bad_alloc|cannot allocate|unable to (write|create)|system error|resource temporarily unavailable|too many open files|^timeout:/i;
+
+/**
+ * Whether a failure is the server's. The decoder's word on a file is a plain
+ * Error with no code; anything else did not come from reading the file. What
+ * it says that names no such fault is taken to be about the file.
+ */
+function isServerFault(error: unknown): boolean {
+  const { name, code, message } = (error ?? {}) as {
+    name?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  return (
+    name !== "Error" ||
+    code !== undefined ||
+    typeof message !== "string" ||
+    SERVER_WORDS.test(message)
+  );
 }
 
 async function redraw(input: Buffer): Promise<CleanImage> {
@@ -58,6 +87,7 @@ async function redraw(input: Buffer): Promise<CleanImage> {
         withoutEnlargement: true,
       })
       .webp({ quality: WEBP_QUALITY })
+      .timeout({ seconds: DECODE_SECONDS })
       .toBuffer({ resolveWithObject: true });
     return {
       data,
@@ -67,9 +97,10 @@ async function redraw(input: Buffer): Promise<CleanImage> {
     };
   } catch (error) {
     if (error instanceof UnsupportedImage) throw error;
-    throw new UnsupportedImage(
-      exceedsPixelLimit(error) ? "size" : "unreadable",
-    );
+    const cause = { cause: error };
+    if (exceedsPixelLimit(error)) throw new UnsupportedImage("size", cause);
+    if (isServerFault(error)) throw new ImageProcessingFailed(cause);
+    throw new UnsupportedImage("unreadable", cause);
   }
 }
 

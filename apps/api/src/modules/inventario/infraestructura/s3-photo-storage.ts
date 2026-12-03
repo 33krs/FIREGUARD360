@@ -48,13 +48,19 @@ function newClient(settings: ObjectStorageSettings, endpoint: string) {
   });
 }
 
+/**
+ * Names that say nothing of what failed. A host name with several addresses,
+ * all refused, fails with an AggregateError that carries the network's code.
+ */
+const GENERIC_ERRORS = ["Error", "AggregateError"];
+
 /** The SDK's error code or the network's, never the text the server sent. */
 function failureReason(error: unknown): string {
   const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
   for (const candidate of [name, code]) {
     if (
       typeof candidate === "string" &&
-      candidate !== "Error" &&
+      !GENERIC_ERRORS.includes(candidate) &&
       /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(candidate)
     )
       return candidate;

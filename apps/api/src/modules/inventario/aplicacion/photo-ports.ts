@@ -3,10 +3,25 @@ import type { PHOTO_CONTENT_TYPE } from "../dominio/photo";
 /** Why a file is not a photo: too big, not a JPEG, PNG or WebP, or broken. */
 export type UnsupportedImageReason = "size" | "type" | "unreadable";
 
+/** `cause`, when there is one, is what the decoder said: for the log only. */
 export class UnsupportedImage extends Error {
-  constructor(readonly reason: UnsupportedImageReason) {
-    super("Unsupported image");
+  constructor(
+    readonly reason: UnsupportedImageReason,
+    options?: ErrorOptions,
+  ) {
+    super("Unsupported image", options);
     this.name = "UnsupportedImage";
+  }
+}
+
+/**
+ * The server could not turn the image into a photo (no memory, no disk, too
+ * long), which says nothing about the file. `cause` is for the log only.
+ */
+export class ImageProcessingFailed extends Error {
+  constructor(options?: ErrorOptions) {
+    super("Image processing failed", options);
+    this.name = "ImageProcessingFailed";
   }
 }
 
@@ -19,7 +34,7 @@ export interface CleanImage {
 }
 
 export interface ImageCleaner {
-  /** Throws UnsupportedImage. The input is never kept. */
+  /** Throws UnsupportedImage or ImageProcessingFailed. The input is never kept. */
   clean(input: Buffer): Promise<CleanImage>;
 }
 
