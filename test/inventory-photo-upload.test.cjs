@@ -47,10 +47,17 @@ async function uploadApp(t) {
   const upload = require(
     path.join(scratch, "modules/inventario/http/photo-upload.js"),
   );
+  const { SESSION_ACCOUNT } = require(
+    path.join(scratch, "modules/identidad/http/access.js"),
+  );
   const hooks = {};
   const taken = [];
+  let sessions = 0;
   class Guard {
-    async canActivate() {
+    async canActivate(context) {
+      // A request is of an account of its own unless a test says whose it is.
+      context.switchToHttp().getRequest()[SESSION_ACCOUNT] =
+        hooks.account ?? `account-${(sessions += 1)}`;
       await hooks.guard?.();
       return true;
     }
@@ -266,6 +273,67 @@ test(
       (await Promise.all(busy)).map(({ status }) => status),
       Array(most).fill(201),
     );
+    assert.equal((await send([file(5)])).status, 201);
+  },
+);
+
+test(
+  "one account holds only some of the places: its next upload is refused while another account gets in",
+  { timeout: 30_000 },
+  async (t) => {
+    const { upload, hooks, send, open, taken } = await uploadApp(t);
+    const own = upload.MAX_UPLOADS_PER_ACCOUNT;
+    assert.ok(own >= 1 && own < upload.MAX_UPLOADS_AT_ONCE / 2, `${own} each`);
+    hooks.account = "member-1";
+    const finish = [];
+    hooks.handle = () => new Promise((resolve) => finish.push(resolve));
+    const busy = Array.from({ length: own }, () => send([file(5)]));
+    await until(() => finish.length === own, "its uploads are inside");
+
+    const pending = open();
+    const refused = await pending.within(5000);
+    pending.request.destroy();
+    assert.equal(refused?.status, 429);
+    assert.equal(
+      refused.body.message,
+      "Too many of your photos are being uploaded; try again shortly",
+    );
+    assert.match(refused.header("retry-after"), /^[1-9][0-9]*$/);
+    assert.equal(taken.length, own);
+
+    hooks.account = "member-2";
+    hooks.handle = undefined;
+    assert.equal((await send([file(5)])).status, 201);
+    finish.forEach((resolve) => resolve());
+    await Promise.all(busy);
+    hooks.account = "member-1";
+    assert.equal((await send([file(5)])).status, 201);
+  },
+);
+
+test(
+  "an upload refused because the process is full does not count against its account",
+  { timeout: 30_000 },
+  async (t) => {
+    const { upload, hooks, send, open } = await uploadApp(t);
+    const finish = [];
+    hooks.handle = () => new Promise((resolve) => finish.push(resolve));
+    const busy = Array.from({ length: upload.MAX_UPLOADS_AT_ONCE }, () =>
+      send([file(5)]),
+    );
+    await until(
+      () => finish.length === upload.MAX_UPLOADS_AT_ONCE,
+      "the process is full",
+    );
+    hooks.account = "member-1";
+    for (let i = 0; i <= upload.MAX_UPLOADS_PER_ACCOUNT; i++) {
+      const pending = open();
+      assert.equal((await pending.within(5000))?.status, 503, `try ${i}`);
+      pending.request.destroy();
+    }
+    hooks.handle = undefined;
+    finish.forEach((resolve) => resolve());
+    await Promise.all(busy);
     assert.equal((await send([file(5)])).status, 201);
   },
 );

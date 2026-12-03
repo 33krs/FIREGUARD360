@@ -391,10 +391,19 @@ const download = async (url) => {
       await refused(one, () => upload(one), 409, FULL);
       await matched(one);
 
-      // At once: the organization lock and the slots let exactly five in.
+      // At once: the organization lock and the slots let exactly five in. From
+      // three accounts, since one may only have some uploads inside at a time.
       const crowded = await asset("P-2");
+      const otherKeeper = await newMember(
+        db,
+        organization,
+        "EncargadoMaterial",
+      );
+      const changers = [keeper, admin, otherKeeper];
       const responses = await Promise.all(
-        Array.from({ length: 8 }, () => upload(crowded)),
+        Array.from({ length: 8 }, (_, i) =>
+          upload(crowded, png, { who: changers[i % changers.length] }),
+        ),
       );
       const results = await Promise.all(
         responses.map(async (response) => ({
@@ -427,6 +436,60 @@ const download = async (url) => {
           () => refused(broken, () => upload(broken), 500),
         );
       await matched(broken);
+
+      // --- Nor does one the database refuses at the commit, past the last
+      // statement, where the service has to ask whether the row is there.
+      await db.$executeRawUnsafe(
+        `CREATE FUNCTION late() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END; $$`,
+      );
+      await db.$executeRawUnsafe(
+        `CREATE CONSTRAINT TRIGGER late AFTER INSERT ON "AssetPhoto" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION late()`,
+      );
+      try {
+        await refused(broken, () => upload(broken), 500);
+      } finally {
+        await db.$executeRawUnsafe(`DROP TRIGGER late ON "AssetPhoto"`);
+        await db.$executeRawUnsafe(`DROP FUNCTION late()`);
+      }
+      await matched(broken);
+
+      // --- A deletion that commits while an upload waits for the lock is seen.
+      const leaving = await asset("V-1");
+      await refused(
+        leaving,
+        () =>
+          whileLocked(
+            db,
+            organization,
+            (tx) =>
+              tx.asset.update({
+                where: { id: leaving },
+                data: { deletedAt: new Date() },
+              }),
+            () => upload(leaving),
+          ),
+        404,
+      );
+
+      // --- Changes at once keep five at most, one main, and a row per object.
+      const busy = await asset("V-2");
+      for (let round = 0; round < 6; round += 1) {
+        const held = (await rows(busy)).slice(0, 2);
+        const responses = await Promise.all([
+          upload(busy),
+          upload(busy),
+          upload(busy),
+          ...held.flatMap(({ id }) => [remove(busy, id), choose(busy, id)]),
+        ]);
+        for (const response of responses) {
+          await response.arrayBuffer();
+          assert.ok([200, 201, 404, 409].includes(response.status));
+        }
+        const now = await rows(busy);
+        assert.ok(now.length <= 5);
+        assert.equal(now.filter(({ main }) => main).length, now.length ? 1 : 0);
+        await matched(busy);
+      }
 
       // --- Files that are not accepted.
       const jpeg = await image(64, 64).jpeg().toBuffer();

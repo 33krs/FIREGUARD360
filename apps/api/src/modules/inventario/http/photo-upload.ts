@@ -1,5 +1,8 @@
 import {
   BadRequestException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   PayloadTooLargeException,
   ServiceUnavailableException,
@@ -12,8 +15,12 @@ import {
 // whose types need declarations of `express` that are not installed.
 import { FileInterceptor } from "@nestjs/platform-express/multer/interceptors/file.interceptor.js";
 import { finalize } from "rxjs";
-import { createAdmission } from "../../../common/concurrency-gate";
+import {
+  createAdmission,
+  createKeyedAdmission,
+} from "../../../common/concurrency-gate";
 import { assertTrustedOrigin } from "../../../common/json-request";
+import { SESSION_ACCOUNT } from "../../identidad";
 import { MAX_PHOTO_BYTES } from "../dominio/photo";
 
 /** What is read of the file multer keeps in memory, whose types are not here. */
@@ -27,8 +34,14 @@ export interface UploadedPhoto {
  * one is refused before its body is read.
  */
 export const MAX_UPLOADS_AT_ONCE = 8;
+/**
+ * And how many of those places one account holds: a slow upload keeps its place
+ * for as long as the request is open, so one member must not take them all.
+ */
+export const MAX_UPLOADS_PER_ACCOUNT = 3;
 const RETRY_AFTER_SECONDS = 5;
 const uploads = createAdmission(MAX_UPLOADS_AT_ONCE);
+const accountUploads = createKeyedAdmission(MAX_UPLOADS_PER_ACCOUNT);
 
 /** One file in the field `photo`, kept in memory, and nothing else. */
 const SinglePhoto = FileInterceptor("photo", {
@@ -37,6 +50,8 @@ const SinglePhoto = FileInterceptor("photo", {
 
 interface IncomingUpload {
   headers: { origin?: string; "content-type"?: string };
+  /** Set by the access guard, which runs first. */
+  [SESSION_ACCOUNT]?: string;
   destroyed: boolean;
   /** Whether the whole message arrived. */
   complete: boolean;
@@ -79,15 +94,32 @@ export class PhotoUploadInterceptor implements NestInterceptor {
       throw new UnsupportedMediaTypeException();
     // A request cut before this would never end, and would keep its place.
     if (request.destroyed) throw new BadRequestException("Invalid request");
-    const leave = uploads.enter();
-    if (!leave) {
+    const account = request[SESSION_ACCOUNT];
+    if (!account) throw new ForbiddenException();
+    const retryLater = () =>
       http
         .getResponse<OutgoingAnswer>()
         .setHeader("Retry-After", RETRY_AFTER_SECONDS);
+    const leaveOwn = accountUploads.enter(account);
+    if (!leaveOwn) {
+      retryLater();
+      throw new HttpException(
+        "Too many of your photos are being uploaded; try again shortly",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const leaveAll = uploads.enter();
+    if (!leaveAll) {
+      leaveOwn();
+      retryLater();
       throw new ServiceUnavailableException(
         "Too many photos are being uploaded; try again shortly",
       );
     }
+    const leave = () => {
+      leaveAll();
+      leaveOwn();
+    };
     try {
       const handled = await this.multipart.intercept(context, next);
       return handled.pipe(finalize(leave));

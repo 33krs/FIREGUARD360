@@ -451,13 +451,16 @@ identificadores de las fotografías, nunca la imagen.
 | 409       | El activo ya tiene cinco fotografías o está `DE_BAJA`.                                      |
 | 413       | El archivo pasa de 10 MB, o la imagen, de los límites de píxeles.                           |
 | 415       | El cuerpo no es `multipart/form-data`, o el archivo no es JPEG, PNG ni WebP.                |
+| 429       | La cuenta ya tiene tres subidas en curso.                                                   |
 | 503       | Hay demasiadas subidas a la vez, o falló el almacenamiento o el procesamiento en el equipo. |
 
 La API recibe como máximo 8 subidas a la vez por proceso, porque cada una
 mantiene hasta 10 MB en memoria mientras espera su turno. La siguiente se
 rechaza antes de leer su cuerpo, con 503 y `Retry-After: 5`. El lugar se libera
 cuando termina el trabajo, aunque el cliente se haya ido antes. Un cliente que
-envía muy despacio ocupa el suyo mientras su solicitud siga abierta.
+envía muy despacio ocupa el suyo mientras su solicitud siga abierta; por eso una
+misma cuenta tiene como máximo 3 de esos lugares, y la siguiente se rechaza con
+429 y `Retry-After: 5`.
 
 El objeto se escribe antes que su fila y se borra si la fila no se guarda. Al
 quitar una fotografía se borra primero la fila; si el objeto no se puede borrar,

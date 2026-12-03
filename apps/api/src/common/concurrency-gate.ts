@@ -56,3 +56,30 @@ export function createAdmission(limit: number): Admission {
     },
   };
 }
+
+/** An admission of its own for each key; nothing is kept for an idle one. */
+export interface KeyedAdmission {
+  enter(key: string): (() => void) | null;
+}
+
+export function createKeyedAdmission(limit: number): KeyedAdmission {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error("Invalid admission limit");
+  }
+  const taken = new Map<string, number>();
+  return {
+    enter(key) {
+      const inside = taken.get(key) ?? 0;
+      if (inside >= limit) return null;
+      taken.set(key, inside + 1);
+      let left = false;
+      return () => {
+        if (left) return;
+        left = true;
+        const rest = (taken.get(key) ?? 1) - 1;
+        if (rest > 0) taken.set(key, rest);
+        else taken.delete(key);
+      };
+    },
+  };
+}

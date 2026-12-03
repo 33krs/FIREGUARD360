@@ -67,6 +67,7 @@ function isServerFault(error: unknown): boolean {
 }
 
 async function redraw(input: Buffer): Promise<CleanImage> {
+  const started = Date.now();
   try {
     const image = sharp(input, {
       // A damaged file fails; it is not repaired into something else.
@@ -99,7 +100,11 @@ async function redraw(input: Buffer): Promise<CleanImage> {
     if (error instanceof UnsupportedImage) throw error;
     const cause = { cause: error };
     if (exceedsPixelLimit(error)) throw new UnsupportedImage("size", cause);
-    if (isServerFault(error)) throw new ImageProcessingFailed(cause);
+    // Of two conversions cut at once, one can be left with "Unknown error":
+    // libvips has one buffer of words for the process. The time taken tells.
+    const cutShort = Date.now() - started >= DECODE_SECONDS * 1000;
+    if (cutShort || isServerFault(error))
+      throw new ImageProcessingFailed(cause);
     throw new UnsupportedImage("unreadable", cause);
   }
 }
