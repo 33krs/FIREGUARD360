@@ -19,6 +19,11 @@ import {
 
 const WEBP_QUALITY = 80;
 
+// libvips keeps what it has just done in a cache, and what decoding a large
+// progressive JPEG needs is not counted against its limit: eight such uploads
+// held 2.8 GB. Every photo is a different one, so the cache gains nothing.
+sharp.cache(false);
+
 /**
  * Decoding takes hundreds of megabytes and a thread of the pool that also
  * hashes passwords, so only two at a time: the rest wait. One gate for the

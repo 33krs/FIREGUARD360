@@ -6,11 +6,16 @@ const http = require("node:http");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const { setImmediate, setInterval, clearInterval } = require("node:timers");
+const {
+  setImmediate,
+  setTimeout,
+  setInterval,
+  clearInterval,
+} = require("node:timers");
 const { URL } = require("node:url");
 const zlib = require("node:zlib");
 const { createRequire } = require("node:module");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 const root = path.resolve(__dirname, "..");
 const sharp = createRequire(path.join(root, "apps/api/package.json"))("sharp");
@@ -710,6 +715,59 @@ test(
         );
       }
     }
+  },
+);
+
+test(
+  "a storage that cannot be reached fails long before a call's whole time, after a second try",
+  // A listener that never accepts, with its queue full: Linux leaves any
+  // further connection attempt unanswered.
+  { timeout: 60_000, skip: process.platform !== "linux" },
+  async (t) => {
+    const { PhotoStorageError } = load("aplicacion/photo-ports.js");
+    const { createS3PhotoStorage } = load(
+      "infraestructura/s3-photo-storage.js",
+    );
+    const { readObjectStorageSettings } = load(
+      "infraestructura/object-storage-settings.js",
+    );
+    const deaf = spawn(process.execPath, [
+      "-e",
+      `const server = require("node:net").createServer();
+       server.listen({ port: 0, host: "127.0.0.1", backlog: 1 }, () => {
+         require("node:fs").writeSync(1, String(server.address().port));
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+       });`,
+    ]);
+    t.after(() => deaf.kill("SIGKILL"));
+    const port = Number(
+      await new Promise((resolve, reject) => {
+        deaf.once("error", reject);
+        deaf.stdout.once("data", resolve);
+      }),
+    );
+    // Fill the queue, or the next attempt would still be answered.
+    const held = Array.from({ length: 4 }, () =>
+      net.connect(port, "127.0.0.1").on("error", () => {}),
+    );
+    t.after(() => held.forEach((socket) => socket.destroy()));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const storage = createS3PhotoStorage(
+      readObjectStorageSettings({
+        ...complete,
+        S3_ENDPOINT: `http://127.0.0.1:${port}`,
+      }),
+    );
+    const started = Date.now();
+    await assert.rejects(
+      storage.put(KEY, Buffer.alloc(5)),
+      (error) =>
+        error instanceof PhotoStorageError && error.reason === "TimeoutError",
+    );
+    // Two attempts of five seconds each.
+    const took = Date.now() - started;
+    assert.ok(took > 8_000 && took < 15_000, `took ${took} ms`);
   },
 );
 

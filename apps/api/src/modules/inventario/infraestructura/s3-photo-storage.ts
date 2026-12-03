@@ -13,12 +13,14 @@ import {
 import type { ObjectStorageSettings } from "./object-storage-settings";
 
 /**
- * The whole of a call, retries included, and the only limit it has: the SDK's
- * socket timeouts only log a warning unless told to throw, and a storage that
- * answers a byte at a time never goes quiet. A request to the API waits for
- * this call, so it must end.
+ * The whole of a call, retries included: the SDK's socket timeouts only log a
+ * warning unless told to throw, and a storage that answers a byte at a time
+ * never goes quiet. A request to the API waits for this call, so it must end.
  */
 export const STORAGE_CALL_MS = 30_000;
+
+/** A storage that cannot be reached fails this soon, and is tried again. */
+const CONNECT_MS = 5_000;
 
 /**
  * Segments of letters, digits, dot, dash and underscore, each starting with a
@@ -38,6 +40,7 @@ function newClient(settings: ObjectStorageSettings, endpoint: string) {
       secretAccessKey: settings.secretAccessKey,
     },
     maxAttempts: 2,
+    requestHandler: { connectionTimeout: CONNECT_MS },
     // Servers that are not Amazon's do not all take the trailing checksums
     // the SDK adds by default.
     requestChecksumCalculation: "WHEN_REQUIRED",
