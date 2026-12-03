@@ -363,6 +363,43 @@ responde 403 y, si no puede comprobar la sesión o la membresía, 503. Cuando la
 búsqueda falla, el registro de la API indica el tipo de error y sus códigos, sin
 el token ni el mensaje de la base.
 
+### Almacenamiento de fotografías
+
+Las fotografías de los activos se guardarán en un servidor compatible con S3
+(Silo, en desarrollo local). Esta entrega deja listo el almacenamiento y la
+limpieza de las imágenes; ninguna ruta de la API sube ni muestra fotografías
+todavía.
+
+La API lee estos ajustes del entorno. Si falta uno o es inválido, el error
+nombra el ajuste y nunca su valor:
+
+| Ajuste                 | Qué es                                                                                                                                                   |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `S3_ENDPOINT`          | Dirección que usa la API, por ejemplo `http://127.0.0.1:9000`. Solo el origen: sin ruta, parámetros ni credenciales.                                     |
+| `S3_PUBLIC_ENDPOINT`   | Opcional; por defecto, `S3_ENDPOINT`. Dirección que alcanza el navegador: la firma de una dirección cubre su host. Debe ser HTTPS, salvo `localhost`.    |
+| `S3_BUCKET`            | Nombre del bucket. La API no lo crea: en local, créelo desde la consola de Silo (`http://127.0.0.1:9001`) con `MINIO_ROOT_USER` y `MINIO_ROOT_PASSWORD`. |
+| `S3_ACCESS_KEY_ID`     | Clave de acceso. En producción, una con permiso solo sobre el bucket.                                                                                    |
+| `S3_SECRET_ACCESS_KEY` | Clave secreta.                                                                                                                                           |
+| `S3_REGION`            | Opcional; por defecto, `us-east-1`.                                                                                                                      |
+
+Una fotografía solo llega al almacenamiento después de pasar por `sharp`, que
+la dibuja de nuevo como WebP: no copia nada de la original, de modo que se
+pierden el EXIF (incluidas las coordenadas GPS), el XMP, el IPTC y el perfil de
+color, y la original no se guarda en ningún lado. Antes aplica la orientación
+que registró la cámara y reduce la imagen a 1600 px por lado como máximo, sin
+agrandarla. Acepta JPEG, PNG y WebP, y lo decide por los primeros bytes del
+archivo, no por su nombre ni por el tipo que declare: SVG, GIF, TIFF, PDF y HEIC
+se rechazan sin llegar a un decodificador. Rechaza también un archivo de más de
+10 MB, uno cortado o dañado (no lo repara) y uno con más de 50 millones de
+píxeles, porque un PNG de pocos KB puede ocultar miles de millones de ellos y
+decodificarlo es lo que consume memoria.
+
+Las direcciones que muestran una fotografía están firmadas y duran cinco
+minutos. Una clave del almacenamiento solo admite segmentos de letras, dígitos,
+punto, guion y guion bajo: sin `..`, partes vacías ni barra inicial. Un fallo
+del almacenamiento se registra con su código (`NoSuchBucket`, `AccessDenied`,
+`ECONNREFUSED`) y sin el texto que respondió el servidor.
+
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.
@@ -558,10 +595,12 @@ ubicación y de dependencias: `aplicacion` todavía usa Prisma directamente.
 
 Para verificar la migración inicial (I-13), ejecute
 `corepack pnpm test:integration`. Requiere Docker local mediante
-`/var/run/docker.sock` y la imagen `postgres:17.11` descargada previamente.
-La prueba usa Testcontainers para crear una base desechable con credenciales
-aleatorias, publica su puerto solo en loopback y elimina el contenedor al
-terminar; no usa la base de desarrollo. Ryuk está deshabilitado para evitar
+`/var/run/docker.sock` y las imágenes `postgres:17.11` y
+`pgsty/silo:RELEASE.2026-10-18T00-00-00Z` descargadas previamente (CI las baja
+antes de la prueba). La prueba usa Testcontainers para crear una base
+desechable y un servidor S3, ambos con credenciales aleatorias, publica sus
+puertos solo en loopback y elimina los contenedores al terminar; no usa la base
+de desarrollo. Ryuk está deshabilitado para evitar
 iniciar un contenedor auxiliar con acceso al socket Docker. Si el proceso se
 interrumpe abruptamente, puede ser necesario retirar el contenedor de prueba
 y su volumen anónimo manualmente.
