@@ -376,11 +376,18 @@ nombra el ajuste y nunca su valor:
 | Ajuste                 | Qué es                                                                                                                                                   |
 | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `S3_ENDPOINT`          | Dirección que usa la API, por ejemplo `http://127.0.0.1:9000`. Solo el origen: sin ruta, parámetros ni credenciales.                                     |
-| `S3_PUBLIC_ENDPOINT`   | Opcional; por defecto, `S3_ENDPOINT`. Dirección que alcanza el navegador: la firma de una dirección cubre su host. Debe ser HTTPS, salvo `localhost`.    |
+| `S3_PUBLIC_ENDPOINT`   | Dirección que alcanza el navegador: la firma de una dirección cubre su host. Debe ser HTTPS, salvo que sea de este equipo (ver abajo).                   |
 | `S3_BUCKET`            | Nombre del bucket. La API no lo crea: en local, créelo desde la consola de Silo (`http://127.0.0.1:9001`) con `MINIO_ROOT_USER` y `MINIO_ROOT_PASSWORD`. |
 | `S3_ACCESS_KEY_ID`     | Clave de acceso. En producción, una con permiso solo sobre el bucket.                                                                                    |
 | `S3_SECRET_ACCESS_KEY` | Clave secreta.                                                                                                                                           |
 | `S3_REGION`            | Opcional; por defecto, `us-east-1`.                                                                                                                      |
+
+`S3_PUBLIC_ENDPOINT` puede omitirse solo si `S3_ENDPOINT` es HTTPS o de este
+equipo (`localhost`, `127.0.0.1` o `[::1]`); en ese caso toma su valor. Ningún
+ajuste admite espacios ni caracteres de control en una dirección o en una clave,
+las direcciones no admiten el puerto 0, y el bucket no puede tener forma de
+dirección IP ni usar los prefijos y sufijos que S3 reserva (`xn--`, `sthree-`,
+`-s3alias`).
 
 Una fotografía solo llega al almacenamiento después de pasar por `sharp`, que
 la dibuja de nuevo como WebP: no copia nada de la original, de modo que se
@@ -389,16 +396,24 @@ color, y la original no se guarda en ningún lado. Antes aplica la orientación
 que registró la cámara y reduce la imagen a 1600 px por lado como máximo, sin
 agrandarla. Acepta JPEG, PNG y WebP, y lo decide por los primeros bytes del
 archivo, no por su nombre ni por el tipo que declare: SVG, GIF, TIFF, PDF y HEIC
-se rechazan sin llegar a un decodificador. Rechaza también un archivo de más de
-10 MB, uno cortado o dañado (no lo repara) y uno con más de 50 millones de
-píxeles, porque un PNG de pocos KB puede ocultar miles de millones de ellos y
-decodificarlo es lo que consume memoria.
+se rechazan sin llegar a un decodificador.
+
+Rechaza también un archivo de más de 10 MB, una imagen de más de 50 millones de
+píxeles o con un lado de más de 16.384, y un archivo que no puede decodificar
+(por ejemplo, uno cortado a la mitad), sin intentar repararlo. Los límites se
+comprueban antes de decodificar, porque un PNG de pocos KB puede ocultar millones
+de píxeles y decodificarlos es lo que consume memoria; por la misma razón
+procesa como máximo dos imágenes a la vez y las demás esperan su turno. Un daño
+que el decodificador tolera (un PNG sin su marca final, algunos bytes alterados
+en un JPEG) no se detecta: la imagen se acepta y se dibuja de nuevo. De una
+imagen animada queda solo el primer cuadro.
 
 Las direcciones que muestran una fotografía están firmadas y duran cinco
 minutos. Una clave del almacenamiento solo admite segmentos de letras, dígitos,
-punto, guion y guion bajo: sin `..`, partes vacías ni barra inicial. Un fallo
-del almacenamiento se registra con su código (`NoSuchBucket`, `AccessDenied`,
-`ECONNREFUSED`) y sin el texto que respondió el servidor.
+punto, guion y guion bajo: sin `..`, partes vacías ni barra inicial. Cada
+escritura o borrado tiene 30 segundos como máximo, reintentos incluidos. Un
+fallo del almacenamiento se registra con su código (`NoSuchBucket`,
+`AccessDenied`, `ECONNREFUSED`) y sin el texto que respondió el servidor.
 
 Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
