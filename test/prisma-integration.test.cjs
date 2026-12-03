@@ -6,7 +6,11 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { createRequire } = require("node:module");
 const { runProbe } = require("../scripts/run-probe.cjs");
+
+// The S3 server of docker-compose.yml. CI pulls it first: it is never pulled here.
+const STORAGE_IMAGE = "pgsty/silo:RELEASE.2026-10-18T00-00-00Z";
 
 // Checks against the shared test database, in the order they run. Each gets its
 // own process and time limit (60 s unless stated).
@@ -47,6 +51,7 @@ const PROBES = [
   ["Asset carts", "asset-carts-probe.cjs"],
   ["Asset carts shapes", "asset-carts-shapes-probe.cjs"],
   ["QR codes", "qr-probe.cjs"],
+  ["Photo storage", "photo-storage-probe.cjs"],
   ["People", "people-probe.cjs"],
   ["People database", "people-database-probe.cjs"],
   ["People races", "people-races-probe.cjs", { limit: 120000 }],
@@ -94,6 +99,7 @@ test(
     const api = path.resolve(__dirname, "../apps/api");
     const suffix = randomBytes(12).toString("hex");
     const name = `fireguard-i13-${suffix}`;
+    const storageName = `fireguard-i13-s3-${suffix}`;
     const password = randomBytes(24).toString("hex");
     const dockerConfig = fs.mkdtempSync(
       path.join(os.tmpdir(), "fireguard-docker-"),
@@ -121,7 +127,7 @@ test(
     );
     Object.assign(process.env, overrides);
     const { PostgreSqlContainer } = require("@testcontainers/postgresql");
-    const { PullPolicy } = require("testcontainers");
+    const { GenericContainer, PullPolicy, Wait } = require("testcontainers");
     const env = {
       ...process.env,
       POSTGRES_USER: "fireguard_test",
@@ -137,33 +143,51 @@ test(
         timeout,
       });
     let container;
+    let storageContainer;
     t.after(async () => {
       try {
-        let stopError;
-        try {
-          if (container) await container.stop();
-        } catch (error) {
-          stopError = error;
+        // One container failing to go away must not hide the other's failure.
+        const failures = [];
+        for (const [started, containerName, label] of [
+          [container, name, "PostgreSQL"],
+          [storageContainer, storageName, "S3"],
+        ]) {
+          try {
+            let stopError;
+            try {
+              if (started) await started.stop();
+            } catch (error) {
+              stopError = error;
+            }
+            const inspect = docker([
+              "inspect",
+              "--format",
+              "{{.State.Status}}",
+              containerName,
+            ]);
+            assert.ifError(inspect.error);
+            if (inspect.status === 0) {
+              const cleanup = docker([
+                "rm",
+                "--force",
+                "--volumes",
+                containerName,
+              ]);
+              assert.ifError(cleanup.error);
+              assert.equal(
+                cleanup.status,
+                0,
+                `Failed to remove isolated ${label} container`,
+              );
+            } else {
+              assert.match(inspect.stderr, /no such (object|container)/i);
+            }
+            assert.ifError(stopError);
+          } catch (error) {
+            failures.push(error);
+          }
         }
-        const inspect = docker([
-          "inspect",
-          "--format",
-          "{{.State.Status}}",
-          name,
-        ]);
-        assert.ifError(inspect.error);
-        if (inspect.status === 0) {
-          const cleanup = docker(["rm", "--force", "--volumes", name]);
-          assert.ifError(cleanup.error);
-          assert.equal(
-            cleanup.status,
-            0,
-            "Failed to remove isolated PostgreSQL container",
-          );
-        } else {
-          assert.match(inspect.stderr, /no such (object|container)/i);
-        }
-        assert.ifError(stopError);
+        if (failures.length) throw failures[0];
       } finally {
         for (const [key, value] of Object.entries(previous)) {
           if (value === undefined) delete process.env[key];
@@ -194,6 +218,54 @@ test(
     const match = /^127\.0\.0\.1:(\d+)\s*$/.exec(port.stdout);
     assert.ok(match, "Database port is not bound to loopback");
     const databaseUrl = `postgresql://fireguard_test:${password}@127.0.0.1:${match[1]}/fireguard_test`;
+    // An S3 server for the photos, on loopback like the database. The API gets
+    // the root user: the probes need no narrower one.
+    const storageUser = `fireguard${randomBytes(6).toString("hex")}`;
+    const storagePassword = randomBytes(24).toString("hex");
+    const storageBucket = "fireguard-test-photos";
+    const storageBuilder = new GenericContainer(STORAGE_IMAGE)
+      .withName(storageName)
+      .withEnvironment({
+        MINIO_ROOT_USER: storageUser,
+        MINIO_ROOT_PASSWORD: storagePassword,
+      })
+      .withCommand(["server", "/data"])
+      .withExposedPorts(9000)
+      .withWaitStrategy(Wait.forHttp("/minio/health/live", 9000))
+      .withAutoCleanup(false)
+      .withPullPolicy(PullPolicy.neverPull());
+    const storageBindings =
+      storageBuilder.hostConfig?.PortBindings?.["9000/tcp"];
+    assert.ok(Array.isArray(storageBindings) && storageBindings.length === 1);
+    assert.equal(storageBindings[0].HostPort, "0");
+    storageBindings[0].HostIp = "127.0.0.1";
+    storageContainer = await storageBuilder.start();
+    const storagePort = docker(["port", storageName, "9000/tcp"]);
+    assert.equal(storagePort.status, 0, "Could not determine S3 test port");
+    const storageMatch = /^127\.0\.0\.1:(\d+)\s*$/.exec(storagePort.stdout);
+    assert.ok(storageMatch, "S3 port is not bound to loopback");
+    Object.assign(env, {
+      S3_ENDPOINT: `http://127.0.0.1:${storageMatch[1]}`,
+      S3_BUCKET: storageBucket,
+      S3_ACCESS_KEY_ID: storageUser,
+      S3_SECRET_ACCESS_KEY: storagePassword,
+    });
+    const { S3Client, CreateBucketCommand } = createRequire(
+      path.join(api, "package.json"),
+    )("@aws-sdk/client-s3");
+    const storageAdmin = new S3Client({
+      endpoint: env.S3_ENDPOINT,
+      region: "us-east-1",
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: storageUser,
+        secretAccessKey: storagePassword,
+      },
+      requestHandler: { connectionTimeout: 5000, requestTimeout: 15000 },
+    });
+    await storageAdmin.send(new CreateBucketCommand({ Bucket: storageBucket }));
+    storageAdmin.destroy();
+
     const prisma = (args, url = databaseUrl, cwd = api) =>
       spawnSync(
         process.execPath,
