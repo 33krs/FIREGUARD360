@@ -57,6 +57,7 @@ const PROBES = [
   ["People", "people-probe.cjs"],
   ["People database", "people-database-probe.cjs"],
   ["People races", "people-races-probe.cjs", { limit: 120000 }],
+  ["Movements database", "movement-database-probe.cjs"],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],

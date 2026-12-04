@@ -11,6 +11,11 @@ const MODELS = {
     compound: [],
     owned: false,
   },
+  Assignment: {
+    fields: Prisma.AssignmentScalarFieldEnum,
+    compound: ["organizationId_openedById", "organizationId_closedById"],
+    owned: true,
+  },
   Asset: {
     fields: Prisma.AssetScalarFieldEnum,
     compound: ["organizationId_id"],
@@ -41,9 +46,18 @@ const MODELS = {
     compound: [],
     owned: false,
   },
+  Movement: {
+    fields: Prisma.MovementScalarFieldEnum,
+    compound: ["organizationId_id", "organizationId_operationId"],
+    owned: true,
+  },
   Person: {
     fields: Prisma.PersonScalarFieldEnum,
-    compound: ["organizationId_rut", "organizationId_userId"],
+    compound: [
+      "organizationId_id",
+      "organizationId_rut",
+      "organizationId_userId",
+    ],
     owned: true,
   },
   Place: {
@@ -256,11 +270,15 @@ const DELEGATES = {
   ],
   invitationOutbox: ["create", "update", "updateMany"],
   asset: KEPT,
+  // An assignment is added and closed, and never removed.
+  assignment: KEPT,
   // A photo is removed for good, one at a time.
   assetPhoto: ["create", "delete", "findFirst", "findMany", "update"],
   auditEvent: OPERATIONS,
   category: KEPT,
   invitation: OPERATIONS,
+  // The log of movements only grows: the database refuses anything else.
+  movement: ["create", "findFirst", "findMany"],
   person: KEPT,
   place: KEPT,
   user: OPERATIONS,
