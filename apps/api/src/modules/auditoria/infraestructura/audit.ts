@@ -16,6 +16,8 @@ type PlaceState = { name: string; parentId: string | null };
  */
 type PersonState = { active: boolean; userId: string | null };
 type PersonField = "name" | "rut" | "active" | "userId";
+/** Where an asset is: in a place or inside a cart, the other is null. */
+type Whereabouts = { placeId: string | null; containerId: string | null };
 type AssetSnapshot = {
   code: string;
   name: string;
@@ -173,6 +175,33 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       before: { photoId: string | null };
       after: { photoId: string };
     }
+  /*
+   * A movement is recorded by identifiers and days alone, with the movement as
+   * the entity: never its note, which is free text and may name people.
+   */
+  | {
+      action: "movement.assigned";
+      actorAccountId: string;
+      after: {
+        assetId: string;
+        personId: string;
+        /** `YYYY-MM-DD`. */
+        dueOn: string | null;
+      };
+    }
+  | {
+      /** `before` is where it was kept, `after` where it went. */
+      action: "movement.returned";
+      actorAccountId: string;
+      before: Whereabouts;
+      after: Whereabouts & { assetId: string; personId: string };
+    }
+  | {
+      action: "movement.transferred";
+      actorAccountId: string;
+      before: Whereabouts;
+      after: Whereabouts & { assetId: string };
+    }
 );
 
 const ENTITY_TYPES = {
@@ -197,6 +226,9 @@ const ENTITY_TYPES = {
   "asset.photo_added": "Asset",
   "asset.photo_removed": "Asset",
   "asset.main_photo_changed": "Asset",
+  "movement.assigned": "Movement",
+  "movement.returned": "Movement",
+  "movement.transferred": "Movement",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {

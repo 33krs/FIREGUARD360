@@ -4,7 +4,12 @@ export {
   NotAnInventoryManager,
   assertStillManagesInventory,
 } from "./aplicacion/inventory-manager";
+export {
+  NotAMovementRecorder,
+  assertStillRecordsMovements,
+} from "./aplicacion/movement-recorder";
 export { lockOrganization } from "./aplicacion/organization-lock";
+export { PersonNotFound, findPerson } from "./aplicacion/people";
 export { PlaceNotFound, assertPlaceExists } from "./aplicacion/places";
 export {
   InvitationConflict,

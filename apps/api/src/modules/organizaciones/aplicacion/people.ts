@@ -94,6 +94,23 @@ async function assertCanLink(
   if (linked) throw new MemberAlreadyLinked();
 }
 
+/**
+ * The person of the organization, who is not found in another. Whether they are
+ * active is for the caller to look at.
+ */
+export async function findPerson(
+  tx: People,
+  organizationId: string,
+  personId: string,
+) {
+  const person = await tx.person.findFirst({
+    where: { id: personId, organizationId },
+    select: SELECT,
+  });
+  if (!person) throw new PersonNotFound();
+  return person;
+}
+
 export function listPeople(db: PrismaClient, organizationId: string) {
   return inOrganization(
     db,
@@ -184,11 +201,7 @@ export async function updatePerson(db: PrismaClient, input: PersonUpdate) {
     async (tx) => {
       await lockOrganization(tx, organizationId);
       await assertStillManagesInventory(tx, organizationId, actorAccountId);
-      const current = await tx.person.findFirst({
-        where: { id: personId, organizationId },
-        select: SELECT,
-      });
-      if (!current) throw new PersonNotFound();
+      const current = await findPerson(tx, organizationId, personId);
       const next = {
         name: renamed ?? current.name,
         rut: rekeyed ?? current.rut,

@@ -76,3 +76,58 @@ test("only a member whose role still manages inventory goes on", async () => {
     select: { role: true },
   });
 });
+
+function recorder() {
+  const { roleGrants, ROLE_PERMISSIONS } = access();
+  return {
+    ROLE_PERMISSIONS,
+    ...load("modules/organizaciones/aplicacion/movement-recorder.ts", {
+      "../../identidad": { roleGrants },
+    }),
+  };
+}
+
+test("only a member whose role still records movements goes on", async () => {
+  const { assertStillRecordsMovements, NotAMovementRecorder, ...rest } =
+    recorder();
+  const queries = [];
+  let membership;
+  const tx = {
+    user: {
+      findUnique: async (query) => {
+        queries.push(plain(query));
+        return membership;
+      },
+    },
+  };
+  const allowed = [];
+  for (const role of Object.keys(rest.ROLE_PERMISSIONS)) {
+    membership = { role };
+    try {
+      await assertStillRecordsMovements(tx, "org-1", "account-1");
+      allowed.push(role);
+    } catch (error) {
+      assert.ok(error instanceof NotAMovementRecorder, role);
+    }
+  }
+  // Its own permission, not the one to manage the inventory: an operator records.
+  assert.deepEqual(allowed.sort(), [
+    "Administrador",
+    "EncargadoMaterial",
+    "Operador",
+  ]);
+  membership = null;
+  await assert.rejects(
+    assertStillRecordsMovements(tx, "org-1", "account-1"),
+    (error) => error instanceof NotAMovementRecorder,
+  );
+  assert.deepEqual(queries[0], {
+    where: {
+      organizationId_accountId: {
+        organizationId: "org-1",
+        accountId: "account-1",
+      },
+    },
+    select: { role: true },
+  });
+});
