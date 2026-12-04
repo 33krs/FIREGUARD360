@@ -44,6 +44,13 @@ module.exports = {
       { path: `${MODULES}(identidad|organizaciones|inventario)/` },
       { path: `${MODULES}reportes/` },
     ),
+    // movimientos builds on the others to record what happens to an asset; they
+    // never use it back, and read its tables only through the transaction.
+    rule(
+      "movimientos-above-the-others",
+      { path: `${MODULES}(identidad|organizaciones|inventario|reportes)/` },
+      { path: `${MODULES}movimientos/` },
+    ),
     rule(
       "auditoria-uses-no-module",
       { path: `${MODULES}auditoria/` },

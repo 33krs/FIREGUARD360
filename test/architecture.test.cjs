@@ -123,7 +123,13 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   source("common/chilean-rut");
   source("common/database");
   source("generated/prisma/client");
-  for (const name of ["auditoria", "identidad", "inventario", "organizaciones"])
+  for (const name of [
+    "auditoria",
+    "identidad",
+    "inventario",
+    "movimientos",
+    "organizaciones",
+  ])
     source(`modules/${name}/index`);
   source(
     "modules/identidad/dominio/rule",
@@ -155,7 +161,26 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     use("../dominio/rule"),
     use("../../../common/database"),
   );
-  source("app", use("./modules/organizaciones"), use("./modules/inventario"));
+  // movimientos builds on the others, through their indexes.
+  source(
+    "modules/movimientos/aplicacion/case",
+    use("../../organizaciones"),
+    use("../../inventario"),
+    use("../../identidad"),
+    use("../../auditoria"),
+    use("../dominio/rule"),
+    use("../../../common/database"),
+  );
+  source(
+    "modules/movimientos/dominio/rule",
+    use("../../../common/display-name"),
+  );
+  source(
+    "app",
+    use("./modules/organizaciones"),
+    use("./modules/inventario"),
+    use("./modules/movimientos"),
+  );
   const allowed = run();
   assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
 
@@ -190,6 +215,8 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   source("modules/organizaciones/aplicacion/stocked", use("../../inventario"));
   source("modules/identidad/aplicacion/stocked", use("../../inventario"));
   source("modules/auditoria/infraestructura/stocked", use("../../inventario"));
+  source("modules/inventario/aplicacion/moved", use("../../movimientos"));
+  source("modules/organizaciones/aplicacion/moved", use("../../movimientos"));
   const refused = run();
   assert.notEqual(refused.status, 0, refused.stdout);
   const report = refused.stdout + refused.stderr;
@@ -215,6 +242,8 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     ],
     ["inventario-above-the-others", "modules/identidad/aplicacion/stocked"],
     ["auditoria-uses-no-module", "modules/auditoria/infraestructura/stocked"],
+    ["movimientos-above-the-others", "modules/inventario/aplicacion/moved"],
+    ["movimientos-above-the-others", "modules/organizaciones/aplicacion/moved"],
   ])
     assert.ok(
       report.includes(`${rule}: apps/api/src/${file}.ts`),
