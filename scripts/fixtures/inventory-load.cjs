@@ -39,9 +39,10 @@ const plain = (value) =>
     ),
   );
 
-/** Whether a row matches the equality, `{ not }` and `{ in }` filters the code uses. */
+/** Whether a row matches the equality, `{ not }`, `{ in }` and `OR` filters the code uses. */
 function matches(row, where = {}) {
   return Object.entries(where).every(([field, expected]) => {
+    if (field === "OR") return expected.some((one) => matches(row, one));
     // A column left out of a row is NULL.
     const value = row[field] ?? null;
     if (expected === null) return value === null;

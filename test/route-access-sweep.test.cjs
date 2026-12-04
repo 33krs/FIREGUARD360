@@ -39,6 +39,7 @@ const PERMISSIONS = [
   "CategoryController.list: read",
   "CategoryController.update: inventory:manage",
   "InvitationController.issue: users:manage",
+  "LabelController.create: inventory:manage",
   "MemberController.changeRole: users:manage",
   "MemberController.list: users:manage",
   "MemberController.remove: users:manage",
@@ -69,7 +70,10 @@ function sourceModules(directory = source) {
     const file = path.join(directory, entry.name);
     if (entry.isDirectory())
       return entry.name === "generated" ? [] : sourceModules(file);
-    return file.endsWith(".ts") ? [path.relative(source, file)] : [];
+    // A declaration file emits nothing, so it can declare no route.
+    return file.endsWith(".ts") && !file.endsWith(".d.ts")
+      ? [path.relative(source, file)]
+      : [];
   });
 }
 

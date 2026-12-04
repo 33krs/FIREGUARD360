@@ -26,6 +26,7 @@ import {
   PhotoModule,
   readObjectStorageSettings,
 } from "./modules/inventario";
+import { LabelModule } from "./modules/reportes";
 import { readPublicUrl } from "./common/public-url";
 import { readTrustedProxies } from "./common/trusted-proxies";
 
@@ -139,6 +140,7 @@ export async function createApp() {
         PlaceModule,
         CategoryModule,
         AssetModule,
+        LabelModule,
         ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),
       ]
