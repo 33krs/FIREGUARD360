@@ -1,5 +1,17 @@
 // The public interface of the inventario module.
-export { AssetDecommissioned, AssetNotFound } from "./aplicacion/assets";
+export {
+  AssetDecommissioned,
+  AssetNotFound,
+  ContainerNotFound,
+  InvalidAsset,
+  NotACart,
+  NotContainable,
+  moveAsset,
+  readAssetLabels,
+  readAssetPlacement,
+  type AssetLocation,
+  type AssetPlacement,
+} from "./aplicacion/assets";
 export {
   listAssetsForLabels,
   type LabelSelection,

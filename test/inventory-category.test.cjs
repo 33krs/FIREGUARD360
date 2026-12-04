@@ -96,8 +96,12 @@ test("the starting list is seeded in the transaction it is given", async () => {
 
 class NotAnInventoryManager extends Error {}
 
-function service(categories = [], assets = []) {
-  const fake = fakeDatabase({ category: categories, asset: assets });
+function service(categories = [], assets = [], assignments = []) {
+  const fake = fakeDatabase({
+    category: categories,
+    asset: assets,
+    assignment: assignments,
+  });
   const actorRole = { manages: true };
   const loaded = load(`${MODULE}/aplicacion/categories.ts`, {
     ...fake.modules,
@@ -315,6 +319,54 @@ test("a category keeps the group its carts and what is inside them need", async 
   assert.deepEqual(
     emptied.tables.category.map(({ group }) => group),
     ["MaterialMenor", "MaterialMayor", "EppEra"],
+  );
+});
+
+test("S9.3: a category of assets someone holds does not become Material Mayor", async () => {
+  const asset = (id, categoryId) => ({
+    id,
+    organizationId: "org-1",
+    categoryId,
+    containerId: null,
+    deletedAt: null,
+  });
+  const held = (id, assetId, closedById = null) => ({
+    id,
+    organizationId: "org-1",
+    assetId,
+    closedById,
+  });
+  const { db, updateCategory, errors, tables, audit } = service(
+    [row("kind-held", "Casco"), row("kind-back", "Linterna")],
+    [asset("helmet", "kind-held"), asset("torch", "kind-back")],
+    [held("a1", "helmet"), held("a2", "torch", "m2")],
+  );
+  await assert.rejects(
+    updateCategory(db, {
+      ...actor,
+      categoryId: "kind-held",
+      group: "MaterialMayor",
+    }),
+    (error) =>
+      error instanceof errors.CategoryGroupInUse &&
+      /assigned assets cannot be Material Mayor/.test(error.message),
+  );
+  assert.equal(tables.category[0].group, "EppEra");
+  assert.deepEqual(audit, []);
+  // Another group is not a cart, and what was returned is held by no one.
+  await updateCategory(db, {
+    ...actor,
+    categoryId: "kind-held",
+    group: "MaterialMenor",
+  });
+  await updateCategory(db, {
+    ...actor,
+    categoryId: "kind-back",
+    group: "MaterialMayor",
+  });
+  assert.deepEqual(
+    tables.category.map(({ group }) => group),
+    ["MaterialMenor", "MaterialMayor"],
   );
 });
 

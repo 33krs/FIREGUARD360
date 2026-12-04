@@ -286,10 +286,16 @@ const FOREIGN = "55555555-5555-4555-8555-555555555555";
 /** A category of Material Mayor, the group of the carts. */
 const MAYOR = "66666666-6666-4666-8666-666666666666";
 
-function service(assets = [], places) {
+/**
+ * `held` has what the movements keep: the assignments, open or closed, and the
+ * movements, which only block a deletion.
+ */
+function service(assets = [], places, held = {}) {
   const own = (id, organizationId = "org-1") => ({ id, organizationId });
   const fake = fakeDatabase({
     asset: assets,
+    assignment: held.assignments ?? [],
+    movement: held.movements ?? [],
     category: [
       { ...own(CATEGORY), group: "MaterialMenor" },
       { ...own(OTHER_CATEGORY), group: "EppEra" },
@@ -339,6 +345,13 @@ function service(assets = [], places) {
     ...fake,
     ...loaded,
     actorRole,
+    /** Run work in an organization transaction, as the movements do. */
+    inTx: (work) =>
+      fake.modules["../../../common/organization-scope"].inOrganization(
+        fake.db,
+        "org-1",
+        work,
+      ),
     errors: {
       InvalidAsset,
       NotACart,
@@ -549,10 +562,12 @@ test("the category and the place must be of the organization", async () => {
       }),
       (error) => error instanceof refusal,
     );
-    await assert.rejects(
-      updateAsset(db, { ...actor, assetId: "a1", fields }),
-      (error) => error instanceof refusal,
-    );
+    // An edit cannot name a place at all: see "the edit of an asset leaves its place".
+    if (!("placeId" in fields))
+      await assert.rejects(
+        updateAsset(db, { ...actor, assetId: "a1", fields }),
+        (error) => error instanceof refusal,
+      );
   }
   assert.equal(tables.asset.length, 1);
   assert.deepEqual(audit, []);
@@ -627,21 +642,17 @@ test("an update changes only what is sent and records before and after", async (
   ]);
 });
 
-test("an update moves an asset and empties its optional fields", async () => {
+test("an update recategorizes an asset and empties its optional fields", async () => {
   const { db, updateAsset, tables } = service([row("a1", full)]);
   const nulls = Object.fromEntries(
-    Object.keys(empty).map((key) => [key, null]),
+    Object.keys(without(empty, "containerId")).map((key) => [key, null]),
   );
   assert.deepEqual(
     plain(
       await updateAsset(db, {
         ...actor,
         assetId: "a1",
-        fields: {
-          ...nulls,
-          categoryId: OTHER_CATEGORY,
-          placeId: OTHER_PLACE,
-        },
+        fields: { ...nulls, categoryId: OTHER_CATEGORY },
       }),
     ),
     {
@@ -649,7 +660,6 @@ test("an update moves an asset and empties its optional fields", async () => {
       ...required,
       ...empty,
       categoryId: OTHER_CATEGORY,
-      placeId: OTHER_PLACE,
     },
   );
   assert.equal(tables.asset[0].cost, null);
@@ -700,7 +710,11 @@ test("asking for what an asset already has changes nothing", async () => {
   const same = await updateAsset(db, {
     ...actor,
     assetId: "a1",
-    fields: { ...full, code: " BX-04 ", categoryId: CATEGORY.toUpperCase() },
+    fields: {
+      ...without(full, "placeId", "containerId"),
+      code: " BX-04 ",
+      categoryId: CATEGORY.toUpperCase(),
+    },
   });
   assert.deepEqual(plain(same), { id: "a1", ...full });
   assert.deepEqual(steps(log), ["lock", "recheck", "asset.findFirst"]);
@@ -1162,11 +1176,12 @@ test("a baja retires the asset for good and records who, when and why", async ()
       after: { state: "DE_BAJA", ...baja },
     },
   ]);
-  // The asset, and whether something is inside it.
+  // The asset, whether someone holds it, and whether something is inside it.
   assert.deepEqual(steps(log), [
     "lock",
     "recheck",
     "asset.findFirst",
+    "assignment.findFirst",
     "asset.findFirst",
     "asset.update",
     "audit",
@@ -1359,11 +1374,12 @@ test("deleting an asset removes it from view and records the asset that was", as
       before: full,
     },
   ]);
-  // The asset, and whether something is inside it.
+  // The asset, whether it has any movement, and whether something is inside it.
   assert.deepEqual(steps(log), [
     "lock",
     "recheck",
     "asset.findFirst",
+    "movement.findFirst",
     "asset.findFirst",
     "asset.update",
     "audit",
@@ -1427,6 +1443,14 @@ const cart = (record = {}, organizationId = "org-1") =>
 const inside = (id, record = {}) =>
   row(id, { placeId: null, containerId: CART, ...record });
 const withoutPlace = without(required, "placeId");
+/** Move the asset to a place or into a cart, as a movement does. */
+const moveInto = (tx, moveAsset, assetId, { placeId, containerId }) =>
+  moveAsset(
+    tx,
+    "org-1",
+    { id: assetId, categoryId: CATEGORY },
+    { placeId: placeId ?? null, containerId: containerId ?? null },
+  );
 
 test("an asset is created inside a cart, with no place of its own", async () => {
   const { db, createAsset, tables, audit, log } = service([cart()]);
@@ -1460,8 +1484,16 @@ test("an asset is created inside a cart, with no place of its own", async () => 
 });
 
 test("an asset is in a place or inside a cart, never both and never neither", async () => {
-  const { db, createAsset, updateAsset, errors, transactions, tables, audit } =
-    service([cart(), row("a1"), inside("a2", { code: "BX-07" })]);
+  const {
+    db,
+    inTx,
+    createAsset,
+    moveAsset,
+    errors,
+    transactions,
+    tables,
+    audit,
+  } = service([cart(), row("a1"), inside("a2", { code: "BX-07" })]);
   for (const fields of [
     { ...required, code: "BX-05", containerId: CART },
     { ...withoutPlace, code: "BX-05" },
@@ -1474,17 +1506,19 @@ test("an asset is in a place or inside a cart, never both and never neither", as
       JSON.stringify(fields),
     );
   assert.deepEqual(plain(transactions), []);
-  // An update says the same: what it leaves is in one of the two.
-  for (const [assetId, fields] of [
-    ["a1", { placeId: null }],
+  // A move says the same: what it leaves is in one of the two.
+  for (const [assetId, to] of [
+    ["a1", { placeId: null, containerId: null }],
     ["a1", { placeId: PLACE, containerId: CART }],
     // Taken out of the cart without going to a place.
-    ["a2", { containerId: null }],
+    ["a2", { placeId: null, containerId: null }],
   ])
     await assert.rejects(
-      updateAsset(db, { ...actor, assetId, fields }),
+      inTx((tx) =>
+        moveAsset(tx, "org-1", { id: assetId, categoryId: CATEGORY }, to),
+      ),
       (error) => error instanceof errors.InvalidAsset,
-      JSON.stringify(fields),
+      JSON.stringify(to),
     );
   assert.equal(tables.asset.length, 3);
   assert.equal(tables.asset[1].placeId, PLACE);
@@ -1501,21 +1535,19 @@ test("a cart is a live Material Mayor asset of the organization, in a place", as
     [[cart({}, "org-2")], "ContainerNotFound"],
     [[], "ContainerNotFound"],
   ]) {
-    const { db, createAsset, updateAsset, errors, tables, audit } = service([
-      ...assets,
-      row("a1"),
-    ]);
-    const fields = { containerId: CART };
+    const { db, inTx, createAsset, moveAsset, errors, tables, audit } = service(
+      [...assets, row("a1")],
+    );
     await assert.rejects(
       createAsset(db, {
         ...actor,
-        fields: { ...withoutPlace, code: "BX-05", ...fields },
+        fields: { ...withoutPlace, code: "BX-05", containerId: CART },
       }),
       (error) => error instanceof errors[refusal],
       refusal,
     );
     await assert.rejects(
-      updateAsset(db, { ...actor, assetId: "a1", fields }),
+      inTx((tx) => moveInto(tx, moveAsset, "a1", { containerId: CART })),
       (error) => error instanceof errors[refusal],
       refusal,
     );
@@ -1560,46 +1592,60 @@ test("filtering by a place also finds what is inside the carts there, and the li
   assert.equal(listQuery()[1].where.containerId, CART);
 });
 
-test("an update moves an asset into a cart and out of it, leaving it in one of the two", async () => {
-  const { db, updateAsset, tables, audit } = service([cart(), row("a1")]);
-  await updateAsset(db, {
-    ...actor,
-    assetId: "a1",
-    fields: { containerId: CART },
-  });
+test("a move puts an asset in a place or inside a cart, leaving it in one of the two", async () => {
+  const { inTx, moveAsset, tables, log } = service([cart(), row("a1")]);
+  const move = (to) => inTx((tx) => moveInto(tx, moveAsset, "a1", to));
+  await move({ containerId: CART });
   assert.deepEqual(
     [tables.asset[1].placeId, tables.asset[1].containerId],
     [null, CART],
   );
-  await updateAsset(db, {
-    ...actor,
-    assetId: "a1",
-    fields: { placeId: OTHER_PLACE },
-  });
+  await move({ placeId: OTHER_PLACE });
   assert.deepEqual(
     [tables.asset[1].placeId, tables.asset[1].containerId],
     [OTHER_PLACE, null],
   );
+  // Only the location is written, and nothing is recorded here: that is the
+  // movement's to do.
   assert.deepEqual(
-    audit.map(({ before, after }) => [
-      [before.placeId, before.containerId],
-      [after.placeId, after.containerId],
-    ]),
+    log.filter(([step]) => step === "asset.update"),
     [
       [
-        [PLACE, null],
-        [null, CART],
+        "asset.update",
+        { where: { id: "a1" }, data: { placeId: null, containerId: CART } },
       ],
       [
-        [null, CART],
-        [OTHER_PLACE, null],
+        "asset.update",
+        {
+          where: { id: "a1" },
+          data: { placeId: OTHER_PLACE, containerId: null },
+        },
       ],
     ],
   );
+  assert.ok(!steps(log).includes("audit"));
+});
+
+test("a move needs a place of the organization", async () => {
+  const { inTx, moveAsset, tables } = service([row("a1")]);
+  await assert.rejects(
+    inTx((tx) => moveInto(tx, moveAsset, "a1", { placeId: FOREIGN })),
+    (error) => error instanceof PlaceNotFound,
+  );
+  assert.equal(tables.asset[0].placeId, PLACE);
 });
 
 test("Material Mayor is never put inside a cart, and a cart never inside another", async () => {
-  const { db, createAsset, updateAsset, errors, tables, audit } = service([
+  const {
+    db,
+    inTx,
+    createAsset,
+    moveAsset,
+    updateAsset,
+    errors,
+    tables,
+    audit,
+  } = service([
     cart(),
     row("a1", { code: "BX-06", categoryId: MAYOR }),
     inside("a2", { code: "BX-07" }),
@@ -1619,7 +1665,14 @@ test("Material Mayor is never put inside a cart, and a cart never inside another
   );
   // Moving a cart into another, and a category of Material Mayor to what is inside.
   await refused(
-    updateAsset(db, { ...actor, assetId: "a1", fields: { containerId: CART } }),
+    inTx((tx) =>
+      moveAsset(
+        tx,
+        "org-1",
+        { id: "a1", categoryId: MAYOR },
+        { placeId: null, containerId: CART },
+      ),
+    ),
   );
   await refused(
     updateAsset(db, { ...actor, assetId: "a2", fields: { categoryId: MAYOR } }),
@@ -1723,4 +1776,223 @@ test("a cart with contents is not retired nor deleted until it is emptied", asyn
     await two.deleteAsset(two.db, { ...actor, assetId: CART }, clock);
     assert.equal(two.tables.asset[0].deletedAt, NOW);
   }
+});
+
+// --- Movements: where an asset is changes with a transfer, never with an edit.
+
+const PERSON = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+/** What is held now: the asset is with the person, until a movement closes it. */
+const assignment = (assetId, record = {}) => ({
+  id: `assignment-${assetId}`,
+  organizationId: "org-1",
+  assetId,
+  personId: PERSON,
+  openedById: `movement-${assetId}`,
+  closedById: null,
+  ...record,
+});
+const movement = (assetId, record = {}) => ({
+  id: `movement-${assetId}`,
+  organizationId: "org-1",
+  assetId,
+  kind: "ASIGNACION",
+  ...record,
+});
+
+test("the edit of an asset leaves its place: a place or a cart is refused, whatever else is sent", async () => {
+  const { db, updateAsset, errors, transactions, tables, audit } = service([
+    cart(),
+    row("a1", full),
+    inside("a2", { code: "BX-05" }),
+  ]);
+  const before = plain(tables.asset);
+  for (const fields of [
+    { placeId: OTHER_PLACE },
+    { placeId: PLACE },
+    { placeId: null },
+    { containerId: CART },
+    { containerId: null },
+    { name: "Otro", placeId: OTHER_PLACE },
+    { name: "Otro", containerId: CART },
+  ])
+    for (const assetId of ["a1", "a2"])
+      await assert.rejects(
+        updateAsset(db, { ...actor, assetId, fields }),
+        (error) => error instanceof errors.InvalidAsset,
+        `${assetId} ${JSON.stringify(fields)}`,
+      );
+  // Refused as read, so nothing was opened, written or recorded.
+  assert.deepEqual(plain(transactions), []);
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+});
+
+test("an asset that is assigned is not retired until it comes back", async () => {
+  const held = service([row("a1"), row("a2", { code: "BX-05" })], undefined, {
+    assignments: [
+      assignment("a1"),
+      // One that came back is history, not a hold.
+      assignment("a2", { closedById: "movement-back" }),
+    ],
+  });
+  const before = plain(held.tables.asset);
+  await assert.rejects(
+    held.decommissionAsset(
+      held.db,
+      { ...actor, assetId: "a1", fields: baja },
+      clock,
+    ),
+    (error) =>
+      error instanceof held.AssetAssigned &&
+      error.message ===
+        "An assigned asset cannot be decommissioned until it is returned",
+  );
+  assert.deepEqual(plain(held.tables.asset), before);
+  assert.deepEqual(held.audit, []);
+  assert.ok(!steps(held.log).includes("asset.update"));
+  // Back, it is retired as any other.
+  const answered = await held.decommissionAsset(
+    held.db,
+    { ...actor, assetId: "a2", fields: baja },
+    clock,
+  );
+  assert.equal(answered.state, "DE_BAJA");
+  assert.equal(held.audit.length, 1);
+});
+
+test("S9.3: an assigned asset does not become Material Mayor, the group of the carts, until it comes back", async () => {
+  const held = service(
+    [row("a1"), row("a2", { code: "BX-05" }), row("a3", { code: "BX-06" })],
+    undefined,
+    {
+      assignments: [
+        assignment("a1"),
+        // One that came back is history, not a hold.
+        assignment("a2", { closedById: "movement-back" }),
+      ],
+    },
+  );
+  const { db, updateAsset, tables, audit, log } = held;
+  const before = plain(tables.asset);
+  await assert.rejects(
+    updateAsset(db, {
+      ...actor,
+      assetId: "a1",
+      fields: { name: "Otro", categoryId: MAYOR },
+    }),
+    (error) =>
+      error instanceof held.AssetAssigned &&
+      error.message ===
+        "An assigned asset cannot change to Material Mayor until it is returned",
+  );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+  assert.ok(!steps(log).includes("asset.update"));
+  // What it did before still holds: a held asset changes to a category that is
+  // not Material Mayor, and is edited as any other.
+  const changed = await updateAsset(db, {
+    ...actor,
+    assetId: "a1",
+    fields: { categoryId: OTHER_CATEGORY },
+  });
+  assert.equal(changed.categoryId, OTHER_CATEGORY);
+  await updateAsset(db, { ...actor, assetId: "a1", fields: { name: "Otro" } });
+  // An asset that came back, or never was held, becomes Material Mayor.
+  for (const assetId of ["a2", "a3"]) {
+    const became = await updateAsset(db, {
+      ...actor,
+      assetId,
+      fields: { categoryId: MAYOR },
+    });
+    assert.equal(became.categoryId, MAYOR, assetId);
+  }
+});
+
+test("an asset with any movement is not deleted, assigned or not", async () => {
+  const history = service(
+    [row("a1"), row("a2", { code: "BX-05" })],
+    undefined,
+    {
+      movements: [movement("a1", { kind: "TRASLADO" })],
+      assignments: [assignment("a2")],
+    },
+  );
+  history.tables.movement.push(movement("a2"));
+  const before = plain(history.tables.asset);
+  for (const assetId of ["a1", "a2"])
+    await assert.rejects(
+      history.deleteAsset(history.db, { ...actor, assetId }, clock),
+      (error) =>
+        error instanceof history.AssetHasMovements &&
+        error.message ===
+          "An asset with movements cannot be deleted: it stays in the history",
+      assetId,
+    );
+  assert.deepEqual(plain(history.tables.asset), before);
+  assert.deepEqual(history.audit, []);
+  assert.ok(!steps(history.log).includes("asset.update"));
+});
+
+test("a movement reads where an asset is and whether it is a cart", async () => {
+  const { inTx, readAssetPlacement, AssetNotFound } = service([
+    row("a1", { state: "EN_MANTENCION" }),
+    cart({ placeId: OTHER_PLACE }),
+    inside("a2", { code: "BX-05" }),
+    row("a3", { code: "BX-06", deletedAt: new Date(0) }),
+    row("a4", { code: "BX-07" }, "org-2"),
+  ]);
+  const read = (assetId) =>
+    inTx(async (tx) => plain(await readAssetPlacement(tx, "org-1", assetId)));
+  assert.deepEqual(await read("a1"), {
+    id: "a1",
+    categoryId: CATEGORY,
+    state: "EN_MANTENCION",
+    placeId: PLACE,
+    containerId: null,
+    isCart: false,
+  });
+  assert.deepEqual(await read(CART), {
+    id: CART,
+    categoryId: MAYOR,
+    state: "OPERATIVO",
+    placeId: OTHER_PLACE,
+    containerId: null,
+    isCart: true,
+  });
+  assert.deepEqual(await read("a2"), {
+    id: "a2",
+    categoryId: CATEGORY,
+    state: "OPERATIVO",
+    placeId: null,
+    containerId: CART,
+    isCart: false,
+  });
+  // Deleted, of another organization, or not there.
+  for (const assetId of ["a3", "a4", "missing"])
+    await assert.rejects(
+      read(assetId),
+      (error) => error instanceof AssetNotFound,
+      assetId,
+    );
+});
+
+test("the assets a person holds are named by code and name", async () => {
+  const { inTx, readAssetLabels } = service([
+    row("a1", { name: "Pitón" }),
+    row("a2", { code: "BX-05", name: "Hacha" }),
+    row("a3", { code: "BX-06" }, "org-2"),
+  ]);
+  assert.deepEqual(
+    await inTx(async (tx) =>
+      plain(await readAssetLabels(tx, "org-1", ["a2", "a1", "a3"])),
+    ),
+    [
+      { id: "a1", code: "BX-04", name: "Pitón" },
+      { id: "a2", code: "BX-05", name: "Hacha" },
+    ],
+  );
+  assert.deepEqual(
+    plain(await inTx((tx) => readAssetLabels(tx, "org-1", []))),
+    [],
+  );
 });
