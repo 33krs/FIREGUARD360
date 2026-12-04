@@ -417,6 +417,11 @@ test(
           { limit: 120000 },
         ],
         [
+          "Web labels browser",
+          "web-label-browser-probe.cjs",
+          { limit: 120000 },
+        ],
+        [
           "Web QR scan browser",
           "web-qr-scan-browser-probe.cjs",
           { limit: 120000 },

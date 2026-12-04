@@ -116,8 +116,8 @@ const FIRST = "Se muestran 50 activos; hay más.";
         listed.push(search);
     });
     const rows = () => page.locator("tbody tr");
-    const codes = () =>
-      page.locator("tbody tr td:first-child").allTextContents();
+    // The one link of a row is the code: whoever manages has a box before it.
+    const codes = () => page.locator("tbody tr a").allTextContents();
     const row = (code) =>
       page
         .getByRole("row")

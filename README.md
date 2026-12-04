@@ -651,6 +651,24 @@ cualquier otro ingreso lleva donde siempre. Si la sesión terminó en esa
 dirección y quien ingresa es otra cuenta, tampoco la sigue, salvo que antes se
 haya recargado la página, porque entonces ya no se sabe de quién era la sesión.
 
+#### Imprimir etiquetas
+
+`Administrador` y `EncargadoMaterial` generan las planchas desde tres partes, con
+un QR de 2, 3 (por defecto) o 5 cm:
+
+- la lista de activos: se marcan uno a uno, o todos los que se muestran;
+- los lugares: «Etiquetas» imprime todo lo que hay en un lugar, con sus lugares
+  interiores y sus carros;
+- la ficha de un carro con contenido: imprime lo que hay dentro, no el carro.
+
+La selección de la lista vale solo para la búsqueda que se ve: al cambiarla se
+empieza de nuevo. Con más de 500 elegidos la web lo avisa y no pide nada.
+
+El PDF se ofrece como un enlace para descargar (`etiquetas.pdf`); no se abre ni
+se descarga solo. Al cambiar el tamaño o la selección deja de ofrecerse y hay que
+generarlo otra vez. Debe imprimirse a tamaño real (100 %), sin «ajustar a la
+página», o los QR saldrían de otro tamaño.
+
 #### Escanear con la cámara
 
 «Escanear código QR», en el encabezado de la organización y en la elección de
