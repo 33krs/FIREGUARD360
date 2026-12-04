@@ -8,6 +8,7 @@ import { hasStrings, isRecord } from "../api/answers.ts";
 import { ApiError, request } from "../api/http.ts";
 import { SESSION_KEY, confirmAccount } from "../session/session-store.ts";
 import { readAsset, type Asset } from "./assets/asset.ts";
+import type { LabelSelection, LabelSize } from "./assets/labels.ts";
 import { readPhoto, readPhotos } from "./assets/photo.ts";
 import {
   NO_FILTERS,
@@ -35,12 +36,22 @@ export const assetEndKey = (organizationId: string, assetId: string) =>
 
 const address = (
   organizationId: string,
-  collection: Collection | "members",
+  collection: Collection | "labels" | "members",
   id?: string,
 ) => {
   const list = `/api/v1/organizations/${organizationId}/${collection}`;
   return id ? `${list}/${id}` : list;
 };
+
+/** What a refusal says, once the session was asked again if it may matter. */
+async function refused(client: QueryClient, status: number, body: unknown) {
+  // The session may have ended, or the role or the membership changed. Ask, so
+  // that what is shown next agrees with it.
+  if (status === 403 || status === 404)
+    await client.invalidateQueries({ queryKey: SESSION_KEY });
+  const reason = isRecord(body) ? body.message : undefined;
+  return new ApiError(status, typeof reason === "string" ? reason : undefined);
+}
 
 /** The body of a successful answer; anything else is an `ApiError`. */
 async function call(
@@ -52,15 +63,7 @@ async function call(
   const response = await request(path, init, limitMs);
   const body: unknown = await response.json().catch(() => undefined);
   if (response.ok) return body;
-  // The session may have ended, or the role or the membership changed. Ask, so
-  // that what is shown next agrees with it.
-  if (response.status === 403 || response.status === 404)
-    await client.invalidateQueries({ queryKey: SESSION_KEY });
-  const reason = isRecord(body) ? body.message : undefined;
-  throw new ApiError(
-    response.status,
-    typeof reason === "string" ? reason : undefined,
-  );
+  throw await refused(client, response.status, body);
 }
 
 /** What a query is given: its client, and the signal that it is not wanted. */
@@ -359,4 +362,42 @@ export async function removePhoto(
   const path = `${photosAddress(organizationId, assetId)}/${photoId}`;
   const answer = await call(client, path, { method: "DELETE" });
   if (!isRecord(answer) || answer.deleted !== true) throw new ApiError(200);
+}
+
+/** A sheet of 500 labels takes seconds; the API gives up at a minute. */
+const LABELS_MS = 90_000;
+
+/**
+ * The PDF with the labels of the selection. Nothing changes on the server; it
+ * is a POST because the document carries the QR tokens.
+ */
+export async function makeLabels(
+  client: QueryClient,
+  organizationId: string,
+  {
+    account,
+    size,
+    selection,
+  }: { account: string; size: LabelSize; selection: LabelSelection },
+): Promise<Blob> {
+  await confirmAccount(client, account);
+  const response = await request(
+    address(organizationId, "labels"),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ size, ...selection }),
+    },
+    LABELS_MS,
+  );
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => undefined);
+    throw await refused(client, response.status, body);
+  }
+  const type = response.headers.get("content-type") ?? "";
+  // Anything else, such as a proxy's page, is no document.
+  if (!type.startsWith("application/pdf")) throw new ApiError(200);
+  return response.blob().catch(() => {
+    throw new ApiError(null);
+  });
 }

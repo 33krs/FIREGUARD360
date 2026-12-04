@@ -420,6 +420,8 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     await button("Dar de baja").last().click();
     await says(RECORDED);
     assert.equal((await row(spare)).state, "DE_BAJA");
+    // The notice comes before the page has read the asset again.
+    await says("Este activo está dado de baja y ya no se puede editar.");
     await none(heading2("Contenido"));
     await edit(hose);
     await radio("Dentro de un carro").check();

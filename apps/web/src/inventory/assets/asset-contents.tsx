@@ -6,6 +6,7 @@ import type { Asset } from "./asset.ts";
 import { NO_FILTERS } from "./asset-list.ts";
 import { LoadMore, retrying, summary } from "./asset-paging.tsx";
 import { AssetTable } from "./asset-table.tsx";
+import { LabelPrinter } from "./label-printer.tsx";
 
 /**
  * What is inside an asset that holds others, a cart: the assets whose cart it
@@ -22,7 +23,7 @@ export function AssetContents({
   /** Where each place is, by identifier. */
   places: Map<string, string>;
 }) {
-  const { organization, paths } = useOrganization();
+  const { organization, canManage, paths } = useOrganization();
   const contents = useInfiniteQuery(
     assetListQuery(organization.id, { ...NO_FILTERS, containerId: asset.id }),
   );
@@ -58,6 +59,12 @@ export function AssetContents({
             />
           </div>
           <LoadMore pages={contents} />
+          {canManage && (
+            <>
+              <h3 className="text-sm font-medium">Etiquetas del contenido</h3>
+              <LabelPrinter selection={{ containerId: asset.id }} />
+            </>
+          )}
         </>
       ) : (
         <p>Todavía no hay activos dentro.</p>

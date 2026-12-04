@@ -2,6 +2,7 @@
 import { ApiError } from "../api/http.ts";
 import { serverProblem } from "../session/messages.ts";
 import { NotSent } from "../session/session.ts";
+import { type LabelSelection, MAX_LABELS } from "./assets/labels.ts";
 
 /** The kinds of record, as the API addresses them. */
 export type Collection = "assets" | "categories" | "people" | "places";
@@ -344,4 +345,61 @@ export function loadProblem(error: unknown): string {
   if (statusOf(error) === 403)
     return "El servidor no permitió ver esta información. Puede que su rol haya cambiado; inténtelo de nuevo.";
   return `No se pudo cargar. ${serverProblem(error)}`;
+}
+
+/**
+ * Why a sheet of labels can be refused: the API's reasons are how its conflicts
+ * are told apart (see the test that reads them from its source).
+ */
+const LABEL_CONFLICTS: Record<string, string> = {
+  "A decommissioned asset has no label":
+    "alguno de los activos elegidos está dado de baja.",
+  "There are no assets to label": "no hay activos para etiquetar.",
+  "A sheet can hold at most 500 labels":
+    "una plancha admite hasta 500 etiquetas y aquí hay más.",
+};
+const LABELS_BUSY_REASON =
+  "A label sheet is already being made; try again shortly";
+
+/** Why this many cannot go in one document, when they cannot. */
+export const tooManyLabels = (count: number) =>
+  count > MAX_LABELS
+    ? `Una plancha admite hasta ${MAX_LABELS} etiquetas: quite ${count - MAX_LABELS} de la selección.`
+    : undefined;
+
+const missing = (selection: LabelSelection) => {
+  if ("placeId" in selection) return "el lugar ya no existe.";
+  if ("containerId" in selection) return "el carro ya no existe.";
+  return "alguno de los activos elegidos ya no existe.";
+};
+
+/** What is said when a sheet of labels was asked for and none came. */
+export function labelProblem(
+  error: unknown,
+  selection: LabelSelection,
+): string {
+  const not = "No se generaron las etiquetas";
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  const reason = error instanceof ApiError ? (error.reason ?? "") : "";
+  switch (statusOf(error)) {
+    case 400:
+      return `${not}: el servidor no aceptó la selección.`;
+    // Also what the API answers when it cannot look the membership up.
+    case 403:
+      return `${not}: su cuenta no tiene permiso para generarlas. Puede que su rol haya cambiado; si cree que es un error, inténtelo de nuevo.`;
+    case 404:
+      return `${not}: ${missing(selection)}`;
+    case 409:
+      if (Object.hasOwn(LABEL_CONFLICTS, reason))
+        return `${not}: ${LABEL_CONFLICTS[reason]}`;
+      break;
+    case 503:
+      if (reason === LABELS_BUSY_REASON)
+        return `${not}: se está generando otra plancha. Espere unos segundos e inténtelo de nuevo.`;
+      break;
+  }
+  return `${not}. ${serverProblem(error)}`;
 }

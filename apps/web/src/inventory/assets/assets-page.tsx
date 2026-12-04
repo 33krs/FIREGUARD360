@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { LinkButton } from "../../components/link-button.tsx";
 import { useOrganization } from "../../organizations/organization-layout.tsx";
@@ -20,6 +21,8 @@ import {
 } from "./asset-list.ts";
 import { LoadMore, retrying, summary } from "./asset-paging.tsx";
 import { AssetTable } from "./asset-table.tsx";
+import { LabelSelectionPanel } from "./label-selection.tsx";
+import { chosenOf, hasLabel } from "./labels.ts";
 
 /** The home of an organization. */
 export function AssetsPage() {
@@ -35,14 +38,36 @@ export function AssetsPage() {
   const categories = useQuery(categoriesQuery(organization.id));
   const places = useQuery(placesQuery(organization.id));
 
+  // What is marked belongs to the list shown: another search starts again, so
+  // that nothing unseen is printed.
+  const shown = addressOf(filters).toString();
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set<string>());
+  const [markedIn, setMarkedIn] = useState(shown);
+  if (markedIn !== shown) {
+    setMarkedIn(shown);
+    setMarked(new Set());
+  }
+
+  function mark(assetIds: string[], on: boolean) {
+    setMarked((before) => {
+      const after = new Set(before);
+      for (const id of assetIds)
+        if (on) after.add(id);
+        else after.delete(id);
+      return after;
+    });
+  }
+
   function search(next: AssetFilters) {
     const address = addressOf(next).toString();
     // The same search again reads the list again.
-    if (address === addressOf(filters).toString()) void assets.refetch();
+    if (address === shown) void assets.refetch();
     else setParams(address);
   }
 
   const rows = assets.data?.pages.flatMap((page) => page.assets);
+  // Nothing is offered to be chosen where nothing shown can have a label.
+  const choosing = canManage && !!rows?.some(hasLabel);
   // Each page names the carts of its own assets.
   const containers = new Map(
     (assets.data?.pages ?? [])
@@ -74,6 +99,12 @@ export function AssetsPage() {
                     <p role="status" className="text-sm text-muted-foreground">
                       {summary(rows.length, assets.hasNextPage)}
                     </p>
+                    {choosing && (
+                      <LabelSelectionPanel
+                        assetIds={chosenOf(rows, marked).map(({ id }) => id)}
+                        onClear={() => setMarked(new Set())}
+                      />
+                    )}
                     <AssetTable
                       assets={rows}
                       categories={
@@ -91,6 +122,7 @@ export function AssetsPage() {
                       }
                       containers={containers}
                       to={paths.asset}
+                      choice={choosing ? { chosen: marked, mark } : undefined}
                     />
                     <LoadMore pages={assets} />
                   </>
