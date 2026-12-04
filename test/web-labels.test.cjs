@@ -202,3 +202,22 @@ test("web labels: more than a document holds is said before asking", async () =>
   );
   assert.match(tooManyLabels(620), /quite 120 de la selección/);
 });
+
+test("web labels: only a 403 or a 404 asks the session again", async (t) => {
+  let status;
+  server(t, () => json(status, {}));
+  const { SESSION_KEY } =
+    await import("../apps/web/src/session/session-store.ts");
+  for (const [code, again] of [
+    [403, true],
+    [404, true],
+    [409, false],
+    [503, false],
+  ]) {
+    status = code;
+    const client = await showingAna();
+    await assert.rejects(make(client));
+    const { isInvalidated } = client.getQueryState(SESSION_KEY);
+    assert.equal(isInvalidated, again, String(code));
+  }
+});

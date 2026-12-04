@@ -211,6 +211,12 @@ const PUBLIC_URL = "https://localhost/";
     );
     await button("Quitar selección").click();
     await says(HINT);
+    // What was pressed is gone: the keyboard is taken to what stands there.
+    await painted();
+    assert.equal(
+      await page.evaluate(() => globalThis.document.activeElement?.textContent),
+      HINT,
+    );
     assert.equal(await box("Elegir M-2").isChecked(), false);
 
     // All that is shown, and another search starts again.
@@ -257,6 +263,68 @@ const PUBLIC_URL = "https://localhost/";
     opens(await saved(), [inCart]);
     assert.deepEqual(sent.at(-1), { size: 3, containerId: cart.id });
     await fits();
+
+    // --- A repeated click asks once, and the answer to what is no longer asked
+    // is not offered.
+    await open(home, "Activos");
+    await box("Elegir M-2").check();
+    let arrive;
+    const held = () => new Promise((done) => (arrive = done));
+    let waiting = held();
+    await page.route("**/labels", (route) => arrive(route));
+    const asks = sent.length;
+    await generate().dblclick();
+    const held1 = await waiting;
+    await label("Tamaño del QR").selectOption({ label: "2 × 2 cm" });
+    await painted();
+    assert.equal(sent.length - asks, 1);
+    await held1.continue();
+    await generate().waitFor();
+    await painted();
+    await gone(download());
+    // The answer does not take the keyboard from who went on to something else.
+    waiting = held();
+    await generate().click();
+    const held2 = await waiting;
+    await label("Buscar").focus();
+    await held2.continue();
+    await download().waitFor();
+    await painted();
+    assert.equal(
+      await page.evaluate(() => globalThis.document.activeElement?.id),
+      await label("Buscar").getAttribute("id"),
+    );
+    await page.unroute("**/labels");
+    // The way to save it is outlined as the other controls of its kind are.
+    const outline = (locator) =>
+      locator.evaluate(
+        (node) => globalThis.getComputedStyle(node).borderTopColor,
+      );
+    assert.equal(
+      await outline(download()),
+      await outline(button("Quitar selección")),
+    );
+
+    // --- A place takes in what its inner places hold.
+    const shelf = await db.place.create({
+      data: {
+        organizationId: station.id,
+        parentId: store.id,
+        name: "Estante",
+        nameKey: "estante",
+      },
+    });
+    const inner = await stored("M-3", "Manguera del estante", hoses.id, {
+      placeId: shelf.id,
+    });
+    await open(`${home}/lugares`, "Lugares");
+    await button("Etiquetas de Bodega").click();
+    opens(await saved(), [second, inner]);
+
+    // --- Where nothing can have a label, nothing is offered to be chosen.
+    await open(`${home}?estado=de-baja`, "Activos");
+    await says("R-1");
+    await gone(boxes(), page.getByText(HINT), generate());
 
     assert.deepEqual(web.problems, []);
     console.log("PASS labels in Chromium");

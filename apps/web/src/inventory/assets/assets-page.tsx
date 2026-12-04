@@ -22,7 +22,7 @@ import {
 import { LoadMore, retrying, summary } from "./asset-paging.tsx";
 import { AssetTable } from "./asset-table.tsx";
 import { LabelSelectionPanel } from "./label-selection.tsx";
-import { chosenOf } from "./labels.ts";
+import { chosenOf, hasLabel } from "./labels.ts";
 
 /** The home of an organization. */
 export function AssetsPage() {
@@ -66,6 +66,8 @@ export function AssetsPage() {
   }
 
   const rows = assets.data?.pages.flatMap((page) => page.assets);
+  // Nothing is offered to be chosen where nothing shown can have a label.
+  const choosing = canManage && !!rows?.some(hasLabel);
   // Each page names the carts of its own assets.
   const containers = new Map(
     (assets.data?.pages ?? [])
@@ -97,7 +99,7 @@ export function AssetsPage() {
                     <p role="status" className="text-sm text-muted-foreground">
                       {summary(rows.length, assets.hasNextPage)}
                     </p>
-                    {canManage && (
+                    {choosing && (
                       <LabelSelectionPanel
                         assetIds={chosenOf(rows, marked).map(({ id }) => id)}
                         onClear={() => setMarked(new Set())}
@@ -120,7 +122,7 @@ export function AssetsPage() {
                       }
                       containers={containers}
                       to={paths.asset}
-                      choice={canManage ? { chosen: marked, mark } : undefined}
+                      choice={choosing ? { chosen: marked, mark } : undefined}
                     />
                     <LoadMore pages={assets} />
                   </>

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { cn } from "cn";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { NativeSelectOption } from "#components/ui/native-select";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Field } from "../../components/field.tsx";
@@ -17,8 +18,18 @@ import {
 
 const FILE = "etiquetas.pdf";
 
-/** The way to save the document, said and focused as soon as it is there. */
-function Download({ file }: { file: Blob }) {
+/**
+ * The way to save the document, said as soon as it is there. The keyboard is
+ * taken to it unless the person went on to something else while waiting.
+ */
+function Download({
+  file,
+  asker,
+}: {
+  file: Blob;
+  /** Where the document was asked for. */
+  asker: RefObject<HTMLDivElement | null>;
+}) {
   const [address, setAddress] = useState<string>();
   const link = useRef<HTMLAnchorElement>(null);
   // The address holds the document in memory until it is let go.
@@ -28,8 +39,12 @@ function Download({ file }: { file: Blob }) {
     return () => URL.revokeObjectURL(made);
   }, [file]);
   useEffect(() => {
-    if (address) link.current?.focus();
-  }, [address]);
+    if (!address) return;
+    const at = document.activeElement;
+    // Some browsers leave the focus on the page when a button is clicked.
+    if (at === document.body || asker.current?.contains(at))
+      link.current?.focus();
+  }, [address, asker]);
   if (!address) return null;
   return (
     <div className="flex flex-col items-start gap-2 rounded-lg border p-3 text-sm">
@@ -38,7 +53,8 @@ function Download({ file }: { file: Blob }) {
         ref={link}
         href={address}
         download={FILE}
-        className={`${buttonVariants({ variant: "outline" })} h-10`}
+        // Merged, so that the variant's border wins over the base one.
+        className={cn(buttonVariants({ variant: "outline" }), "h-10")}
       >
         Descargar {FILE}
       </a>
@@ -68,6 +84,7 @@ export function LabelPrinter({
   const [size, setSize] = useState<LabelSize>(DEFAULT_LABEL_SIZE);
   // Set at once, unlike the state of the mutation: a double click sends once.
   const sending = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
   // What was asked, so that its answer is not offered for something else.
   const wanted = JSON.stringify([size, selection]);
   const sheet = useMutation({
@@ -101,7 +118,7 @@ export function LabelPrinter({
   }
 
   return (
-    <div className="flex flex-col items-start gap-3">
+    <div ref={root} className="flex flex-col items-start gap-3">
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-40">
           <Field name={id} label="Tamaño del QR">
@@ -133,7 +150,7 @@ export function LabelPrinter({
         </Button>
       </div>
       {blocked && <p className="text-sm text-muted-foreground">{blocked}</p>}
-      {current && sheet.data && <Download file={sheet.data} />}
+      {current && sheet.data && <Download file={sheet.data} asker={root} />}
       {current && sheet.error && (
         <Problem message={labelProblem(sheet.error, selection)} />
       )}
