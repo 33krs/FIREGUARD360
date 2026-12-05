@@ -72,6 +72,30 @@ async function call(
   throw await refused(client, response.status, body);
 }
 
+/**
+ * A file the API made, when it is of that type; anything else is an
+ * `ApiError`, with what the refusal says.
+ */
+async function madeFile(
+  client: QueryClient,
+  path: string,
+  init: RequestInit,
+  type: string,
+  limitMs?: number,
+): Promise<Blob> {
+  const response = await request(path, init, limitMs);
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => undefined);
+    throw await refused(client, response.status, body);
+  }
+  const given = response.headers.get("content-type") ?? "";
+  // Anything else, such as a proxy's page, is no document.
+  if (!given.startsWith(type)) throw new ApiError(200);
+  return response.blob().catch(() => {
+    throw new ApiError(null);
+  });
+}
+
 /** What a query is given: its client, and the signal that it is not wanted. */
 interface Asking {
   client: QueryClient;
@@ -465,23 +489,15 @@ export async function makeLabels(
   }: { account: string; size: LabelSize; selection: LabelSelection },
 ): Promise<Blob> {
   await confirmAccount(client, account);
-  const response = await request(
+  return madeFile(
+    client,
     address(organizationId, "labels"),
     {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ size, ...selection }),
     },
+    "application/pdf",
     LABELS_MS,
   );
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => undefined);
-    throw await refused(client, response.status, body);
-  }
-  const type = response.headers.get("content-type") ?? "";
-  // Anything else, such as a proxy's page, is no document.
-  if (!type.startsWith("application/pdf")) throw new ApiError(200);
-  return response.blob().catch(() => {
-    throw new ApiError(null);
-  });
 }
