@@ -22,6 +22,13 @@ enum AssetState {
   DE_BAJA
 }
 
+/// What a movement does to an asset. An assignment leaves it where it is.
+enum MovementKind {
+  ASIGNACION
+  DEVOLUCION
+  TRASLADO
+}
+
 /// The three fixed groups of the inventory; every category belongs to one.
 enum AssetGroup {
   MaterialMayor
@@ -58,6 +65,8 @@ model Organization {
   places      Place[]
   people      Person[]
   invitations Invitation[]
+  movements   Movement[]
+  assignments Assignment[]
 }
 
 model Invitation {
@@ -125,6 +134,11 @@ model Asset {
   container          Asset?       @relation("AssetContainer", fields: [organizationId, containerId], references: [organizationId, id], onDelete: Restrict)
   contents           Asset[]      @relation("AssetContainer")
   photos             AssetPhoto[]
+  movements          Movement[]   @relation("MovementAsset")
+  /// The movements that left it from, or put it into, this cart.
+  movementsFromHere  Movement[]   @relation("MovementFromContainer")
+  movementsToHere    Movement[]   @relation("MovementToContainer")
+  assignments        Assignment[]
   state              AssetState
   brand              String?
   model              String?
@@ -194,6 +208,8 @@ model Place {
   parentId       String?      @db.Uuid
   parent         Place?       @relation("PlaceTree", fields: [organizationId, parentId], references: [organizationId, id], onDelete: Restrict)
   children       Place[]      @relation("PlaceTree")
+  movementsFrom  Movement[]   @relation("MovementFromPlace")
+  movementsTo    Movement[]   @relation("MovementToPlace")
   name           String
   /// The name as compared (common/display-name), so "Bodega" and "bodega" are one.
   nameKey        String
@@ -227,10 +243,79 @@ model Person {
   userId         String?      @db.Uuid
   user           User?        @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
   createdAt      DateTime     @default(now())
+  movements      Movement[]
+  assignments    Assignment[]
 
+  @@unique([organizationId, id])
   @@unique([organizationId, rut])
   /// A member is one person at most. A null never collides here.
   @@unique([organizationId, userId])
+}
+
+/// What was done to an asset, kept for good: the database rejects changes and
+/// removals, as it does with the audit. The columns each kind uses are a check
+/// of the migration: an assignment has a person, and keeps the asset where it is;
+/// a return and a transfer go from a place or a cart to one, and have no person.
+/// The identifier of the operation is the client's, so that a retry is safe.
+model Movement {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  operationId     String       @db.Uuid
+  kind            MovementKind
+  assetId         String       @db.Uuid
+  asset           Asset        @relation("MovementAsset", fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  /// Only an assignment has one.
+  personId        String?      @db.Uuid
+  person          Person?      @relation(fields: [organizationId, personId], references: [organizationId, id], onDelete: Restrict)
+  /// Where it was and where it went: a place or a cart, never both. Both foreign
+  /// keys include the organization, as an asset's place does.
+  fromPlaceId     String?      @db.Uuid
+  fromPlace       Place?       @relation("MovementFromPlace", fields: [organizationId, fromPlaceId], references: [organizationId, id], onDelete: Restrict)
+  fromContainerId String?      @db.Uuid
+  fromContainer   Asset?       @relation("MovementFromContainer", fields: [organizationId, fromContainerId], references: [organizationId, id], onDelete: Restrict)
+  toPlaceId       String?      @db.Uuid
+  toPlace         Place?       @relation("MovementToPlace", fields: [organizationId, toPlaceId], references: [organizationId, id], onDelete: Restrict)
+  toContainerId   String?      @db.Uuid
+  toContainer     Asset?       @relation("MovementToContainer", fields: [organizationId, toContainerId], references: [organizationId, id], onDelete: Restrict)
+  /// The day the asset is due back; only an assignment has one.
+  dueOn           DateTime?    @db.Date
+  note            String?
+  /// The account that recorded it. No relation, as the audit has none.
+  actorAccountId  String       @db.Uuid
+  /// The moment of the insert, to the microsecond, so that the order is exact.
+  createdAt       DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  opens           Assignment?  @relation("AssignmentOpened")
+  closes          Assignment?  @relation("AssignmentClosed")
+
+  @@unique([organizationId, id])
+  /// A retry carries the same one. It is the client's to make unique.
+  @@unique([organizationId, operationId])
+  @@index([organizationId, assetId, createdAt])
+}
+
+/// Who holds an asset: opened by an assignment and closed by a return, which is
+/// the only thing that changes in one. A partial unique index of the migration,
+/// which Prisma cannot declare, lets an asset have one that is not closed.
+model Assignment {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assetId        String       @db.Uuid
+  asset          Asset        @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  personId       String       @db.Uuid
+  person         Person       @relation(fields: [organizationId, personId], references: [organizationId, id], onDelete: Restrict)
+  openedById     String       @db.Uuid
+  openedBy       Movement     @relation("AssignmentOpened", fields: [organizationId, openedById], references: [organizationId, id], onDelete: Restrict)
+  /// Null while the asset is held.
+  closedById     String?      @db.Uuid
+  closedBy       Movement?    @relation("AssignmentClosed", fields: [organizationId, closedById], references: [organizationId, id], onDelete: Restrict)
+  dueOn          DateTime?    @db.Date
+
+  @@unique([organizationId, openedById])
+  /// A null never collides here.
+  @@unique([organizationId, closedById])
+  @@index([organizationId, personId])
 }
 
 model LoginAttempt {

@@ -57,6 +57,9 @@ const PROBES = [
   ["People", "people-probe.cjs"],
   ["People database", "people-database-probe.cjs"],
   ["People races", "people-races-probe.cjs", { limit: 120000 }],
+  ["Movements", "movement-probe.cjs", { limit: 120000 }],
+  ["Movements database", "movement-database-probe.cjs"],
+  ["Movements races", "movement-races-probe.cjs", { limit: 120000 }],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],
@@ -405,6 +408,11 @@ test(
           { limit: 120000 },
         ],
         ["Web carts browser", "web-carts-browser-probe.cjs", { limit: 120000 }],
+        [
+          "Web movements browser",
+          "web-movements-browser-probe.cjs",
+          { limit: 120000 },
+        ],
         [
           "Web people browser",
           "web-people-browser-probe.cjs",

@@ -53,7 +53,8 @@ const day = (text: string) => (DAY.test(text) ? text : undefined);
 
 /**
  * Read and check the form of an asset. `incomplete` names the fields typed only
- * in part, which would otherwise read as empty.
+ * in part, which would otherwise read as empty. A new asset is given where it
+ * is; one being edited is not asked, because only a transfer moves it.
  */
 export function readAssetForm(
   typed: Typed,
@@ -75,6 +76,7 @@ export function readAssetForm(
   const categoryId = text("categoryId");
   // In a place unless the cart was chosen; only the one chosen is read, so that
   // a place left typed does not travel with a cart.
+  const placing = before === undefined;
   const inCart = text("location") === "cart";
   const placeId = text("placeId");
   const containerId = text("containerId");
@@ -98,8 +100,9 @@ export function readAssetForm(
         : "Use letras, números y - _ . /, sin espacios, hasta 50 caracteres.",
     name: nameProblem(name, "Escriba el nombre."),
     categoryId: categoryId ? undefined : "Elija una categoría.",
-    placeId: inCart || placeId ? undefined : "Elija un lugar.",
-    containerId: !inCart || containerId ? undefined : "Elija un carro.",
+    placeId: !placing || inCart || placeId ? undefined : "Elija un lugar.",
+    containerId:
+      !placing || !inCart || containerId ? undefined : "Elija un carro.",
     state: EDITABLE_STATES.some((editable) => editable === state)
       ? undefined
       : "Elija el estado.",
@@ -121,7 +124,7 @@ export function readAssetForm(
     name,
     categoryId,
     // The API empties the other one when one is sent.
-    ...(inCart ? { containerId } : { placeId }),
+    ...(placing && (inCart ? { containerId } : { placeId })),
     state,
     brand: brand || null,
     model: model || null,

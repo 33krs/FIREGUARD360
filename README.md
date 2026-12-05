@@ -264,8 +264,9 @@ completo, antes y después de cada cambio.
   es 0 si no se indica, no supera el costo y sin costo debe ser 0.
 - `usefulLifeMonths`: meses, un número entero mayor que 0.
 - `placeId` y `containerId`: un activo está en un lugar o dentro de un carro,
-  nunca en ambos ni en ninguno (400). Enviar uno saca al activo del otro: pasar
-  `placeId` lo saca del carro, y pasar `containerId` lo saca del lugar. Un carro
+  nunca en ambos ni en ninguno (400). Se piden al crearlo, uno solo de los dos;
+  después `PATCH` no los cambia, y enviar cualquiera de ellos responde 400 sin
+  cambiar nada: el activo se mueve con un traslado (ver más abajo). Un carro
   es un activo de una categoría de `MaterialMayor`, que está en un lugar y no
   está eliminado ni `DE_BAJA` (409 si no lo es; 404 si no existe, está eliminado
   o es de otra organización). Lo que va dentro de un carro no es `MaterialMayor`
@@ -358,7 +359,7 @@ cambios.
   historial y en los listados que piden el estado `DE_BAJA`, y su código sigue
   ocupado. La auditoría registra `asset.decommissioned` con el estado anterior,
   el día y el motivo. Un carro con contenido no se da de baja hasta vaciarlo
-  (409). La baja de lo que está dentro de un carro lo saca de él, al lugar del
+  (409), ni un activo asignado hasta que vuelva (409). La baja de lo que está dentro de un carro lo saca de él, al lugar del
   carro, en el mismo cambio, y la auditoría registra ambos.
 - Un activo `DE_BAJA` no se edita (409), no recibe un QR nuevo (409), no se da
   de baja otra vez (409) ni se elimina (409). Su QR sigue leyéndose. La base de
@@ -370,9 +371,10 @@ cambios.
   responde 200 con `{ "deleted": true }`. Deja de aparecer en la lista, en su
   página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
   baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
-  Tampoco un carro con contenido, hasta vaciarlo (409). Las entregas siguientes
-  agregarán sus propias condiciones (movimientos, mantenciones). La auditoría
-  registra `asset.deleted` con el activo tal como era.
+  Tampoco un carro con contenido, hasta vaciarlo (409), ni un activo con algún
+  movimiento (409): queda en el historial. Las entregas siguientes agregarán sus
+  propias condiciones (mantenciones). La auditoría registra `asset.deleted` con
+  el activo tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
 asigna tokens, así que desde esa migración ya no puede crear activos.
@@ -387,6 +389,70 @@ no bloquean: cuando dos cambios simultáneos pasan por la tabla sin la API, no
 los ordenan. Eso lo hace el bloqueo de la organización, que toman todas las
 rutas de la API. Una versión anterior de la API no entiende a un activo sin
 lugar: aplique la migración y la API nueva juntas.
+
+Los movimientos registran lo que se hace con un activo: se asigna a una persona,
+se devuelve y se traslada. Usan la misma dirección base, JSON y el origen de
+`APP_PUBLIC_URL`, y se registran con el permiso `movement:record`, que tienen
+`Administrador`, `EncargadoMaterial` y `Operador` (distinto de
+`inventory:manage`); el rol se vuelve a comprobar al guardar, de modo que quien lo
+pierde mientras tanto recibe 403. Leer necesita `read`.
+
+`POST assets/:assetId/movements` registra uno. El cuerpo lleva `operationId`, un
+UUID que elige el cliente, y `kind`, que es `assignment`, `return` o `transfer`.
+Responde 201 con `{ "movement": { ... } }`. La fecha es la del servidor y nunca
+se envía; tampoco se responde quién lo registró.
+
+- `assignment`: pide `personId`, y admite `dueOn`, el día comprometido para
+  devolverlo (`AAAA-MM-DD`, no anterior a hoy según el día UTC del servidor, lo
+  que se exige solo a un movimiento nuevo), y
+  `note`, de 1 a 500 caracteres como el motivo de una baja. El activo conserva
+  su lugar. No se asigna un activo que no esté `OPERATIVO` (`EN_MANTENCION` o
+  `DE_BAJA`), que ya esté asignado ni un carro, ni a una persona inactiva (409).
+- `return`: cierra la asignación vigente (409 si el activo no está asignado) y
+  admite `note` y, si se nombra dónde queda, `placeId` o `containerId`, uno solo.
+  Sin ninguno, el activo vuelve al lugar o carro donde se quedó.
+- `transfer`: pide exactamente uno, `placeId` o `containerId`, y mueve el activo
+  con las reglas de los carros de arriba, de modo que lo que está dentro de un
+  carro se mueve con él. No se traslada un activo asignado hasta que vuelva ni
+  uno `DE_BAJA`, ni a donde ya está (409).
+
+Un activo asignado no cambia a una categoría de `MaterialMayor` con `PATCH`
+mientras no vuelva (409): un carro no se asigna. Cambiar a otra categoría, o
+cambiar a `MaterialMayor` lo que nadie tiene, funciona como siempre.
+
+Un cuerpo que no cumple estas reglas responde 400, y una persona, lugar o carro
+que no existe, está eliminado o es de otra organización responde 404; en ambos
+casos no cambia nada. Repetir una solicitud con el mismo `operationId` y el mismo
+contenido responde 200 con el movimiento ya registrado y no registra nada, aunque
+el día de devolución ya haya pasado; el mismo `operationId` con otro contenido
+responde 409. Dos solicitudes simultáneas
+con el mismo `operationId` registran un solo movimiento.
+
+`GET assets/:assetId/movements` responde `{ "holder": ..., "movements": [...] }`:
+`holder` es `{ personId, since, dueOn }` si el activo está asignado y `null` si
+no, y `movements` trae todos los movimientos, del más reciente al más antiguo.
+`GET people/:personId/holdings` responde `{ "holdings": [...] }`, lo que la
+persona tiene asignado ahora (`assetId`, `code`, `name`, `since` y `dueOn`). Las
+dos llevan `Cache-Control: no-store`. Un movimiento responde `id`, `kind`,
+`assetId`, `personId`, `from` y `to` (cada uno `{ placeId, containerId }` o
+`null`), `dueOn`, `note` y `recordedAt`.
+
+La bitácora no se modifica ni se borra: la base de datos lo hace cumplir con un
+disparador, también en modo réplica, y el rol de la API solo puede agregar y
+leer. Una asignación se cierra una sola vez: otro disparador impide reabrirla o
+cerrarla con otro movimiento, también al rol de la API, que solo puede
+completar la columna que la cierra. Un activo asignado a alguien tiene una sola asignación abierta, también
+para quien escriba en la tabla sin pasar por la API. La auditoría registra
+`movement.assigned`, `movement.returned` y `movement.transferred` solo con
+identificadores: nunca la nota, que es texto libre y puede nombrar personas.
+
+La migración `9i_movements` crea las tablas `Movement` y `Assignment` con su
+seguridad a nivel de fila; no cambia datos existentes. Se aplica completa o no
+cambia nada; si falla, corrija la causa, márquela como revertida con
+`corepack pnpm --filter @fireguard/api exec prisma migrate resolve --rolled-back
+9i_movements` y vuelva a migrar. Aplique la migración y la API nueva juntas: una
+API anterior acepta `placeId` y `containerId` en `PATCH` y movería activos sin
+dejar movimiento.
 
 `GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
 organización: exige una sesión válida y responde `organizationId` y `assetId`
@@ -586,8 +652,10 @@ dos está en curso, la página del activo no ofrece la otra. La fecha de hoy es 
 del reloj del navegador, y el servidor compara con la suya (UTC): si la
 diferencia hace que la rechace, la web avisa que el servidor no aceptó la fecha.
 
-Un activo está en un lugar o dentro de un carro. El formulario ofrece «En un
-lugar» o «Dentro de un carro» y envía solo lo elegido (la API vacía lo otro);
+Un activo está en un lugar o dentro de un carro. Al crearlo, el formulario ofrece
+«En un lugar» o «Dentro de un carro» y envía solo lo elegido (la API vacía lo otro);
+al editarlo ya no ofrece ni envía dónde está, y dice que para cambiarlo se use
+«Trasladar» en la ficha del activo (ver «Movimientos»);
 los carros que ofrece son los activos de categorías de Material Mayor que no
 están dados de baja, y sin ninguno la opción aparece deshabilitada. En la lista
 y en la página, lo que está dentro de un carro muestra el carro y su lugar
@@ -622,6 +690,46 @@ web va por HTTPS, esa dirección debe ser HTTPS para cualquier otro equipo; una
 dirección HTTP solo sirve en el mismo equipo del almacenamiento. Si hay un proxy
 delante de la API, su límite de tamaño de solicitud debe admitir archivos de
 10 MB.
+
+### Movimientos
+
+La ficha de un activo tiene la sección «Movimientos», para todos los roles que
+pueden leer: dice a quién está asignado el activo («Asignado a Ana Pérez desde el
+05-12-2026. Debe volver el 10-12-2026.») o que no lo está, y lista su historial,
+del más reciente al más antiguo, con la fecha y la hora del navegador, a quién se
+asignó, de dónde a dónde se trasladó y la nota. Solo `Administrador`,
+`EncargadoMaterial` y `Operador` (permiso `movement:record`) ven los botones para
+registrar; `Consulta` no los ve. El `Operador` registra movimientos pero no
+edita, y la API comprueba el rol de nuevo al guardar. Cada botón aparece solo si
+la API lo aceptaría:
+
+- «Asignar»: un activo `OPERATIVO`, que no sea un carro y no esté asignado. Pide
+  la persona (solo las activas), la fecha de devolución, que es opcional y no
+  puede ser anterior a hoy, y una nota opcional de hasta 500 caracteres. El
+  activo conserva su lugar.
+- «Devolver»: un activo asignado. Por omisión vuelve donde estaba («Donde
+  estaba»); también puede dejarse en otro lugar o dentro de un carro.
+- «Trasladar»: un activo que no esté asignado ni `DE_BAJA`, a un lugar o dentro de
+  un carro (un carro solo va a un lugar, y lo que tiene dentro va con él).
+
+Los tres formularios dicen antes de enviar lo que falta y llevan el foco al
+primer campo marcado. Cada envío lleva un `operationId` que genera el navegador;
+si no llega respuesta, la web avisa que no se pudo confirmar y que puede enviarlo
+de nuevo sin cambiar nada: el mismo envío conserva su `operationId` y la API lo
+registra una sola vez. Cambiar algo del formulario es otra solicitud y usa otro.
+Un doble clic envía una sola vez. Los rechazos de la API se distinguen por su
+razón (por ejemplo, que el activo ya está asignado, que la persona está inactiva
+o que ya está en ese lugar), y lo escrito se conserva. Después de cada intento la
+ficha, el historial y lo que tiene la persona se leen de nuevo. Una prueba lee
+las razones del código de la API, para que una redacción distinta no las confunda.
+
+Un activo asignado no se traslada, no se da de baja ni se elimina hasta que
+vuelva, y uno con movimientos no se elimina: se da de baja. Quien tiene un
+activo asignado se ve en la página de la persona (`personas/:personId`, a la que
+lleva su nombre en la lista), en «Material asignado», con un enlace a cada activo
+y los días en que se asignó y debe volver. La web y la API de los movimientos se
+publican juntas: la web anterior sigue enviando el lugar al editar un activo, que
+la API nueva rechaza.
 
 ### Códigos QR
 

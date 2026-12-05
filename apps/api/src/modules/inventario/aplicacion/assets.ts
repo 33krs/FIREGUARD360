@@ -84,6 +84,21 @@ export class CartHasContents extends Error {
   }
 }
 
+/** Someone holds the asset: what it would become waits until it is returned. */
+export class AssetAssigned extends Error {
+  /** Says what was asked for, which differs between the routes. */
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+/** An asset with movements stays in the history: it is not a mistake. */
+export class AssetHasMovements extends Error {
+  constructor() {
+    super("An asset with movements cannot be deleted: it stays in the history");
+  }
+}
+
 // Read committed: each check made after the lock must see what the previous
 // holder committed. The limits let a burst of changes wait for it.
 const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
@@ -222,18 +237,6 @@ function validChanges(
   };
 }
 
-/**
- * A place and a cart exclude each other: sending the one leaves the other
- * empty, unless it was sent too, which is refused by `assertConsistent`.
- */
-function leaving({ placeId, containerId }: Partial<AssetRecord>) {
-  if (typeof placeId === "string" && containerId === undefined)
-    return { containerId: null };
-  if (typeof containerId === "string" && placeId === undefined)
-    return { placeId: null };
-  return {};
-}
-
 function assertConsistent({
   cost,
   residualValue,
@@ -278,20 +281,17 @@ function newRecord(sent: Readonly<Record<string, unknown>>): AssetRecord {
   return record;
 }
 
-/** Refuse a category or a place that is not of the organization. */
-async function assertReferences(
-  tx: Pick<OrganizationTransaction, "category" | "place">,
+/** Refuse a category that is not of the organization. */
+async function assertCategoryExists(
+  tx: Pick<OrganizationTransaction, "category">,
   organizationId: string,
-  { categoryId, placeId }: { categoryId?: string; placeId?: string | null },
+  categoryId: string,
 ): Promise<void> {
-  if (categoryId) {
-    const category = await tx.category.findFirst({
-      where: { id: categoryId, organizationId },
-      select: { id: true },
-    });
-    if (!category) throw new CategoryNotFound();
-  }
-  if (placeId) await assertPlaceExists(tx, organizationId, placeId);
+  const category = await tx.category.findFirst({
+    where: { id: categoryId, organizationId },
+    select: { id: true },
+  });
+  if (!category) throw new CategoryNotFound();
 }
 
 /** The group of the assets that can hold others, which are the carts. */
@@ -336,6 +336,29 @@ async function assertCanBeInside(
     throw new NotACart();
 }
 
+/** Where an asset is: in a place or inside a cart, exactly one of the two. */
+export interface AssetLocation {
+  placeId: string | null;
+  containerId: string | null;
+}
+
+/**
+ * Refuse a destination that is not one place or one cart, a place that is not
+ * of the organization and a cart that cannot hold the asset. A creation and a
+ * move keep these rules together. Call with the organization locked.
+ */
+async function assertDestination(
+  tx: Pick<OrganizationTransaction, "asset" | "category" | "place">,
+  organizationId: string,
+  categoryId: string,
+  { placeId, containerId }: AssetLocation,
+): Promise<void> {
+  if ((placeId === null) === (containerId === null)) throw new InvalidAsset();
+  if (placeId) await assertPlaceExists(tx, organizationId, placeId);
+  if (containerId)
+    await assertCanBeInside(tx, organizationId, categoryId, containerId);
+}
+
 /** Whether something not deleted is inside the asset. */
 async function hasContents(
   tx: Pick<OrganizationTransaction, "asset">,
@@ -346,6 +369,30 @@ async function hasContents(
     select: { id: true },
   });
   return inside !== null;
+}
+
+/** Whether someone holds the asset now: an assignment not yet closed. */
+async function isAssigned(
+  tx: Pick<OrganizationTransaction, "assignment">,
+  assetId: string,
+): Promise<boolean> {
+  const held = await tx.assignment.findFirst({
+    where: { assetId, closedById: null },
+    select: { id: true },
+  });
+  return held !== null;
+}
+
+/** Whether the asset has any movement, which is history that stays. */
+async function hasMovements(
+  tx: Pick<OrganizationTransaction, "movement">,
+  assetId: string,
+): Promise<boolean> {
+  const moved = await tx.movement.findFirst({
+    where: { assetId },
+    select: { id: true },
+  });
+  return moved !== null;
 }
 
 /** Call with the organization locked, so no one takes the code meanwhile. */
@@ -620,14 +667,8 @@ export async function createAsset(db: PrismaClient, input: AssetChange) {
       async (tx) => {
         await lockOrganization(tx, organizationId);
         await assertStillManagesInventory(tx, organizationId, actorAccountId);
-        await assertReferences(tx, organizationId, record);
-        if (record.containerId)
-          await assertCanBeInside(
-            tx,
-            organizationId,
-            record.categoryId,
-            record.containerId,
-          );
+        await assertCategoryExists(tx, organizationId, record.categoryId);
+        await assertDestination(tx, organizationId, record.categoryId, record);
         await assertCodeFree(tx, record.code);
         const row = await tx.asset.create({
           data: { organizationId, qrToken, ...toColumns(record) },
@@ -653,11 +694,17 @@ interface AssetUpdate extends AssetChange {
 
 /**
  * Change the fields sent and no others; the rules apply to the asset that
- * results. What it already has changes nothing. The caller must authorize
- * first; it is checked again once locked.
+ * results. What it already has changes nothing. Where it is, a place or a cart,
+ * is not edited: it moves with a transfer. The caller must authorize first; it
+ * is checked again once locked.
  */
 export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
   const { organizationId, actorAccountId, assetId } = input;
+  if (
+    Object.hasOwn(input.fields, "placeId") ||
+    Object.hasOwn(input.fields, "containerId")
+  )
+    throw new InvalidAsset();
   const changes = validChanges(input.fields);
   if (Object.keys(changes).length === 0) throw new InvalidAsset();
   return inOrganization(
@@ -668,26 +715,15 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
       await assertStillManagesInventory(tx, organizationId, actorAccountId);
       const current = await findEditableAsset(tx, organizationId, assetId);
       const before = toRecord(current);
-      const after: AssetRecord = {
-        ...before,
-        ...changes,
-        ...leaving(changes),
-      };
+      const after: AssetRecord = { ...before, ...changes };
       assertConsistent(after);
       const fields = Object.keys(after) as (keyof AssetRecord)[];
       if (fields.every((field) => after[field] === before[field]))
         return view(current);
-      await assertReferences(tx, organizationId, {
-        ...(after.categoryId !== before.categoryId && {
-          categoryId: after.categoryId,
-        }),
-        ...(after.placeId !== before.placeId && { placeId: after.placeId }),
-      });
       const recategorized = after.categoryId !== before.categoryId;
-      if (
-        after.containerId &&
-        (after.containerId !== before.containerId || recategorized)
-      )
+      if (recategorized)
+        await assertCategoryExists(tx, organizationId, after.categoryId);
+      if (after.containerId && recategorized)
         await assertCanBeInside(
           tx,
           organizationId,
@@ -701,6 +737,15 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
       )
         throw new CartHasContents(
           "A cart with contents must stay Material Mayor",
+        );
+      // A cart is not assigned, so what is held does not become one.
+      if (
+        recategorized &&
+        (await groupOf(tx, organizationId, after.categoryId)) === CART_GROUP &&
+        (await isAssigned(tx, assetId))
+      )
+        throw new AssetAssigned(
+          "An assigned asset cannot change to Material Mayor until it is returned",
         );
       await assertCodeFree(tx, after.code, assetId);
       const row = await tx.asset.update({
@@ -807,6 +852,10 @@ export async function decommissionAsset(
       const current = await findAsset(tx, organizationId, assetId);
       if (current.state === "DE_BAJA")
         throw new AssetDecommissioned("The asset is already decommissioned");
+      if (await isAssigned(tx, assetId))
+        throw new AssetAssigned(
+          "An assigned asset cannot be decommissioned until it is returned",
+        );
       if (await hasContents(tx, assetId))
         throw new CartHasContents(
           "A cart with contents cannot be decommissioned until it is empty",
@@ -858,10 +907,10 @@ interface AssetDeletion {
 /**
  * Delete an asset that was registered by mistake: it is no longer listed,
  * read or scanned, and its code can be used again. One that was retired is not
- * a mistake and stays in the history. Nor is a cart that has contents. Later
- * deliveries add what else an asset must not have to be deleted (movements,
- * maintenance). The caller must authorize first; it is checked again once
- * locked.
+ * a mistake and stays in the history. Nor is one with a movement, nor a cart
+ * that has contents. A later delivery adds maintenance to what an asset must
+ * not have to be deleted. The caller must authorize first; it is checked again
+ * once locked.
  */
 export async function deleteAsset(
   db: PrismaClient,
@@ -880,6 +929,7 @@ export async function deleteAsset(
         throw new AssetDecommissioned(
           "A decommissioned asset cannot be deleted",
         );
+      if (await hasMovements(tx, assetId)) throw new AssetHasMovements();
       if (await hasContents(tx, assetId))
         throw new CartHasContents(
           "A cart with contents cannot be deleted until it is empty",
@@ -899,4 +949,72 @@ export async function deleteAsset(
     },
     options,
   );
+}
+
+/** What a movement needs to know of an asset to decide whether it applies. */
+export interface AssetPlacement extends AssetLocation {
+  id: string;
+  categoryId: string;
+  state: AssetState;
+  /** Whether it is a cart: the one kind of asset that holds others. */
+  isCart: boolean;
+}
+
+/**
+ * Where an asset is and what it is, for a movement. It is not found when it was
+ * deleted. Call with the organization locked.
+ */
+export async function readAssetPlacement(
+  tx: Pick<OrganizationTransaction, "asset" | "category">,
+  organizationId: string,
+  assetId: string,
+): Promise<AssetPlacement> {
+  const { id, categoryId, state, placeId, containerId } = await findAsset(
+    tx,
+    organizationId,
+    assetId,
+  );
+  return {
+    id,
+    categoryId,
+    state,
+    placeId,
+    containerId,
+    isCart: (await groupOf(tx, organizationId, categoryId)) === CART_GROUP,
+  };
+}
+
+/** The code and the name of each asset of the organization named. */
+export async function readAssetLabels(
+  tx: Pick<OrganizationTransaction, "asset">,
+  organizationId: string,
+  assetIds: string[],
+): Promise<{ id: string; code: string; name: string }[]> {
+  if (assetIds.length === 0) return [];
+  return tx.asset.findMany({
+    where: { id: { in: assetIds }, organizationId },
+    select: { id: true, code: true, name: true },
+  });
+}
+
+/**
+ * Put an asset in a place or inside a cart, under the rules a new asset has:
+ * the place is of the organization, and a cart is a live Material Mayor asset
+ * in a place, which holds what is not Material Mayor, one level only. What is
+ * inside a cart has no place of its own, so a cart that moves takes its
+ * contents with it. The movement that does this records it. Call with the
+ * organization locked, after authorizing.
+ */
+export async function moveAsset(
+  tx: Pick<OrganizationTransaction, "asset" | "category" | "place">,
+  organizationId: string,
+  asset: { id: string; categoryId: string },
+  to: AssetLocation,
+): Promise<void> {
+  await assertDestination(tx, organizationId, asset.categoryId, to);
+  await tx.asset.update({
+    where: { id: asset.id },
+    data: { placeId: to.placeId, containerId: to.containerId },
+    select: { id: true },
+  });
 }

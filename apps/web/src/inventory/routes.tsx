@@ -10,6 +10,7 @@ import {
 import { ManagersOnly } from "./managers-only.tsx";
 import { EditPersonPage, NewPersonPage } from "./people/person-editor.tsx";
 import { PeoplePage } from "./people/people-page.tsx";
+import { PersonPage } from "./people/person-page.tsx";
 import { EditPlacePage, NewPlacePage } from "./places/place-editor.tsx";
 import { PlacesPage } from "./places/places-page.tsx";
 
@@ -20,6 +21,7 @@ export const inventoryRoutes: RouteObject[] = [
   { path: "categorias", Component: CategoriesPage },
   { path: "lugares", Component: PlacesPage },
   { path: "personas", Component: PeoplePage },
+  { path: "personas/:personId", Component: PersonPage },
   {
     Component: ManagersOnly,
     children: [

@@ -133,6 +133,8 @@ function assets() {
       "NotACart",
       "NotContainable",
       "CartHasContents",
+      "AssetAssigned",
+      "AssetHasMovements",
     ],
     {
       listAssets: { assets: [asset], nextCursor: null },
@@ -661,6 +663,11 @@ test("a baja and a deletion are refused with 400, 403, 404 or 409", async () => 
   }
   state.failure = new module.InvalidAsset();
   await assert.rejects(decommission(), status(400, "Invalid request"));
+  // What is held is not retired, and what has movements is not deleted.
+  state.failure = new module.AssetAssigned();
+  await assert.rejects(decommission(), status(409, "AssetAssigned"));
+  state.failure = new module.AssetHasMovements();
+  await assert.rejects(remove(), status(409, "AssetHasMovements"));
 });
 
 const PHOTO_ID = "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";

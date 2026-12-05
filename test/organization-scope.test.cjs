@@ -86,10 +86,12 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     account: delegate("Account"),
     asset: delegate("Asset"),
     assetPhoto: delegate("AssetPhoto"),
+    assignment: delegate("Assignment"),
     auditEvent: delegate("AuditEvent"),
     category: delegate("Category"),
     invitation: delegate("Invitation"),
     invitationOutbox: delegate("InvitationOutbox"),
+    movement: delegate("Movement"),
     person: delegate("Person"),
     place: delegate("Place"),
     user: delegate("User"),
@@ -140,10 +142,12 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "account",
     "asset",
     "assetPhoto",
+    "assignment",
     "auditEvent",
     "category",
     "invitation",
     "invitationOutbox",
+    "movement",
     "person",
     "place",
     "user",
@@ -154,6 +158,9 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   const inventory = ["create", "findFirst", "findMany", "update"];
   const narrow = {
     asset: inventory,
+    // An assignment is added and closed; the log of movements only grows.
+    assignment: inventory,
+    movement: ["create", "findFirst", "findMany"],
     // A photo is removed for good, one at a time.
     assetPhoto: ["create", "delete", "findFirst", "findMany", "update"],
     category: inventory,
@@ -182,7 +189,13 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   assert.deepEqual((await auditEvent.findMany()).where, mine);
 
   // S2: inventory rows are filtered here too, not only by the database.
-  for (const model of [asset, scope.category, scope.person, scope.place]) {
+  for (const model of [
+    asset,
+    scope.assignment,
+    scope.category,
+    scope.person,
+    scope.place,
+  ]) {
     assert.deepEqual((await model.findMany()).where, mine);
     assert.deepEqual((await model.findFirst()).where, mine);
     assert.deepEqual((await model.update({ where: { id: "a" } })).where, {
@@ -191,6 +204,24 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     });
     assert.deepEqual((await model.create({ data: {} })).data, mine);
   }
+  const { movement } = scope;
+  assert.deepEqual((await movement.findMany()).where, mine);
+  assert.deepEqual((await movement.findFirst()).where, mine);
+  assert.deepEqual((await movement.create({ data: {} })).data, mine);
+  const operation = {
+    organizationId_operationId: { organizationId: OTHER, operationId: "o" },
+  };
+  assert.deepEqual((await movement.findFirst({ where: operation })).where, {
+    AND: [operation, mine],
+  });
+  await assert.rejects(
+    movement.create({ data: { organizationId: OTHER } }),
+    /organization/,
+  );
+  await assert.rejects(
+    movement.findMany({ select: { asset: true } }),
+    /select field asset/,
+  );
   const { assetPhoto } = scope;
   assert.deepEqual((await assetPhoto.findMany()).where, mine);
   assert.deepEqual((await assetPhoto.findFirst()).where, mine);

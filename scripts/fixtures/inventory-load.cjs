@@ -57,8 +57,10 @@ function matches(row, where = {}) {
  * Enough of one organization's transaction for the inventory rules: a table
  * per delegate, kept in memory, and a log of the order things happened in.
  * Like `inOrganization`, it only reaches the rows of the organization named.
+ * `defaults` gives a table what the database fills in by itself, such as a
+ * moment, to each row created.
  */
-function fakeDatabase(tables) {
+function fakeDatabase(tables, defaults = {}) {
   const log = [];
   const audit = [];
   const transactions = [];
@@ -80,7 +82,7 @@ function fakeDatabase(tables) {
     },
     create: async ({ data, select }) => {
       log.push([`${name}.create`, plain(data)]);
-      const row = { id: `new-${++next}`, ...data };
+      const row = { id: `new-${++next}`, ...defaults[name]?.(), ...data };
       tables[name].push(row);
       return pick(row, select);
     },

@@ -10,6 +10,7 @@ process.exitCode = 1;
 // cart, which the organization lock puts in order.
 const console = require("node:console");
 const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
 const { URLSearchParams } = require("node:url");
 const {
   answers,
@@ -82,6 +83,13 @@ const day = () => new Date().toISOString().slice(0, 10);
             201,
           )
         ).asset;
+      // Where an asset is changes with a transfer, not with an edit.
+      const transfer = (assetId, where, who = keeper) =>
+        send("POST", `assets/${assetId}/movements`, who, {
+          operationId: randomUUID(),
+          kind: "transfer",
+          ...where,
+        });
       const cartIn = (code, place = ours.bay, category = ours.mayor) =>
         make(code, { categoryId: category, placeId: place });
       const into = (code, container, category = ours.minor) =>
@@ -153,10 +161,7 @@ const day = () => new Date().toISOString().slice(0, 10);
       assert.deepEqual((await list({ q: "C-1" })).containers, []);
       // Moving the cart moves what is inside it, with no change to its rows.
       const before = await stored(hose.id);
-      await answers(
-        await asset(`/${cart.id}`, "PATCH", keeper, { placeId: ours.yard }),
-        200,
-      );
+      await answers(await transfer(cart.id, { placeId: ours.yard }), 201);
       assert.deepEqual(await stored(hose.id), before);
       assert.deepEqual(await codes({ placeId: ours.yard }), ["C-1", "H-1"]);
       assert.deepEqual(await codes({ placeId: ours.bay }), []);
@@ -180,26 +185,27 @@ const day = () => new Date().toISOString().slice(0, 10);
           400,
           INVALID,
         );
-      // A cart without a place would be neither; asking a hose that is inside
-      // one for no place is what it already has, and changes nothing.
-      await refused(
-        () => asset(`/${cart.id}`, "PATCH", keeper, { placeId: null }),
-        400,
-        INVALID,
-      );
-      await refused(
-        () => asset(`/${hose.id}`, "PATCH", keeper, { placeId: null }),
-        200,
-      );
-      await refused(
-        () =>
-          asset(`/${hose.id}`, "PATCH", keeper, {
-            placeId: ours.bay,
-            containerId: cart.id,
-          }),
-        400,
-        INVALID,
-      );
+      // An edit does not say where an asset is, whatever it sends: neither for
+      // a cart, nor for what is inside one, nor for both at once.
+      for (const [target, where] of [
+        [cart.id, { placeId: null }],
+        [hose.id, { placeId: null }],
+        [hose.id, { placeId: ours.bay, containerId: cart.id }],
+        [hose.id, { containerId: cart.id }],
+      ])
+        await refused(
+          () => asset(`/${target}`, "PATCH", keeper, where),
+          400,
+          INVALID,
+        );
+      // A transfer names one place or one cart, never both nor neither.
+      for (const where of [
+        {},
+        { placeId: ours.bay, containerId: cart.id },
+        { placeId: null },
+        { containerId: null },
+      ])
+        await refused(() => transfer(hose.id, where), 400, INVALID);
 
       // --- What a cart is: a live asset of Material Mayor of the organization.
       const plain = await make("P-1", {
@@ -237,10 +243,7 @@ const day = () => new Date().toISOString().slice(0, 10);
           ),
         409,
       );
-      await refused(
-        () => asset(`/${other.id}`, "PATCH", keeper, { containerId: cart.id }),
-        409,
-      );
+      await refused(() => transfer(other.id, { containerId: cart.id }), 409);
       await refused(
         () => asset(`/${hose.id}`, "PATCH", keeper, { categoryId: ours.mayor }),
         409,
@@ -258,22 +261,19 @@ const day = () => new Date().toISOString().slice(0, 10);
         () => asset("", "POST", keeper, fields({ containerId: retired.id })),
         409,
       );
-      // Only who manages the inventory moves things into carts.
+      // Only who manages the inventory creates things inside carts, and only who
+      // records movements puts them there.
       await nothingChanged(async () => {
         await answers(
           await asset("", "POST", reader, fields({ containerId: cart.id })),
           403,
         );
         await answers(
-          await asset(`/${plain.id}`, "PATCH", reader, {
-            containerId: cart.id,
-          }),
+          await transfer(plain.id, { containerId: cart.id }, reader),
           403,
         );
         await answers(
-          await asset(`/${plain.id}`, "PATCH", theirKeeper, {
-            containerId: cart.id,
-          }),
+          await transfer(plain.id, { containerId: cart.id }, theirKeeper),
           // Another organization's member does not learn that it exists.
           404,
         );
@@ -369,10 +369,7 @@ const day = () => new Date().toISOString().slice(0, 10);
       // --- Taking something out of a cart, or deleting it, empties the cart.
       const second = await cartIn("C-4");
       const wrench = await into("W-1", second.id);
-      await answers(
-        await asset(`/${wrench.id}`, "PATCH", keeper, { placeId: ours.bay }),
-        200,
-      );
+      await answers(await transfer(wrench.id, { placeId: ours.bay }), 201);
       const freed = await stored(wrench.id);
       assert.deepEqual([freed.placeId, freed.containerId], [ours.bay, null]);
       const third = await cartIn("C-5");

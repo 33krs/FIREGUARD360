@@ -207,23 +207,30 @@ test("web: the form places an asset in a place or inside a cart, and sends only 
   assert.deepEqual(read({ location: "cart", containerId: "a-1" }).errors, {});
 });
 
-test("web: editing where an asset is sends only the change", async () => {
+test("web: editing an asset never sends where it is, which only a transfer changes", async () => {
   const { readAssetForm } = await assetForm();
   const read = (fields, before) =>
-    readAssetForm(typed({ ...COMPLETE, ...fields }), new Set(), before).body;
-  // The same place, the same cart: nothing to send.
-  assert.deepEqual(read({ location: "place", placeId: "p-1" }, IN_PLACE), {});
-  assert.deepEqual(read({ location: "cart", containerId: "a-1" }, IN_CART), {});
-  // From a place into a cart, and out of it, only the one that was chosen.
-  assert.deepEqual(read({ location: "cart", containerId: "a-1" }, IN_PLACE), {
-    containerId: "a-1",
+    readAssetForm(typed({ ...COMPLETE, ...fields }), new Set(), before);
+  // The form no longer has the place or the cart: nothing about them is read,
+  // not even what an old form left typed.
+  for (const [fields, before] of [
+    [{ location: "place", placeId: "p-1" }, IN_PLACE],
+    [{ location: "cart", containerId: "a-1" }, IN_CART],
+    [{ location: "cart", containerId: "a-1" }, IN_PLACE],
+    [{ location: "place", placeId: "p-1" }, IN_CART],
+    [{ location: "place", placeId: "p-9" }, IN_PLACE],
+    [{ location: "cart", containerId: "a-7" }, IN_CART],
+    [{ placeId: "p-9", containerId: "a-7" }, IN_PLACE],
+  ])
+    assert.deepEqual(read(fields, before), { errors: {}, body: {} });
+  // Without a place or a cart there is nothing to ask for.
+  assert.deepEqual(read({}, IN_PLACE), { errors: {}, body: {} });
+  assert.deepEqual(read({}, IN_CART), { errors: {}, body: {} });
+  // The rest of what is edited is sent as before.
+  assert.deepEqual(read({ name: "Otro", placeId: "p-9" }, IN_PLACE).body, {
+    name: "Otro",
   });
-  assert.deepEqual(read({ location: "place", placeId: "p-1" }, IN_CART), {
-    placeId: "p-1",
-  });
-  assert.deepEqual(read({ location: "cart", containerId: "a-7" }, IN_CART), {
-    containerId: "a-7",
-  });
+  assert.deepEqual(read({ name: "Otro" }, IN_CART).body, { name: "Otro" });
 });
 
 test("web: a refused save of a cart or of what is inside it says why", async () => {
