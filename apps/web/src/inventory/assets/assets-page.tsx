@@ -77,7 +77,14 @@ export function AssetsPage() {
   return (
     <>
       <PageHeading title="Activos">
-        {canManage && <LinkButton to={paths.newAsset}>Nuevo activo</LinkButton>}
+        {canManage && (
+          <div className="flex flex-wrap gap-2">
+            <LinkButton to={paths.importAssets} variant="outline">
+              Importar desde Excel
+            </LinkButton>
+            <LinkButton to={paths.newAsset}>Nuevo activo</LinkButton>
+          </div>
+        )}
       </PageHeading>
       {categories.data && places.data ? (
         <>

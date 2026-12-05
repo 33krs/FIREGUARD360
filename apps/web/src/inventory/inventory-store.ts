@@ -18,6 +18,15 @@ import {
 } from "./assets/asset-list.ts";
 import { readCategories } from "./categories/category.ts";
 import { UUID } from "./identifier.ts";
+import {
+  XLSX_TYPE,
+  SheetUnreadable,
+  readImported,
+  readRefusal,
+  readReview,
+  type ImportSummary,
+  type SheetReview,
+} from "./imports/sheet.ts";
 import { isRefused, type Collection } from "./messages.ts";
 import {
   readHistory,
@@ -42,7 +51,7 @@ export const assetEndKey = (organizationId: string, assetId: string) =>
 
 const address = (
   organizationId: string,
-  collection: Collection | "labels" | "members",
+  collection: Collection | "imports" | "labels" | "members",
   id?: string,
 ) => {
   const list = `/api/v1/organizations/${organizationId}/${collection}`;
@@ -65,11 +74,38 @@ async function call(
   path: string,
   init: RequestInit,
   limitMs?: number,
+  /** What a refusal says beyond its status, for who knows how to read it. */
+  told?: (status: number, body: unknown) => ApiError | undefined,
 ) {
   const response = await request(path, init, limitMs);
   const body: unknown = await response.json().catch(() => undefined);
   if (response.ok) return body;
-  throw await refused(client, response.status, body);
+  const refusal = await refused(client, response.status, body);
+  throw told?.(response.status, body) ?? refusal;
+}
+
+/**
+ * A file the API made, when it is of that type; anything else is an
+ * `ApiError`, with what the refusal says.
+ */
+async function madeFile(
+  client: QueryClient,
+  path: string,
+  init: RequestInit,
+  type: string,
+  limitMs?: number,
+): Promise<Blob> {
+  const response = await request(path, init, limitMs);
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => undefined);
+    throw await refused(client, response.status, body);
+  }
+  const given = response.headers.get("content-type") ?? "";
+  // Anything else, such as a proxy's page, is no document.
+  if (!given.startsWith(type)) throw new ApiError(200);
+  return response.blob().catch(() => {
+    throw new ApiError(null);
+  });
 }
 
 /** What a query is given: its client, and the signal that it is not wanted. */
@@ -399,7 +435,10 @@ export const photosQuery = (organizationId: string, assetId: string) => ({
     get(asking, photosAddress(organizationId, assetId), readPhotos),
 });
 
-/** A photo of 10 MB on a slow connection: as long as the API waits for it. */
+/**
+ * A file on a slow connection, such as a photo of 10 MB: as long as the API
+ * waits for it.
+ */
 const UPLOAD_MS = 5 * 60_000;
 
 interface AssetChange {
@@ -465,23 +504,86 @@ export async function makeLabels(
   }: { account: string; size: LabelSize; selection: LabelSelection },
 ): Promise<Blob> {
   await confirmAccount(client, account);
-  const response = await request(
+  return madeFile(
+    client,
     address(organizationId, "labels"),
     {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ size, ...selection }),
     },
+    "application/pdf",
     LABELS_MS,
   );
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => undefined);
-    throw await refused(client, response.status, body);
-  }
-  const type = response.headers.get("content-type") ?? "";
-  // Anything else, such as a proxy's page, is no document.
-  if (!type.startsWith("application/pdf")) throw new ApiError(200);
-  return response.blob().catch(() => {
-    throw new ApiError(null);
+}
+
+/** The workbook with the headers of an import and no rows. */
+export async function fetchTemplate(
+  client: QueryClient,
+  organizationId: string,
+  { account }: { account: string },
+): Promise<Blob> {
+  await confirmAccount(client, account);
+  return madeFile(
+    client,
+    address(organizationId, "imports", "template"),
+    {},
+    XLSX_TYPE,
+  );
+}
+
+interface ChosenSheet {
+  /** Whose screen it was asked on. */
+  account: string;
+  file: Blob;
+}
+
+/**
+ * Sends the chosen file in the field `file`, and nothing else. It is read
+ * first: a browser cannot read a file changed since it was chosen, and then
+ * nothing is sent, instead of a request that gets no answer.
+ */
+async function sendSheet(
+  client: QueryClient,
+  path: string,
+  { account, file }: ChosenSheet,
+) {
+  const bytes = await file.arrayBuffer().catch(() => {
+    throw new SheetUnreadable();
   });
+  await confirmAccount(client, account);
+  const body = new FormData();
+  body.append("file", new Blob([bytes]));
+  return call(client, path, { method: "POST", body }, UPLOAD_MS, readRefusal);
+}
+
+/** What an import of the file would do, or why it cannot. Nothing is written. */
+export async function reviewSheet(
+  client: QueryClient,
+  organizationId: string,
+  chosen: ChosenSheet,
+): Promise<SheetReview> {
+  const path = address(organizationId, "imports", "review");
+  const review = readReview(await sendSheet(client, path, chosen));
+  if (!review) throw new ApiError(200);
+  return review;
+}
+
+/**
+ * Creates everything the file asks for, or nothing. Whatever the answer, what
+ * is shown is read again: a lost answer may hide that it was done.
+ */
+export async function importSheet(
+  client: QueryClient,
+  organizationId: string,
+  chosen: ChosenSheet,
+): Promise<ImportSummary> {
+  try {
+    const path = address(organizationId, "imports");
+    const summary = readImported(await sendSheet(client, path, chosen));
+    if (!summary) throw new ApiError(200);
+    return summary;
+  } finally {
+    await client.invalidateQueries({ queryKey: inventoryKey(organizationId) });
+  }
 }

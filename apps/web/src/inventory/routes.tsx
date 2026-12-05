@@ -7,6 +7,7 @@ import {
   EditCategoryPage,
   NewCategoryPage,
 } from "./categories/category-editor.tsx";
+import { ImportPage } from "./imports/import-page.tsx";
 import { ManagersOnly } from "./managers-only.tsx";
 import { EditPersonPage, NewPersonPage } from "./people/person-editor.tsx";
 import { PeoplePage } from "./people/people-page.tsx";
@@ -26,6 +27,7 @@ export const inventoryRoutes: RouteObject[] = [
     Component: ManagersOnly,
     children: [
       { path: "activos/nuevo", Component: NewAssetPage },
+      { path: "activos/importar", Component: ImportPage },
       { path: "activos/:assetId/editar", Component: EditAssetPage },
       { path: "categorias/nueva", Component: NewCategoryPage },
       { path: "categorias/:categoryId/editar", Component: EditCategoryPage },

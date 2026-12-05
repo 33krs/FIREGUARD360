@@ -435,6 +435,11 @@ test(
           "web-qr-scan-browser-probe.cjs",
           { limit: 120000 },
         ],
+        [
+          "Web import browser",
+          "web-import-browser-probe.cjs",
+          { limit: 120000 },
+        ],
       ])
         await check(title, () =>
           runProbe(title, path.join(__dirname, "../scripts/fixtures", file), {

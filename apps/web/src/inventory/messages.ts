@@ -3,6 +3,12 @@ import { ApiError } from "../api/http.ts";
 import { serverProblem } from "../session/messages.ts";
 import { NotSent } from "../session/session.ts";
 import { type LabelSelection, MAX_LABELS } from "./assets/labels.ts";
+import {
+  MAX_SHEET_ROWS,
+  SheetRefused,
+  SheetUnreadable,
+  type RowError,
+} from "./imports/sheet.ts";
 import type { MovementKind } from "./movements/movement.ts";
 
 /** The kinds of record, as the API addresses them. */
@@ -529,4 +535,172 @@ export function labelProblem(
       break;
   }
   return `${not}. ${serverProblem(error)}`;
+}
+
+/**
+ * Why a row of an import is refused, by the API's codes (see the test that
+ * reads them from its source).
+ */
+const ROW_REASONS: Record<string, string> = {
+  required: "Falta este dato, que es obligatorio.",
+  invalid: "El valor no es válido.",
+  code_taken: "Ya existe un activo con ese código.",
+  code_repeated: "El código ya está en una fila anterior del archivo.",
+  unknown_category: "No existe una categoría con ese nombre.",
+  unknown_place:
+    "No existe un lugar con esa ruta. Escríbala completa, como Cuartel > Sala > Estante.",
+  unknown_cart: "No hay un activo ni una fila del archivo con ese código.",
+  not_a_cart:
+    "Ese código no es de un carro: un activo de Material Mayor, en un lugar y sin baja.",
+  cannot_be_inside:
+    "Un activo de Material Mayor no puede estar dentro de un carro.",
+  two_locations: "La fila tiene ubicacion y contenedor_codigo: deje solo uno.",
+  unknown_person: "No hay una persona registrada con ese RUT.",
+  inactive_person: "Esa persona está inactiva y no recibe material nuevo.",
+  cannot_be_assigned:
+    "Este activo no se puede asignar: solo se asigna uno OPERATIVO que no sea un carro.",
+  decommissioned:
+    "No se importan activos dados de baja: en estado escriba OPERATIVO o EN_MANTENCION.",
+};
+
+const WHOLE_PESOS = "escriba pesos enteros, sin puntos ni decimales";
+const WHOLE_DAY = "escriba la fecha como DD/MM/AAAA";
+
+/** What a column takes, said when what it has is not that. */
+const COLUMN_TAKES: Record<string, string> = {
+  codigo: "use letras, números y - _ . /, sin espacios, hasta 50 caracteres",
+  estado: "escriba OPERATIVO o EN_MANTENCION, tal cual",
+  fecha_adquisicion: WHOLE_DAY,
+  costo_clp: WHOLE_PESOS,
+  vida_util_meses: "escriba un número entero de meses mayor que 0",
+  valor_residual_clp: `${WHOLE_PESOS}, no más que costo_clp`,
+  fecha_vencimiento: WHOLE_DAY,
+  asignado_a_rut: "escriba un RUT chileno válido",
+};
+
+/** What is wrong with one cell of an import. */
+export function rowProblem({ column, reason }: RowError): string {
+  // A place is asked for only when no cart is named.
+  if (reason === "required" && column === "ubicacion")
+    return "Falta la ubicación: escríbala, o escriba un contenedor_codigo.";
+  if (reason === "invalid" && Object.hasOwn(COLUMN_TAKES, column))
+    return `El valor no es válido: ${COLUMN_TAKES[column]}.`;
+  return Object.hasOwn(ROW_REASONS, reason)
+    ? ROW_REASONS[reason]
+    : `El valor no se aceptó (${reason}).`;
+}
+
+export type SheetAction = "review" | "import";
+
+const SHEET_FAILED: Record<SheetAction, string> = {
+  review: "No se revisó el archivo",
+  import: "No se importó el archivo",
+};
+
+/** Why rows with errors leave nothing imported. */
+export function rowsProblem(count: number, action: SheetAction): string {
+  const errors = `${count} ${count === 1 ? "error" : "errores"}`;
+  return action === "review"
+    ? `El archivo tiene ${errors}: no se puede importar. Corríjalo, elíjalo de nuevo y revíselo. No se creó nada.`
+    : `${SHEET_FAILED.import}: tiene ${errors}. No se creó nada. Corríjalo, elíjalo de nuevo y revíselo.`;
+}
+
+/** The columns a refusal of the file names, when it names some. */
+const naming = (columns: string[]) =>
+  columns.length ? ` (${columns.join(", ")})` : "";
+
+/**
+ * Why a file cannot be taken at all, by the API's codes (see the test that
+ * reads them from its source).
+ */
+const FILE_REASONS: Record<string, (columns: string[]) => string> = {
+  unreadable: () =>
+    "no se pudo leer como un libro de Excel (.xlsx). Compruebe que no esté dañado ni protegido con contraseña.",
+  expands_too_much: () =>
+    "al abrirlo ocupa demasiado. Copie los datos en una plantilla nueva e inténtelo de nuevo.",
+  missing_columns: (columns) =>
+    `faltan columnas obligatorias${naming(columns)}.`,
+  unknown_columns: (columns) =>
+    `tiene columnas que no se reconocen${naming(columns)}. Una letra indica una columna con datos y sin un encabezado legible.`,
+  repeated_columns: (columns) => `tiene columnas repetidas${naming(columns)}.`,
+  empty: () => "no tiene filas con datos.",
+  too_many_rows: () =>
+    `tiene más de ${MAX_SHEET_ROWS} filas con datos. Repártalas en varios archivos.`,
+};
+
+/** What the API says of an upload it does not take in. */
+const SHEET_TOO_LARGE_REASON = "The file is larger than 2 MB";
+const SHEETS_BUSY_REASON =
+  "Too many files are being imported; try again shortly";
+
+const ORGANIZATION_GONE =
+  "la organización ya no está disponible para su cuenta.";
+
+/** The refusal of a file too large to send, said without sending it. */
+export const sheetTooLarge = () => new ApiError(413, SHEET_TOO_LARGE_REASON);
+
+const notSent = (not: string, error: NotSent) =>
+  error.cause === undefined
+    ? `${not}: la sesión cambió.`
+    : `${not}. ${serverProblem(error.cause)}`;
+
+/**
+ * What is said when a file was not reviewed or its import was not confirmed.
+ * Rows with errors are listed apart: see `rowsProblem`.
+ */
+export function sheetProblem(error: unknown, action: SheetAction): string {
+  const not = SHEET_FAILED[action];
+  if (error instanceof NotSent) return notSent(not, error);
+  if (error instanceof SheetUnreadable)
+    return `${not}: no se pudo leer en este equipo, quizá porque cambió después de elegirlo. Elíjalo de nuevo.`;
+  if (error instanceof SheetRefused)
+    return Object.hasOwn(FILE_REASONS, error.why)
+      ? `${not}: ${FILE_REASONS[error.why](error.columns)}`
+      : `${not}: el servidor no aceptó el archivo.`;
+  const reason = error instanceof ApiError ? error.reason : undefined;
+  switch (statusOf(error)) {
+    case 400:
+      return `${not}: el servidor no aceptó el envío.`;
+    // Also what the API answers when it cannot look the membership up.
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return `${not}: ${ORGANIZATION_GONE}`;
+    // Something in between may refuse a size too, and says no reason.
+    case 413:
+      return reason === SHEET_TOO_LARGE_REASON
+        ? `${not}: el archivo pesa más de 2 MB.`
+        : `${not}: el archivo es demasiado grande para el servidor.`;
+    case 415:
+      return `${not}: el servidor no aceptó la forma en que se envió el archivo. Recargue la página e inténtelo de nuevo.`;
+    case 429:
+      return `${not}: usted ya tiene un archivo en proceso. Espere unos segundos e inténtelo de nuevo.`;
+    // Said before the file is read, so nothing was done.
+    case 503:
+      return `${not}: ${
+        reason === SHEETS_BUSY_REASON
+          ? "el servidor está procesando otros archivos"
+          : "el servidor no pudo atenderlo ahora"
+      }. Espere unos segundos e inténtelo de nuevo.`;
+  }
+  // A review writes nothing, and what was refused was not done.
+  if (action === "review" || isRefused(error))
+    return `${not}. ${serverProblem(error)}`;
+  // Anything else may hide that it was done. Another review tells: the codes
+  // of an imported file are taken.
+  return `No se pudo confirmar que se importó el archivo. ${serverProblem(error)} Antes de intentarlo de nuevo, revise otra vez el mismo archivo: si ya se importó, cada fila dirá que ya existe un activo con ese código.`;
+}
+
+/** What is said when the template was asked for and did not come. */
+export function templateProblem(error: unknown): string {
+  const not = "No se obtuvo la plantilla";
+  if (error instanceof NotSent) return notSent(not, error);
+  switch (statusOf(error)) {
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return `${not}: ${ORGANIZATION_GONE}`;
+    default:
+      return `${not}. ${serverProblem(error)}`;
+  }
 }

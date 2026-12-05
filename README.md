@@ -714,8 +714,8 @@ comparten un mismo origen, porque la API solo acepta cambios que vengan de
 Dentro de una organización, la página de inicio es la lista de activos. Las
 direcciones siguientes parten de `/organizaciones/:organizationId`:
 
-- Activos: la lista en la raíz; `activos/nuevo`, `activos/:assetId` y
-  `activos/:assetId/editar`.
+- Activos: la lista en la raíz; `activos/nuevo`, `activos/importar`,
+  `activos/:assetId` y `activos/:assetId/editar`.
 - Categorías, por grupo: `categorias`, `categorias/nueva` y
   `categorias/:categoryId/editar`.
 - Lugares, en árbol: `lugares`, `lugares/nuevo` y `lugares/:placeId/editar`.
@@ -800,6 +800,35 @@ web va por HTTPS, esa dirección debe ser HTTPS para cualquier otro equipo; una
 dirección HTTP solo sirve en el mismo equipo del almacenamiento. Si hay un proxy
 delante de la API, su límite de tamaño de solicitud debe admitir archivos de
 10 MB.
+
+### Importar desde Excel
+
+«Importar desde Excel», en la lista de activos, abre `activos/importar`. Solo
+`Administrador` y `EncargadoMaterial` ven el enlace; con otro rol, esa dirección
+muestra «Sin permiso», como las demás pantallas de cambios.
+
+«Obtener plantilla» pide el archivo con los encabezados y lo ofrece como un
+enlace para descargar (`plantilla-inventario.xlsx`). Lo que admite cada columna
+está en [Importación del inventario desde Excel](#importación-del-inventario-desde-excel).
+
+Se elige un archivo `.xlsx`, de hasta 2 MB y 1.000 filas, y se pulsa «Revisar».
+Uno de más de 2 MB se rechaza sin enviarlo. La revisión no guarda nada y muestra
+todos los errores, por fila, columna y motivo, o cuántos activos, activos dentro
+de carros y asignaciones se crearían. «Importar» aparece solo después de una
+revisión sin errores de ese mismo archivo; elegir otro, o volver a abrir el
+selector, empieza de nuevo. Si el archivo cambió en el equipo después de
+elegirlo, el navegador no deja leerlo: la web no envía nada y pide elegirlo otra
+vez (comprobado en Chromium).
+
+Al importar, la API vuelve a validar y guarda todo o nada. Si algo cambió desde
+la revisión, la web muestra los errores y no se crea nada; si se guardó, dice qué
+se creó y el inventario se vuelve a leer. Cuando la API está ocupada (429 o 503),
+la revisión sigue valiendo y se puede pulsar «Importar» de nuevo; la web no
+reintenta sola. Si no llega respuesta, avisa que no se pudo confirmar: revisar
+otra vez el mismo archivo lo aclara, porque si se importó, cada fila dirá que su
+código ya existe. Repetir no duplica nada. Revisar e importar esperan hasta cinco
+minutos. Una prueba lee del código de la API los motivos de rechazo, para que
+cada uno tenga su texto.
 
 ### Movimientos
 
