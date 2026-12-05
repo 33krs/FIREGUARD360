@@ -397,3 +397,25 @@ test("removing a member clears the link of their person and records it", async (
     },
   ]);
 });
+
+test("people are found by their RUT, in the organization and in no other", async () => {
+  const people = PEOPLE();
+  const { db, findPeopleByRut, modules, log } = service(people, USERS());
+  const { inOrganization } = modules["../../../common/organization-scope"];
+  const find = (ruts) =>
+    inOrganization(db, "org-1", (tx) => findPeopleByRut(tx, "org-1", ruts));
+  const ours = people.filter(
+    ({ organizationId }) => organizationId === "org-1",
+  );
+  const theirs = people.filter(
+    ({ organizationId }) => organizationId !== "org-1",
+  );
+  assert.ok(ours.length > 1 && theirs.length > 0);
+  assert.deepEqual(
+    plain(await find([...people.map(({ rut }) => rut), "1-9"])),
+    ours.map(({ id, rut, active }) => ({ id, rut, active })),
+  );
+  const asked = log.length;
+  assert.deepEqual(plain(await find([])), []);
+  assert.equal(log.length, asked);
+});

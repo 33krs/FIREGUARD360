@@ -9,8 +9,16 @@ export {
   assertStillRecordsMovements,
 } from "./aplicacion/movement-recorder";
 export { lockOrganization } from "./aplicacion/organization-lock";
-export { PersonNotFound, findPerson } from "./aplicacion/people";
-export { PlaceNotFound, assertPlaceExists } from "./aplicacion/places";
+export {
+  PersonNotFound,
+  findPeopleByRut,
+  findPerson,
+} from "./aplicacion/people";
+export {
+  PlaceNotFound,
+  assertPlaceExists,
+  readPlaceTree,
+} from "./aplicacion/places";
 export {
   InvitationConflict,
   InvitationLimitReached,

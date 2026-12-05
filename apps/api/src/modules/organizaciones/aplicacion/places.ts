@@ -86,6 +86,16 @@ export function listPlaces(db: PrismaClient, organizationId: string) {
   );
 }
 
+/**
+ * The whole tree as another module resolves a path in it, inside its own
+ * transaction.
+ */
+export function readPlaceTree(tx: Places) {
+  return tx.place.findMany({
+    select: { id: true, parentId: true, nameKey: true },
+  });
+}
+
 interface PlaceChange {
   organizationId: string;
   /** Who changes it, taken from their authenticated session. */

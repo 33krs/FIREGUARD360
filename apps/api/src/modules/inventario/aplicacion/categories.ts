@@ -76,6 +76,18 @@ export function listCategories(db: PrismaClient, organizationId: string) {
   );
 }
 
+/**
+ * Every category as another module looks one up by its name, inside its own
+ * transaction.
+ */
+export function readCategoryKeys(
+  tx: Pick<OrganizationTransaction, "category">,
+) {
+  return tx.category.findMany({
+    select: { id: true, nameKey: true, group: true },
+  });
+}
+
 interface CategoryChange {
   organizationId: string;
   /** Who changes it, taken from their authenticated session. */

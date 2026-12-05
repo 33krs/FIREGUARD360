@@ -111,6 +111,22 @@ export async function findPerson(
   return person;
 }
 
+/**
+ * The people of the organization that have one of those RUT, as stored, with
+ * whether each is active.
+ */
+export async function findPeopleByRut(
+  tx: People,
+  organizationId: string,
+  ruts: readonly string[],
+) {
+  if (ruts.length === 0) return [];
+  return tx.person.findMany({
+    where: { rut: { in: [...new Set(ruts)] }, organizationId },
+    select: { id: true, rut: true, active: true },
+  });
+}
+
 export function listPeople(db: PrismaClient, organizationId: string) {
   return inOrganization(
     db,

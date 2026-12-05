@@ -2,7 +2,7 @@ import type {
   AssetState,
   PrismaClient,
 } from "../../../generated/prisma/client";
-import { recordAudit } from "../../auditoria";
+import { recordAudit, recordAudits } from "../../auditoria";
 import {
   assertPlaceExists,
   assertStillManagesInventory,
@@ -33,6 +33,7 @@ import {
   LISTABLE_STATES,
   searchWords,
 } from "../dominio/asset-list";
+import { canHold, isCartGroup, isContainable } from "../dominio/cart";
 import { issueQrToken } from "../dominio/qr-token";
 import { CategoryNotFound } from "./categories";
 
@@ -294,9 +295,6 @@ async function assertCategoryExists(
   if (!category) throw new CategoryNotFound();
 }
 
-/** The group of the assets that can hold others, which are the carts. */
-const CART_GROUP = "MaterialMayor";
-
 async function groupOf(
   tx: Pick<OrganizationTransaction, "category">,
   organizationId: string,
@@ -310,10 +308,8 @@ async function groupOf(
 }
 
 /**
- * Refuse a cart that cannot hold an asset of that category. A cart is a live
- * asset of Material Mayor that is in a place, so never inside another; and what
- * it holds is not Material Mayor. The database holds the same rules. Call with
- * the organization locked, so that no change comes between.
+ * Refuse a cart that cannot hold an asset of that category (`dominio/cart`).
+ * Call with the organization locked, so that no change comes between.
  */
 async function assertCanBeInside(
   tx: Pick<OrganizationTransaction, "asset" | "category">,
@@ -321,19 +317,15 @@ async function assertCanBeInside(
   categoryId: string,
   containerId: string,
 ): Promise<void> {
-  if ((await groupOf(tx, organizationId, categoryId)) === CART_GROUP)
+  if (!isContainable(await groupOf(tx, organizationId, categoryId)))
     throw new NotContainable();
   const cart = await tx.asset.findFirst({
     where: { id: containerId, organizationId, deletedAt: null },
     select: { categoryId: true, containerId: true, state: true },
   });
   if (!cart) throw new ContainerNotFound();
-  if (
-    cart.state === "DE_BAJA" ||
-    cart.containerId !== null ||
-    (await groupOf(tx, organizationId, cart.categoryId)) !== CART_GROUP
-  )
-    throw new NotACart();
+  const group = await groupOf(tx, organizationId, cart.categoryId);
+  if (!canHold({ ...cart, group })) throw new NotACart();
 }
 
 /** Where an asset is: in a place or inside a cart, exactly one of the two. */
@@ -641,19 +633,110 @@ interface AssetChange {
 }
 
 /**
- * Run a write that stores a new QR token. A unique value already taken aborts
- * the transaction, so the whole of it runs once more, with another token.
+ * Run a write that stores new unique values, such as a QR token. One already
+ * taken aborts the transaction, so the whole of it runs once more, with others.
  */
-async function withNewQrToken<Result>(
-  write: (qrToken: string) => Promise<Result>,
+export async function onceMoreIfTaken<Result>(
+  write: () => Promise<Result>,
 ): Promise<Result> {
   try {
-    return await write(issueQrToken());
+    return await write();
   } catch (error) {
     // Prisma's code for a unique constraint.
     if ((error as { code?: unknown }).code !== "P2002") throw error;
-    return write(issueQrToken());
+    return write();
   }
+}
+
+/** A write that stores one new QR token, tried again with another. */
+const withNewQrToken = <Result>(write: (qrToken: string) => Promise<Result>) =>
+  onceMoreIfTaken(() => write(issueQrToken()));
+
+/**
+ * What every creation does with a new record: the checks against what the
+ * organization has, and the insert. Call with the organization locked, after
+ * authorizing; the caller records it with `creation`.
+ */
+async function insertAsset(
+  tx: Pick<OrganizationTransaction, "asset" | "category" | "place">,
+  organizationId: string,
+  record: AssetRecord,
+  qrToken: string,
+) {
+  await assertCategoryExists(tx, organizationId, record.categoryId);
+  await assertDestination(tx, organizationId, record.categoryId, record);
+  await assertCodeFree(tx, record.code);
+  return tx.asset.create({
+    data: { organizationId, qrToken, ...toColumns(record) },
+    select: SELECT,
+  });
+}
+
+/** Whose change it is: the organization and who makes it. */
+interface Author {
+  organizationId: string;
+  actorAccountId: string;
+}
+
+/** The audit record of one creation. */
+const creation = (
+  { organizationId, actorAccountId }: Author,
+  entityId: string,
+  after: AssetRecord,
+) => ({
+  organizationId,
+  actorAccountId,
+  action: "asset.created" as const,
+  entityId,
+  after,
+});
+
+/** One asset of several created together. */
+export interface NewAsset {
+  /** The fields as a creation receives them; they are checked here. */
+  fields: Readonly<Record<string, unknown>>;
+  /**
+   * The position, in the same list, of the cart it goes inside, when that cart
+   * is created with it and so has no identifier yet.
+   */
+  cartAt?: number;
+}
+
+/**
+ * Create several assets, each under the rules of a single creation, inside a
+ * transaction that holds the organization's lock and has checked who makes it.
+ * Their identifiers are answered in the order given. A unique value already
+ * taken fails the transaction: run it with `onceMoreIfTaken`.
+ */
+export async function createAssets(
+  tx: Pick<
+    OrganizationTransaction,
+    "asset" | "auditEvent" | "category" | "place"
+  >,
+  author: Author,
+  assets: readonly NewAsset[],
+): Promise<string[]> {
+  const ids: string[] = [];
+  const records: ReturnType<typeof creation>[] = [];
+  const add = async (at: number, fields: NewAsset["fields"]) => {
+    const record = newRecord(fields);
+    const { id } = await insertAsset(
+      tx,
+      author.organizationId,
+      record,
+      issueQrToken(),
+    );
+    ids[at] = id;
+    records.push(creation(author, id, record));
+  };
+  // The carts of the list are in a place, so they exist before what they hold.
+  for (const [at, { fields, cartAt }] of assets.entries())
+    if (cartAt === undefined) await add(at, fields);
+  for (const [at, { fields, cartAt }] of assets.entries())
+    if (cartAt !== undefined)
+      await add(at, { ...fields, containerId: ids[cartAt] });
+  await recordAudits(tx, records);
+  return ids;
 }
 
 /** The caller must authorize first; it is checked again once locked. */
@@ -667,20 +750,8 @@ export async function createAsset(db: PrismaClient, input: AssetChange) {
       async (tx) => {
         await lockOrganization(tx, organizationId);
         await assertStillManagesInventory(tx, organizationId, actorAccountId);
-        await assertCategoryExists(tx, organizationId, record.categoryId);
-        await assertDestination(tx, organizationId, record.categoryId, record);
-        await assertCodeFree(tx, record.code);
-        const row = await tx.asset.create({
-          data: { organizationId, qrToken, ...toColumns(record) },
-          select: SELECT,
-        });
-        await recordAudit(tx, {
-          organizationId,
-          actorAccountId,
-          action: "asset.created",
-          entityId: row.id,
-          after: record,
-        });
+        const row = await insertAsset(tx, organizationId, record, qrToken);
+        await recordAudit(tx, creation(input, row.id, record));
         return view(row);
       },
       options,
@@ -732,7 +803,7 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
         );
       if (
         recategorized &&
-        (await groupOf(tx, organizationId, after.categoryId)) !== CART_GROUP &&
+        !isCartGroup(await groupOf(tx, organizationId, after.categoryId)) &&
         (await hasContents(tx, assetId))
       )
         throw new CartHasContents(
@@ -741,7 +812,7 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
       // A cart is not assigned, so what is held does not become one.
       if (
         recategorized &&
-        (await groupOf(tx, organizationId, after.categoryId)) === CART_GROUP &&
+        isCartGroup(await groupOf(tx, organizationId, after.categoryId)) &&
         (await isAssigned(tx, assetId))
       )
         throw new AssetAssigned(
@@ -980,8 +1051,34 @@ export async function readAssetPlacement(
     state,
     placeId,
     containerId,
-    isCart: (await groupOf(tx, organizationId, categoryId)) === CART_GROUP,
+    isCart: isCartGroup(await groupOf(tx, organizationId, categoryId)),
   };
+}
+
+/**
+ * The assets, not deleted, that hold one of those codes, ignoring case, with
+ * what says whether each can be a cart.
+ */
+export async function findAssetsByCode(
+  tx: Pick<OrganizationTransaction, "asset">,
+  organizationId: string,
+  codes: readonly string[],
+) {
+  if (codes.length === 0) return [];
+  return tx.asset.findMany({
+    where: {
+      codeKey: { in: [...new Set(codes.map(assetCodeKey))] },
+      organizationId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      codeKey: true,
+      categoryId: true,
+      state: true,
+      containerId: true,
+    },
+  });
 }
 
 /** The code and the name of each asset of the organization named. */
