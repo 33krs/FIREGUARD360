@@ -20,7 +20,7 @@ export function dayOf(date: Date): string {
 }
 
 /** Whether the text is a day of the calendar, such as 2026-02-28. */
-function isCalendarDay(text: string): boolean {
+export function isCalendarDay(text: string): boolean {
   const parts = DAY.exec(text);
   if (!parts) return false;
   const [year, month, day] = parts.slice(1).map(Number);
@@ -32,8 +32,8 @@ function isCalendarDay(text: string): boolean {
   );
 }
 
-/** The reason as it is stored, composed and trimmed, with its line breaks as LF. */
-const reasonOf = (typed: string) =>
+/** A free text as it is stored, composed and trimmed, with its line breaks as LF. */
+export const textOf = (typed: string) =>
   typed.replace(/\r\n/g, "\n").normalize("NFC").trim();
 
 function dayProblem(
@@ -50,19 +50,31 @@ function dayProblem(
   return undefined;
 }
 
-function reasonProblem(reason: string): string | undefined {
-  if (!reason) return "Escriba el motivo de la baja.";
-  // Line breaks stay, because a reason may need more than one line.
-  if (FORBIDDEN.test(reason.replaceAll("\n", " ")))
+/**
+ * What is wrong with a free text that is there, such as the reason of a baja
+ * or the note of a movement, which share their limits: characters that cannot
+ * be stored, too many, or none that can be seen. `unreadable` says the last.
+ */
+export function textProblem(
+  text: string,
+  unreadable: string,
+): string | undefined {
+  // Line breaks stay, because a text may need more than one line.
+  if (FORBIDDEN.test(text.replaceAll("\n", " ")))
     return "Quite los caracteres que no se pueden guardar.";
   // Characters, not the units a string is counted in.
-  if (Array.from(reason).length > MAX_REASON_LENGTH)
+  if (Array.from(text).length > MAX_REASON_LENGTH)
     return `Use hasta ${MAX_REASON_LENGTH} caracteres.`;
-  const visible = Array.from(reason).some(
+  const visible = Array.from(text).some(
     (character) => GRAPHIC.test(character) && !IGNORABLE.test(character),
   );
-  return visible ? undefined : "Escriba un motivo que se pueda leer.";
+  return visible ? undefined : unreadable;
 }
+
+const reasonProblem = (reason: string) =>
+  reason
+    ? textProblem(reason, "Escriba un motivo que se pueda leer.")
+    : "Escriba el motivo de la baja.";
 
 /**
  * Read and check the form of a baja. `incomplete` names the fields typed only in
@@ -74,7 +86,7 @@ export function readDecommissionForm(
   where: { today: string; acquisitionDate: string | null },
 ): FormReading {
   const day = typed("decommissionedOn");
-  const reason = reasonOf(typed("decommissionReason"));
+  const reason = textOf(typed("decommissionReason"));
   return {
     errors: problems({
       decommissionedOn: dayProblem(

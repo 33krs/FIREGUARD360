@@ -348,6 +348,30 @@ test("a person keeps their member when they are linked to the same one again", a
   assert.deepEqual(audit, []);
 });
 
+test("a person is found in the organization, and in no other", async () => {
+  const { db, findPerson, PersonNotFound, modules } = service(
+    PEOPLE(),
+    USERS(),
+  );
+  const { inOrganization } = modules["../../../common/organization-scope"];
+  const find = (personId) =>
+    inOrganization(db, "org-1", (tx) => findPerson(tx, "org-1", personId));
+  assert.deepEqual(plain(await find("p2")), {
+    id: "p2",
+    name: "Beatriz Soto",
+    rut: "76123451-K",
+    active: false,
+    userId: "u1",
+  });
+  // Of another organization, or not there.
+  for (const personId of ["x1", "missing"])
+    await assert.rejects(
+      find(personId),
+      (error) => error instanceof PersonNotFound,
+      personId,
+    );
+});
+
 test("removing a member clears the link of their person and records it", async () => {
   const { db, unlinkMember, tables, audit, modules } = service(
     PEOPLE(),

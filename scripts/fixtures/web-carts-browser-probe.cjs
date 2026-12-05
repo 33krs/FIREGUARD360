@@ -5,9 +5,10 @@ if (process.env.FIREGUARD_TEST_ISOLATED !== "1") {
 // otherwise exit as a success.
 process.exitCode = 1;
 // Carts, end to end: what is inside one is listed with its cart and place, the
-// form puts an asset in a place or inside a cart, the page of a cart lists its
-// contents, and what the API refuses about carts is told apart. The real API,
-// the real Vite dev server and Chromium.
+// form puts a new asset in a place or inside a cart and a transfer moves one
+// that exists, the page of a cart lists its contents, and what the API refuses
+// about carts is told apart. The real API, the real Vite dev server and
+// Chromium.
 const console = require("node:console");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -28,6 +29,10 @@ const RECORDED = "Se registró la baja del activo.";
 const WITH_CONTENTS =
   "el carro tiene contenido. Saque primero lo que hay dentro.";
 const NOT_STORED = "Todavía no hay activos dentro.";
+const MOVED = "Se registró el traslado.";
+const MARKED = "No se registró el movimiento. Revise los campos marcados.";
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 (async () => {
   const db = createDatabaseClient(process.env.DATABASE_URL);
@@ -109,19 +114,29 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     const home = `/organizaciones/${station.id}`;
     const routeOf = (asset) => `${home}/activos/${asset.id}`;
 
-    // What is sent to change an asset: the method, where and what.
+    // What is sent to change an asset: the method, where and what. The
+    // operation of a movement is the browser's own: it is told apart by being
+    // one, not by its value.
     const sent = [];
     page.on("request", (request) => {
       if (request.method() === "GET") return;
       const { pathname } = new URL(request.url());
-      if (pathname.includes("/assets"))
+      if (pathname.includes("/assets")) {
+        const body = request.postDataJSON() ?? undefined;
+        if (body && "operationId" in body)
+          body.operationId = UUID.test(body.operationId)
+            ? "<operation>"
+            : body.operationId;
         sent.push({
           route: `${request.method()} ${pathname.split("/assets")[1] || "/"}`,
-          body: request.postDataJSON() ?? undefined,
+          body,
         });
+      }
     });
     const heading2 = (name) =>
       page.getByRole("heading", { level: 2, name, exact: true });
+    const heading3 = (name) =>
+      page.getByRole("heading", { level: 3, name, exact: true });
     const none = async (...locators) => {
       for (const locator of locators)
         assert.equal(await locator.count(), 0, `${page.url()} ${locator}`);
@@ -174,6 +189,14 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     const save = async () => {
       await button("Guardar").click();
     };
+    /** The transfer form of the asset, from its page. */
+    const moving = async (asset) => {
+      await open(asset);
+      await button("Trasladar").click();
+      await ui.heading(asset.name);
+      await heading3("Trasladar este activo").waitFor();
+    };
+    const transfer = () => button("Registrar traslado").click();
     const IN_BAY = "Carro B-1 · Sala de máquinas";
 
     // --- Someone who only reads sees where everything is, and is offered
@@ -236,14 +259,13 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     await button("Cerrar sesión").click();
     await at("/ingresar");
 
-    // --- The form puts an asset inside a cart, and sends only the cart.
+    // --- A transfer puts an asset inside a cart, and sends only the cart.
     await page.goto(`${origin}${home}`);
     await ui.signIn(keeper);
     await ui.inside(station.name);
-    await edit(hose);
+    await moving(hose);
     assert.equal(await radio("En un lugar").isChecked(), true);
     assert.equal(await radio("Dentro de un carro").isChecked(), false);
-    assert.equal(await label("Lugar").inputValue(), store.id);
     await radio("Dentro de un carro").check();
     // Only a cart that was not given a baja is offered.
     assert.deepEqual((await options("Carro")).sort(), [
@@ -254,18 +276,25 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     await none(label("Lugar"));
     // Without one chosen, nothing is sent and the field has the focus.
     sent.length = 0;
-    await save();
+    await transfer();
     await says("Elija un carro.");
-    await alerts(CHECK);
+    await alerts(MARKED);
     await takesFocus(label("Carro"));
     assert.equal(await label("Carro").getAttribute("aria-invalid"), "true");
     assert.deepEqual(sent, []);
     await fits();
     await choose("Carro", "B-1 · Carro de rescate");
-    await save();
-    await says(SAVED);
+    await transfer();
+    await says(MOVED);
     assert.deepEqual(sent, [
-      { route: `PATCH /${hose.id}`, body: { containerId: cart.id } },
+      {
+        route: `POST /${hose.id}/movements`,
+        body: {
+          operationId: "<operation>",
+          kind: "transfer",
+          containerId: cart.id,
+        },
+      },
     ]);
     assert.deepEqual(await where(hose), {
       placeId: null,
@@ -287,16 +316,20 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     await says("2 activos.");
 
     // --- Taking it out sends only the place; the cart it was in is let go.
-    await edit(hose);
-    assert.equal(await radio("Dentro de un carro").isChecked(), true);
-    assert.equal(await chosenCart(), "B-1 · Carro de rescate");
-    await radio("En un lugar").check();
+    await moving(hose);
     await choose("Lugar", "Bodega");
     sent.length = 0;
-    await save();
-    await says(SAVED);
+    await transfer();
+    await says(MOVED);
     assert.deepEqual(sent, [
-      { route: `PATCH /${hose.id}`, body: { placeId: store.id } },
+      {
+        route: `POST /${hose.id}/movements`,
+        body: {
+          operationId: "<operation>",
+          kind: "transfer",
+          placeId: store.id,
+        },
+      },
     ]);
     assert.deepEqual(await where(hose), {
       placeId: store.id,
@@ -341,12 +374,13 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     await choose("Categoría", "Carro escala");
     sent.length = 0;
     await save();
+    // The edit has no cart to point at: the category carries the message.
     await says(
-      "Un activo de Material Mayor no puede estar dentro de un carro.",
+      "Este activo está dentro de un carro, y uno de Material Mayor no puede estar dentro de uno. Sáquelo primero con Trasladar, en la ficha del activo.",
     );
     await alerts(CHECK);
-    await takesFocus(label("Carro"));
-    assert.equal(await label("Carro").getAttribute("aria-invalid"), "true");
+    await takesFocus(label("Categoría"));
+    assert.equal(await label("Categoría").getAttribute("aria-invalid"), "true");
     assert.equal(sent.length, 1);
     assert.deepEqual(await where(second), {
       placeId: null,
@@ -407,12 +441,10 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     assert.equal((await details())["Lugar"], "Sala de máquinas");
 
     // --- A cart emptied can be given a baja, and is no longer offered.
-    await edit(second);
-    await radio("En un lugar").check();
+    await moving(second);
     await choose("Lugar", "Bodega");
-    await choose("Categoría", "Manguera");
-    await save();
-    await says(SAVED);
+    await transfer();
+    await says(MOVED);
     await open(spare);
     await says(NOT_STORED);
     await button("Dar de baja").click();
@@ -423,7 +455,7 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     // The notice comes before the page has read the asset again.
     await says("Este activo está dado de baja y ya no se puede editar.");
     await none(heading2("Contenido"));
-    await edit(hose);
+    await moving(hose);
     await radio("Dentro de un carro").check();
     assert.deepEqual((await options("Carro")).sort(), [
       "B-1 · Carro de rescate",
@@ -435,12 +467,6 @@ const NOT_STORED = "Todavía no hay activos dentro.";
     assert.deepEqual(web.problems, []);
     console.log("PASS carts in Chromium");
     process.exitCode = 0;
-
-    function chosenCart() {
-      return label("Carro").evaluate(
-        (select) => select.selectedOptions[0].label,
-      );
-    }
   } finally {
     await web?.close();
     await db.$disconnect();

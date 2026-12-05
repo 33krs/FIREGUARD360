@@ -230,7 +230,11 @@ const without = (record, field) =>
               await send("POST", "", { ...required("NO-1"), [column]: id }),
               404,
             );
-            await answers(await change(first, { [column]: id }), 404);
+            // Where an asset is does not change with an edit: a transfer moves it.
+            await answers(
+              await change(first, { [column]: id }),
+              column === "placeId" ? 400 : 404,
+            );
           }
         await answers(await read(foreign), 404);
         await answers(await change(foreign, { name: "Mío" }), 404);
@@ -344,8 +348,13 @@ const without = (record, field) =>
           await change(first, { name: "Otro" }, { type: "text/plain" }),
           415,
         );
-        // What it already has: accepted, and nothing to record.
-        for (const body of [{ name: full.name }, full, { code: " BX-04 " }])
+        // What it already has: accepted, and nothing to record. Where it is
+        // is not part of an edit.
+        for (const body of [
+          { name: full.name },
+          without(without(full, "placeId"), "containerId"),
+          { code: " BX-04 " },
+        ])
           assert.deepEqual(await answers(await change(first, body), 200), {
             asset: first,
           });
@@ -355,7 +364,6 @@ const without = (record, field) =>
       const changes = {
         name: "Pitón de 52",
         categoryId: ours.categories[1],
-        placeId: ours.places[1],
         state: "EN_MANTENCION",
         brand: null,
         expiryDate: "2030-06-15",

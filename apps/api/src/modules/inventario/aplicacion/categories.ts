@@ -126,7 +126,7 @@ export async function createCategory(
  * one moves an asset meanwhile; the database holds the same rule.
  */
 async function assertGroupFits(
-  tx: Pick<OrganizationTransaction, "asset">,
+  tx: Pick<OrganizationTransaction, "asset" | "assignment">,
   categoryId: string,
   group: AssetGroupName,
 ): Promise<void> {
@@ -138,6 +138,20 @@ async function assertGroupFits(
     if (inside)
       throw new CategoryGroupInUse(
         "A category of assets inside carts cannot be Material Mayor",
+      );
+    // A cart is never held by someone, so neither is what would become one.
+    const assets = await tx.asset.findMany({
+      where: { categoryId, deletedAt: null },
+      select: { id: true },
+    });
+    if (assets.length === 0) return;
+    const held = await tx.assignment.findFirst({
+      where: { assetId: { in: assets.map(({ id }) => id) }, closedById: null },
+      select: { id: true },
+    });
+    if (held)
+      throw new CategoryGroupInUse(
+        "A category of assigned assets cannot be Material Mayor",
       );
     return;
   }

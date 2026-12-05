@@ -332,7 +332,11 @@ const MARKED = "No se guardó. Revise los campos marcados.";
         "2030-01-01",
       ],
     );
-    assert.equal(await chosen("Lugar"), "Cuartel Central > Sala de Máquinas");
+    // Where it is is not edited here: only a transfer moves it.
+    await none(label("Lugar"), label("Carro"));
+    await says(
+      "Para cambiarlo de lugar, use Trasladar en la ficha del activo.",
+    );
     await save().click();
     await notice("No había cambios que guardar.");
     assert.equal(sent("PATCH"), 0);

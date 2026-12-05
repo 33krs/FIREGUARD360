@@ -30,8 +30,10 @@ import {
 } from "../../../common/json-request";
 import { canonicalOrganizationId as canonicalUuid } from "../../../common/organization-scope";
 import {
+  AssetAssigned,
   AssetCodeTaken,
   AssetDecommissioned,
+  AssetHasMovements,
   AssetNotFound,
   CartHasContents,
   ContainerNotFound,
@@ -69,7 +71,9 @@ function refusal(error: unknown): unknown {
     error instanceof AssetDecommissioned ||
     error instanceof NotACart ||
     error instanceof NotContainable ||
-    error instanceof CartHasContents
+    error instanceof CartHasContents ||
+    error instanceof AssetAssigned ||
+    error instanceof AssetHasMovements
   )
     return new ConflictException(error.message);
   return error;
@@ -150,7 +154,10 @@ export class AssetController {
     }
   }
 
-  /** Only the fields sent change; null empties an optional one. */
+  /**
+   * Only the fields sent change; null empties an optional one. Where the asset
+   * is, a place or a cart, is not one of them: a transfer moves it.
+   */
   @Patch(":assetId")
   @HttpCode(200)
   @RequirePermission("inventory:manage")

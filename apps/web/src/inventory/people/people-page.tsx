@@ -78,7 +78,12 @@ export function PeoplePage() {
                   className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2"
                 >
                   <div className="flex min-w-0 flex-col">
-                    <span className="wrap-anywhere">{name}</span>
+                    <Link
+                      to={paths.person(id)}
+                      className="underline-offset-4 wrap-anywhere hover:underline"
+                    >
+                      {name}
+                    </Link>
                     <span className="text-sm text-muted-foreground">
                       {rutLabel(rut)}
                     </span>

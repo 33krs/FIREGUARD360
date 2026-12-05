@@ -14,6 +14,16 @@ export const canManageInventory = (role: string) =>
   INVENTORY_MANAGERS.has(role);
 
 /**
+ * The roles the API grants `movement:record`: whoever manages the inventory,
+ * and the operator, who records movements without editing. It decides, this
+ * only offers.
+ */
+const MOVEMENT_RECORDERS = new Set([...INVENTORY_MANAGERS, "Operador"]);
+
+export const canRecordMovements = (role: string) =>
+  MOVEMENT_RECORDERS.has(role);
+
+/**
  * Only the administrator may read the members (`users:manage`), so only they
  * are offered to link a person with one; the API decides, this only offers.
  */

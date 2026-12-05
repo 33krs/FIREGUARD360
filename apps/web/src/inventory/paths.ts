@@ -19,6 +19,7 @@ export function inventoryPaths(organizationId: string) {
     newPlaceInside: (id: string) => `${places}/nuevo?dentro=${id}`,
     editPlace: (id: string) => `${places}/${id}/editar`,
     people,
+    person: (id: string) => `${people}/${id}`,
     newPerson: `${people}/nueva`,
     editPerson: (id: string) => `${people}/${id}/editar`,
   };
