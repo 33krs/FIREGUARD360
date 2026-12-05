@@ -19,6 +19,12 @@ import {
 import { readCategories } from "./categories/category.ts";
 import { UUID } from "./identifier.ts";
 import { isRefused, type Collection } from "./messages.ts";
+import {
+  readHistory,
+  readHoldings,
+  readMovement,
+  type Movement,
+} from "./movements/movement.ts";
 import { readMembers } from "./people/member.ts";
 import { readPeople } from "./people/person.ts";
 import { readPlaces } from "./places/place.ts";
@@ -142,6 +148,13 @@ export const cartsQuery = (organizationId: string, categoryIds: string[]) => ({
   },
 });
 
+/**
+ * The key of what records a movement of an asset, so that one sent before the
+ * screen was left and opened again is still known to be under way.
+ */
+export const movementKey = (organizationId: string, assetId: string) =>
+  ["movement", organizationId, assetId] as const;
+
 /** The identifier comes from the address bar, so it is checked first. */
 export function assetQuery(organizationId: string, assetId: string) {
   const id = assetId.toLowerCase();
@@ -252,6 +265,77 @@ export async function decommissionAsset(
   if (asset?.state !== "DE_BAJA" || typeof asset.decommissionedOn !== "string")
     throw new ApiError(200);
   return asset;
+}
+
+/**
+ * Who holds an asset and every movement it had, newest first. Held apart from
+ * the asset: it changes with each movement, which reads it again.
+ */
+export function movementsQuery(organizationId: string, assetId: string) {
+  const id = assetId.toLowerCase();
+  return {
+    queryKey: [...inventoryKey(organizationId), "movements", id],
+    queryFn: async (asking: Asking) => {
+      if (!UUID.test(id)) throw new ApiError(404);
+      return get(
+        asking,
+        `${address(organizationId, "assets", id)}/movements`,
+        readHistory,
+      );
+    },
+  };
+}
+
+/** What a person holds now: the assets assigned to them. */
+export function holdingsQuery(organizationId: string, personId: string) {
+  const id = personId.toLowerCase();
+  return {
+    queryKey: [...inventoryKey(organizationId), "holdings", id],
+    queryFn: async (asking: Asking) => {
+      if (!UUID.test(id)) throw new ApiError(404);
+      return get(
+        asking,
+        `${address(organizationId, "people", id)}/holdings`,
+        readHoldings,
+      );
+    },
+  };
+}
+
+/**
+ * An assignment, a return or a transfer of an asset, under the operation its
+ * body names, so that sending it again records it once. The API answers with
+ * the movement, new or already recorded; anything else, such as a proxy's
+ * page, does not show that it was. Whatever the answer, what is shown is read
+ * again: the asset, its movements and the holdings of the person, so that a
+ * refusal, or an answer that never came, shows what the server holds now.
+ */
+export async function recordMovement(
+  client: QueryClient,
+  organizationId: string,
+  {
+    account,
+    assetId,
+    body,
+  }: { account: string; assetId: string; body: Record<string, unknown> },
+): Promise<Movement> {
+  await confirmAccount(client, account);
+  try {
+    const saved = await call(
+      client,
+      `${address(organizationId, "assets", assetId)}/movements`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    const movement = readMovement(saved);
+    if (!movement) throw new ApiError(200);
+    return movement;
+  } finally {
+    await client.invalidateQueries({ queryKey: inventoryKey(organizationId) });
+  }
 }
 
 /** An asset registered by mistake, taken out of every list. */

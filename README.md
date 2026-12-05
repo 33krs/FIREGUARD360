@@ -652,8 +652,10 @@ dos está en curso, la página del activo no ofrece la otra. La fecha de hoy es 
 del reloj del navegador, y el servidor compara con la suya (UTC): si la
 diferencia hace que la rechace, la web avisa que el servidor no aceptó la fecha.
 
-Un activo está en un lugar o dentro de un carro. El formulario ofrece «En un
-lugar» o «Dentro de un carro» y envía solo lo elegido (la API vacía lo otro);
+Un activo está en un lugar o dentro de un carro. Al crearlo, el formulario ofrece
+«En un lugar» o «Dentro de un carro» y envía solo lo elegido (la API vacía lo otro);
+al editarlo ya no ofrece ni envía dónde está, y dice que para cambiarlo se use
+«Trasladar» en la ficha del activo (ver «Movimientos»);
 los carros que ofrece son los activos de categorías de Material Mayor que no
 están dados de baja, y sin ninguno la opción aparece deshabilitada. En la lista
 y en la página, lo que está dentro de un carro muestra el carro y su lugar
@@ -688,6 +690,46 @@ web va por HTTPS, esa dirección debe ser HTTPS para cualquier otro equipo; una
 dirección HTTP solo sirve en el mismo equipo del almacenamiento. Si hay un proxy
 delante de la API, su límite de tamaño de solicitud debe admitir archivos de
 10 MB.
+
+### Movimientos
+
+La ficha de un activo tiene la sección «Movimientos», para todos los roles que
+pueden leer: dice a quién está asignado el activo («Asignado a Ana Pérez desde el
+05-12-2026. Debe volver el 10-12-2026.») o que no lo está, y lista su historial,
+del más reciente al más antiguo, con la fecha y la hora del navegador, a quién se
+asignó, de dónde a dónde se trasladó y la nota. Solo `Administrador`,
+`EncargadoMaterial` y `Operador` (permiso `movement:record`) ven los botones para
+registrar; `Consulta` no los ve. El `Operador` registra movimientos pero no
+edita, y la API comprueba el rol de nuevo al guardar. Cada botón aparece solo si
+la API lo aceptaría:
+
+- «Asignar»: un activo `OPERATIVO`, que no sea un carro y no esté asignado. Pide
+  la persona (solo las activas), la fecha de devolución, que es opcional y no
+  puede ser anterior a hoy, y una nota opcional de hasta 500 caracteres. El
+  activo conserva su lugar.
+- «Devolver»: un activo asignado. Por omisión vuelve donde estaba («Donde
+  estaba»); también puede dejarse en otro lugar o dentro de un carro.
+- «Trasladar»: un activo que no esté asignado ni `DE_BAJA`, a un lugar o dentro de
+  un carro (un carro solo va a un lugar, y lo que tiene dentro va con él).
+
+Los tres formularios dicen antes de enviar lo que falta y llevan el foco al
+primer campo marcado. Cada envío lleva un `operationId` que genera el navegador;
+si no llega respuesta, la web avisa que no se pudo confirmar y que puede enviarlo
+de nuevo sin cambiar nada: el mismo envío conserva su `operationId` y la API lo
+registra una sola vez. Cambiar algo del formulario es otra solicitud y usa otro.
+Un doble clic envía una sola vez. Los rechazos de la API se distinguen por su
+razón (por ejemplo, que el activo ya está asignado, que la persona está inactiva
+o que ya está en ese lugar), y lo escrito se conserva. Después de cada intento la
+ficha, el historial y lo que tiene la persona se leen de nuevo. Una prueba lee
+las razones del código de la API, para que una redacción distinta no las confunda.
+
+Un activo asignado no se traslada, no se da de baja ni se elimina hasta que
+vuelva, y uno con movimientos no se elimina: se da de baja. Quien tiene un
+activo asignado se ve en la página de la persona (`personas/:personId`, a la que
+lleva su nombre en la lista), en «Material asignado», con un enlace a cada activo
+y los días en que se asignó y debe volver. La web y la API de los movimientos se
+publican juntas: la web anterior sigue enviando el lugar al editar un activo, que
+la API nueva rechaza.
 
 ### Códigos QR
 

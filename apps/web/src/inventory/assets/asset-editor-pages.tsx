@@ -72,13 +72,8 @@ export function EditAssetPage() {
     ...categoriesQuery(organization.id),
     ...fresh,
   });
-  const places = useQuery({ ...placesQuery(organization.id), ...fresh });
-  const carts = useQuery({
-    ...cartsQuery(organization.id, cartCategoryIds(categories.data ?? [])),
-    ...fresh,
-    enabled: !!categories.data,
-  });
-  const queries = [asset, categories, places, carts];
+  // Where it is is not edited here, so neither places nor carts are read.
+  const queries = [asset, categories];
 
   if (!asset.data && isNotFound(asset.error))
     return (
@@ -102,15 +97,10 @@ export function EditAssetPage() {
   return (
     <>
       <PageHeading title="Editar activo" />
-      {ready && asset.data && categories.data && places.data && carts.data ? (
+      {ready && asset.data && categories.data ? (
         <>
           <LoadProblem queries={queries} />
-          <AssetEditor
-            asset={asset.data}
-            categories={categories.data}
-            places={places.data}
-            carts={carts.data}
-          />
+          <AssetEditor asset={asset.data} categories={categories.data} />
         </>
       ) : (
         <Pending queries={queries} />
