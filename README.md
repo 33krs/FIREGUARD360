@@ -591,6 +591,105 @@ Silo reemplaza a MinIO para el desarrollo local porque la imagen comunitaria
 oficial de MinIO ya no está disponible para descarga anónima. Esta configuración
 es para desarrollo local, no para producción.
 
+### Importación del inventario desde Excel
+
+Bajo `/api/v1/organizations/:organizationId/imports`, con el permiso
+`inventory:manage` (`Administrador` y `EncargadoMaterial`). Los dos `POST` exigen
+además el origen de `APP_PUBLIC_URL`. La importación solo crea activos: un código
+que ya existe es un error de su fila. No crea categorías, lugares ni personas.
+
+- `GET template` descarga `plantilla-inventario.xlsx`: una hoja con los quince
+  encabezados y ninguna fila. Responde con `Cache-Control: no-store`.
+- `POST review` revisa un archivo y no guarda nada. El cuerpo es
+  `multipart/form-data` con un solo archivo en el campo `file` y ningún otro
+  campo. Responde 200 con
+  `{ "summary": { "assets", "assignments", "inCarts" }, "errors": [...] }`.
+  `summary` cuenta las filas sin errores.
+- `POST` (sin `review`) importa el mismo cuerpo: vuelve a validar y guarda todo o
+  nada. Responde 201 con `{ "summary": … }`, o 409 con `{ "message", "errors" }`
+  si alguna fila tiene errores, y entonces no guarda nada.
+
+Se lee la primera hoja. La fila 1 tiene los encabezados, en cualquier orden y sin
+distinguir mayúsculas ni espacios alrededor; las filas en blanco se saltan sin
+cambiar el número de las demás. `codigo`, `nombre`, `categoria` y `estado` deben
+estar; las otras columnas pueden faltar.
+
+| Columna              | Obligatoria               | Contenido                                                       |
+| :------------------- | :------------------------ | :-------------------------------------------------------------- |
+| `codigo`             | Sí                        | El código del activo, con las reglas de la pantalla.            |
+| `nombre`             | Sí                        | El nombre.                                                      |
+| `categoria`          | Sí                        | El nombre de una categoría existente.                           |
+| `ubicacion`          | Salvo que haya contenedor | La ruta completa del lugar: `Cuartel Central > Sala > Estante`. |
+| `marca`              | No                        |                                                                 |
+| `modelo`             | No                        |                                                                 |
+| `numero_serie`       | No                        |                                                                 |
+| `estado`             | Sí                        | `OPERATIVO` o `EN_MANTENCION`, escrito así. `DE_BAJA` no entra. |
+| `fecha_adquisicion`  | No                        | Texto `DD/MM/AAAA` o una celda de fecha.                        |
+| `costo_clp`          | No                        | Pesos enteros: un número o dígitos sin separadores.             |
+| `vida_util_meses`    | No                        | Meses enteros.                                                  |
+| `valor_residual_clp` | No (0)                    | Pesos enteros, no más que el costo.                             |
+| `fecha_vencimiento`  | No                        | Como `fecha_adquisicion`.                                       |
+| `asignado_a_rut`     | No                        | El RUT de una persona activa: registra su asignación.           |
+| `contenedor_codigo`  | En vez de `ubicacion`     | El código de un carro que existe o de otra fila del archivo.    |
+
+Las categorías y los lugares se reconocen por su nombre y las personas por su
+RUT, con las mismas equivalencias que en las pantallas; los códigos, sin
+distinguir mayúsculas. Un activo eliminado no ocupa su código. Cada activo
+cumple las reglas de uno creado en la pantalla, y cada asignación, las de una
+hecha a mano, sin fecha de devolución ni nota. Un código que sea un número se lee
+como sus dígitos; para conservar ceros iniciales, la celda debe ser de texto. Las
+fórmulas no se calculan: se lee el resultado que el archivo trae guardado, o
+nada.
+
+`errors` trae todos los errores de todas las filas, ordenados por fila y por
+columna, como `{ "row", "column", "reason" }`; `row` es el número de la fila en la
+hoja.
+
+| `reason`             | Qué pasa                                                           |
+| :------------------- | :----------------------------------------------------------------- |
+| `required`           | Falta un dato obligatorio.                                         |
+| `invalid`            | El valor no se puede guardar.                                      |
+| `code_taken`         | Un activo que no está eliminado ya tiene ese código.               |
+| `code_repeated`      | El código ya está en una fila anterior del archivo.                |
+| `unknown_category`   | No existe una categoría con ese nombre.                            |
+| `unknown_place`      | No existe un lugar con esa ruta completa.                          |
+| `unknown_cart`       | No hay un activo ni una fila con ese código.                       |
+| `not_a_cart`         | No es un carro: de `MaterialMayor`, en un lugar y sin dar de baja. |
+| `cannot_be_inside`   | Un activo de `MaterialMayor` no va dentro de un carro.             |
+| `two_locations`      | La fila tiene `ubicacion` y `contenedor_codigo`.                   |
+| `unknown_person`     | No hay una persona con ese RUT.                                    |
+| `inactive_person`    | La persona está inactiva.                                          |
+| `cannot_be_assigned` | El activo no está `OPERATIVO` o es un carro.                       |
+| `decommissioned`     | El estado es `DE_BAJA`.                                            |
+
+Un archivo que no se puede tomar responde 400 con
+`{ "message", "reason", "columns"? }` y no se miran sus filas.
+
+| `reason`           | Qué pasa                                                                        |
+| :----------------- | :------------------------------------------------------------------------------ |
+| `unreadable`       | No es un `.xlsx` legible, está cifrado o tardó más de 20 segundos en leerse.    |
+| `expands_too_much` | Sus partes XML pasan de 20 MB, o leerlo pide más de 256 MB de memoria.          |
+| `missing_columns`  | Falta una columna obligatoria (`columns` dice cuáles).                          |
+| `unknown_columns`  | Hay encabezados desconocidos, o datos en una columna sin encabezado (su letra). |
+| `repeated_columns` | Un encabezado está dos veces.                                                   |
+| `empty`            | No hay filas con datos.                                                         |
+| `too_many_rows`    | Hay más de 1.000 filas con datos.                                               |
+
+Además, un archivo de más de 2 MB responde 413 y un cuerpo que no es
+`multipart/form-data`, 415. La API recibe a la vez como máximo 2 archivos por
+proceso y uno por cuenta, entre revisar e importar: lo demás se rechaza antes de
+leer su cuerpo, con 429 (la cuenta) o 503 (el proceso) y `Retry-After: 5`.
+
+Cada archivo se lee en un proceso aparte, sin las variables de entorno de la API
+y con límites de tiempo y memoria; un archivo hostil solo termina ese proceso. En
+un equipo con volcados de memoria activados, puede quedar uno de ese proceso.
+
+La importación escribe en una sola transacción, con la organización bloqueada y
+el rol comprobado de nuevo. La auditoría registra `asset.created` por cada activo
+y `movement.assigned` por cada asignación, como al hacerlo en la pantalla. Si no
+llega la respuesta, repetir la importación no duplica nada: si ya se había
+guardado, responde 409 con `code_taken` en cada fila. No hay migración nueva.
+
 ## Web
 
 La web (`apps/web`) usa React, Vite, Tailwind CSS y shadcn/ui. Permite ingresar,

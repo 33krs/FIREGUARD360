@@ -26,6 +26,7 @@ import {
   PhotoModule,
   readObjectStorageSettings,
 } from "./modules/inventario";
+import { ImportModule } from "./modules/importacion";
 import { MovementModule } from "./modules/movimientos";
 import { LabelModule } from "./modules/reportes";
 import { readPublicUrl } from "./common/public-url";
@@ -143,6 +144,7 @@ export async function createApp() {
         AssetModule,
         MovementModule,
         LabelModule,
+        ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),
       ]
