@@ -8,6 +8,7 @@ import { issueInvitationToken } from "../dominio/invitation-token";
 import {
   inOrganization,
   type OrganizationTransaction,
+  WAIT_LIMITS,
 } from "../../../common/organization-scope";
 
 /** Caps the mail one organization can cause in any 24 hours. */
@@ -41,8 +42,9 @@ export async function queueInvitation(
   const email = normalizeEmail(input.email);
   if (!email || !input.invitedByAccountId) throw new Error("Invitation failed");
   // Read committed, whatever the server defaults to: each check made after the
-  // lock must see what the previous holder committed.
-  const options = { isolationLevel: "ReadCommitted" as const };
+  // lock must see what the previous holder committed. An import holds the lock
+  // for several seconds, so waiting for it asks for more than Prisma's limits.
+  const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
   await inOrganization(
     db,
     input.organizationId,

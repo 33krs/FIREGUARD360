@@ -12,8 +12,10 @@ process.exitCode = 1;
 const console = require("node:console");
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
+const { randomBytes } = require("node:crypto");
 const { createRequire } = require("node:module");
 const path = require("node:path");
+const { setTimeout: sleep } = require("node:timers/promises");
 const {
   answers,
   auditOf,
@@ -124,6 +126,9 @@ const error = (at, column, reason) => ({ row: at, column, reason });
     const reader = await newMember(db, ours.id, "Consulta");
     const stranger = await newMember(db, theirs.id, "Administrador");
 
+    // Inviting is one of the writes below; nothing is sent without SMTP.
+    process.env.INVITATION_OUTBOX_ENCRYPTION_KEY =
+      randomBytes(32).toString("base64");
     await withApp(async (call) => {
       const send = (method, route, who, options = {}) =>
         call(method, `/organizations/${ours.id}/${route}`, {
@@ -459,6 +464,40 @@ const error = (at, column, reason) => ({ row: at, column, reason });
       );
       await answers(answered, 403);
       assert.equal(await db.asset.count(), assets);
+
+      // A large import holds the organization for longer than the 5 s a
+      // transaction is given unless it asks for more: what else waits for it
+      // meanwhile is not lost.
+      const spare = await newMember(db, ours.id, "Consulta");
+      const { id: spareId } = await db.user.findFirstOrThrow({
+        where: { accountId: spare.id },
+      });
+      const writes = [
+        ["POST", "categories", { group: "MaterialMenor", name: "Después" }],
+        ["POST", "places", { name: "Después" }],
+        ["POST", "people", { name: "Después", rut: "9.876.543-3" }],
+        ["PATCH", `members/${spareId}`, { role: "Operador" }],
+        [
+          "POST",
+          "invitations",
+          { email: "despues@example.test", role: "Consulta" },
+        ],
+      ];
+      const waited = await whileLocked(
+        db,
+        ours.id,
+        () => sleep(5500),
+        () =>
+          Promise.all(
+            writes.map(([method, route, body]) =>
+              send(method, route, admin, { body }),
+            ),
+          ),
+      );
+      assert.deepEqual(
+        waited.map(({ status }) => status),
+        [201, 201, 201, 200, 202],
+      );
 
       // --- S3.10, S4.9: 1,000 rows, and the retry of what is done.
       const many = Array.from({ length: 1000 }, (_, at) => {

@@ -690,6 +690,11 @@ y `movement.assigned` por cada asignación, como al hacerlo en la pantalla. Si n
 llega la respuesta, repetir la importación no duplica nada: si ya se había
 guardado, responde 409 con `code_taken` en cada fila. No hay migración nueva.
 
+Un archivo de 1.000 filas tarda varios segundos, con la organización bloqueada.
+Mientras tanto, los demás cambios de esa organización (activos, movimientos,
+categorías, lugares, personas, miembros e invitaciones) esperan su turno, hasta
+60 segundos, en vez de fallar.
+
 ## Web
 
 La web (`apps/web`) usa React, Vite, Tailwind CSS y shadcn/ui. Permite ingresar,
