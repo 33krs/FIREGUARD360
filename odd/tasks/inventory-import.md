@@ -51,7 +51,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, sections "Semanas 8 a 9" and "5. 
 
 ## Tasks
 
-- T1 (S1, S2, S3.2-S3.11, S4). API: dependencies, module, template, review, import, unit tests, integration probes (database, HTTP, 1,000 rows), README. Route: delegated (context backstop), L5. Status: pending.
+- T1 (S1, S2, S3.2-S3.11, S4). API: dependencies, module, template, review, import, unit tests, integration probes (database, HTTP, 1,000 rows), README. Route: delegated (context backstop), L5. Status: built (`99152e7`..`a6b1d7f`, L6, L7); verification next.
 - T2 (S3.1, S3.8, S5). Web. Status: pending.
 
 ## Log
@@ -61,3 +61,5 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, sections "Semanas 8 a 9" and "5. 
 - L3 (2026-12-05, user): "apruebo el diseño".
 - L4 (2026-12-05, library check). `exceljs` 4.4.0 (last release 2023-10) brings advisories `pnpm audit` reports (`glob` through `archiver`, `uuid` below 11.1.1), which would fail CI. `read-excel-file` 9.3.20 and `write-excel-file` 4.1.1 install with no advisory.
 - L5 (2026-12-05, route). T1 goes to one bounded writer by the context backstop, which commits per work unit (each small enough for a native review). Forecast above the delivery budget: ask the chain strategy before publishing.
+- L6 (2026-12-05, T1 built). The writer was cut by the 5-hour limit and resumed. Commits `99152e7` (row rules), `72e4da5` (reuse seams), `0d6ff7b` (use case), `2c370a8` and `0bd6231` (workbooks), `254ffca` (routes, README), `a86c4c6` (probe). The workbook is read by a forked process with no environment, holding a thread limited to 256 MB, killed after 20 s; the zip is bounded while inflating (20 MiB, 1,000 entries); 2 MiB uploads, 2 at once and 1 per account. Choices the specs left open: `estado` matches exactly; a number in a text column is read as its digits (a spreadsheet that stored `0042` as a number gives `42`); text dates are strict `DD/MM/AAAA`; the 1,000 limit counts non-blank rows; a place whose name holds `>` cannot be addressed; `summary` counts rows without errors; the photo upload guard became `common/file-upload.ts`; text starting with `=`, `+`, `-` or `@` is stored as written (a future export must handle it). Writer checks at `a6b1d7f`: typecheck, lint, format, architecture and audit clean, unit 575 pass and 1 skipped, integration with `--browser` 66/66; parent spot check: typecheck 0, unit 575 pass.
+- L7 (2026-12-05, beyond the specs). A 1,000-row import holds the organization lock about 6.5 s; creating or editing a category, place or person, changing a role and inviting waited with Prisma's 5 s default and answered 500. `a6b1d7f` gives them the 60 s wait limits assets already use. Import time grows with database latency, and other changes of the organization wait while it runs.
