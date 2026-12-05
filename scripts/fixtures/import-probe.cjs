@@ -24,6 +24,11 @@ const {
   withApp,
   withTrigger,
 } = require("./inventory-http.cjs");
+const {
+  row: sheetRow,
+  text: cell,
+  workbook: handWritten,
+} = require("./import-files.cjs");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const api = createRequire(path.join(root, "package.json"));
@@ -47,6 +52,7 @@ const COLUMNS = [
   "asignado_a_rut",
   "contenedor_codigo",
 ];
+const LETTERS = "ABCDEFGHIJKLMNO";
 const REFUSED = "The file has rows that cannot be imported";
 const BOUNDARY = "probe-boundary";
 const MULTIPART = `multipart/form-data; boundary=${BOUNDARY}`;
@@ -499,7 +505,29 @@ const error = (at, column, reason) => ({ row: at, column, reason });
         [201, 201, 201, 200, 202],
       );
 
-      // --- A NUL, which the database refuses, is an error of its cell.
+      // --- A cell with no value to read, or one the database refuses, is an
+      // error of its row: nothing is stored without it, and nothing breaks.
+      const lost = (ref) => `<c r="${ref}" t="e"><f>NA()</f><v>#N/A</v></c>`;
+      const unread = handWritten(
+        sheetRow(
+          1,
+          ...COLUMNS.map((name, at) => cell(`${LETTERS[at]}1`, name)),
+        ) +
+          sheetRow(
+            2,
+            cell("A2", "E-1"),
+            cell("B2", "Hacha"),
+            cell("C2", "Herramientas"),
+            cell("D2", BAY),
+            lost("E2"),
+            cell("H2", "OPERATIVO"),
+            lost("N2"),
+          ),
+      );
+      const unreadErrors = [
+        error(2, "marca", "invalid"),
+        error(2, "asignado_a_rut", "invalid"),
+      ];
       const nul = [
         row("a_x0000_b", { nombre: "Hacha" }),
         inside("Z-1", "a_x0000_b"),
@@ -512,9 +540,18 @@ const error = (at, column, reason) => ({ row: at, column, reason });
         error(4, "categoria", "invalid"),
       ];
       await nothingChanged(async () => {
-        assert.deepEqual((await review(nul)).errors, nulErrors);
-        const refused = await answers(await importing(nul), 409);
-        assert.deepEqual(refused.errors, nulErrors);
+        for (const [file, errors] of [
+          [unread, unreadErrors],
+          [await workbook(nul), nulErrors],
+        ]) {
+          const reviewed = await answers(
+            await upload("imports/review", file),
+            200,
+          );
+          assert.deepEqual(reviewed.errors, errors);
+          const refused = await answers(await upload("imports", file), 409);
+          assert.deepEqual(refused.errors, errors);
+        }
       });
 
       // --- S3.10, S4.9: 1,000 rows, and the retry of what is done.

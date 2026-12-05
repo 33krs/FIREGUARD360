@@ -372,6 +372,13 @@ test("no column takes a NUL, which the database refuses", () => {
   }
 });
 
+test("a header with a NUL is named by the letter of its column", () => {
+  assert.deepEqual(refusal([[...REQUIRED, "\u0000"], row]), {
+    reason: "unknown_columns",
+    columns: ["E"],
+  });
+});
+
 test("errors are ordered by row and then by the column order of the template", () => {
   const error = (row, column, reason = "invalid") => ({ row, column, reason });
   assert.deepEqual(

@@ -637,9 +637,15 @@ RUT, con las mismas equivalencias que en las pantallas; los códigos, sin
 distinguir mayúsculas. Un activo eliminado no ocupa su código. Cada activo
 cumple las reglas de uno creado en la pantalla, y cada asignación, las de una
 hecha a mano, sin fecha de devolución ni nota. Un código que sea un número se lee
-como sus dígitos; para conservar ceros iniciales, la celda debe ser de texto. Las
-fórmulas no se calculan: se lee el resultado que el archivo trae guardado, o
-nada. Un valor con caracteres de control no se guarda: es `invalid`.
+como sus dígitos; para conservar ceros iniciales, la celda debe ser de texto.
+
+Las fórmulas no se calculan: se lee el resultado que el archivo trae guardado.
+Una celda sin un valor que leer, porque su fórmula dio error (`#N/A`,
+`#DIV/0!`) o se guardó sin resultado, es `invalid`, nunca una celda vacía, y su
+fila no cuenta como en blanco. En un encabezado, el archivo se rechaza con
+`unknown_columns` y la letra de la columna. Una fórmula cuyo resultado es un texto
+vacío sí es una celda vacía. Un valor con caracteres de control tampoco se
+guarda: es `invalid`.
 
 `errors` trae todos los errores de todas las filas, ordenados por fila y por
 columna, como `{ "row", "column", "reason" }`; `row` es el número de la fila en la
@@ -665,15 +671,15 @@ hoja.
 Un archivo que no se puede tomar responde 400 con
 `{ "message", "reason", "columns"? }` y no se miran sus filas.
 
-| `reason`           | Qué pasa                                                                        |
-| :----------------- | :------------------------------------------------------------------------------ |
-| `unreadable`       | No es un `.xlsx` legible, está cifrado o tardó más de 20 segundos en leerse.    |
-| `expands_too_much` | Sus partes XML pasan de 20 MB, o leerlo pide más de 256 MB de memoria.          |
-| `missing_columns`  | Falta una columna obligatoria (`columns` dice cuáles).                          |
-| `unknown_columns`  | Hay encabezados desconocidos, o datos en una columna sin encabezado (su letra). |
-| `repeated_columns` | Un encabezado está dos veces.                                                   |
-| `empty`            | No hay filas con datos.                                                         |
-| `too_many_rows`    | Hay más de 1.000 filas con datos.                                               |
+| `reason`           | Qué pasa                                                                      |
+| :----------------- | :---------------------------------------------------------------------------- |
+| `unreadable`       | No es un `.xlsx` legible, está cifrado o tardó más de 20 segundos en leerse.  |
+| `expands_too_much` | Sus partes XML pasan de 20 MB, o leerlo pide más de 256 MB de memoria.        |
+| `missing_columns`  | Falta una columna obligatoria (`columns` dice cuáles).                        |
+| `unknown_columns`  | Hay un encabezado desconocido o sin valor, o datos sin encabezado (su letra). |
+| `repeated_columns` | Un encabezado está dos veces.                                                 |
+| `empty`            | No hay filas con datos.                                                       |
+| `too_many_rows`    | Hay más de 1.000 filas con datos.                                             |
 
 Además, un archivo de más de 2 MB responde 413 y un cuerpo que no es
 `multipart/form-data`, 415. La API recibe a la vez como máximo 2 archivos por

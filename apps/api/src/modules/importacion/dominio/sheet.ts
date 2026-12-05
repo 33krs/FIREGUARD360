@@ -38,6 +38,13 @@ export const MAX_ROWS = 1_000;
 const MAX_LISTED = 20;
 const MAX_LISTED_LENGTH = 100;
 
+/**
+ * What a cell holds when it has no value to read: its formula failed or was
+ * stored without a result. It is not blank, and no column takes a NUL, which
+ * the database refuses, so each answers it as invalid.
+ */
+export const NO_VALUE = "\u0000";
+
 /** What a cell holds; an empty one is null. A formula holds its stored result. */
 export type Cell = string | number | boolean | Date | null;
 
@@ -109,6 +116,11 @@ function readHeaders(matrix: readonly (readonly Cell[])[]): (Column | null)[] {
       return null;
     }
     const written = String(header).trim();
+    // There is no name to repeat, so the column is named by where it is.
+    if (written.includes(NO_VALUE)) {
+      unknown.push(letters(index));
+      return null;
+    }
     const name = written.normalize("NFC").toLowerCase() as Column;
     if (!COLUMNS.includes(name)) {
       unknown.push(written);

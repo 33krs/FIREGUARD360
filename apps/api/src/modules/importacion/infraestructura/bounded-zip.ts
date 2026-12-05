@@ -1,9 +1,11 @@
 // An .xlsx file is a zip of XML parts. The parts the reader needs are expanded
 // here, within a total size, and packed again uncompressed: the reading library
 // allocates whatever a zip says an entry holds, so it only ever sees sizes that
-// were counted here. Anything unusual about the zip is refused.
+// were counted here. Anything unusual about the zip is refused. Cells with no
+// value to read are marked on the way.
 import { crc32, inflateRawSync } from "node:zlib";
 import { FileRefused } from "../dominio/sheet";
+import { markCellsWithoutValue } from "./cells-without-value";
 
 /**
  * What the XML parts of a file may expand to, all together: a sheet of 1,000
@@ -96,7 +98,7 @@ function xmlParts(file: Buffer, maxBytes: number): Part[] {
     // The size an entry says it expands to is not looked at.
     const data = expand(file.subarray(start, start + size), method, room);
     room -= data.length;
-    parts.push({ name, data });
+    parts.push({ name, data: markCellsWithoutValue(data) });
   }
   return parts;
 }

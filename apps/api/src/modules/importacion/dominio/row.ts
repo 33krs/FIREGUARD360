@@ -6,6 +6,7 @@ import { displayName, displayNameKey } from "../../../common/display-name";
 import {
   COLUMNS,
   isBlank,
+  NO_VALUE,
   type Cell,
   type Column,
   type SheetRow,
@@ -63,14 +64,14 @@ type Reader<Value> = (cell: Cell) => Value | undefined;
 
 /**
  * Text, or a whole number as it is written: a spreadsheet makes `1001` one. A
- * text with a NUL, which the database refuses, is none.
+ * text with a NUL is none, whether it was typed or marks a cell without value.
  */
 const text: Reader<string> = (cell) => {
   if (typeof cell === "number")
     return Number.isSafeInteger(cell) ? String(cell) : undefined;
   return typeof cell === "string" &&
     cell.length <= MAX_CELL_TEXT &&
-    !cell.includes("\u0000")
+    !cell.includes(NO_VALUE)
     ? cell.trim()
     : undefined;
 };

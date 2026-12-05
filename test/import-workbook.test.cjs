@@ -125,14 +125,15 @@ test("a date cell is read as a date, and the template can be filled and read bac
   );
 });
 
-test("a formula is not evaluated: its stored result is read, or nothing", async () => {
+test("a formula is not evaluated: its stored result is read", async () => {
   const file = workbook(
     HEADERS +
       row(
         2,
         // The stored result says another thing than the formula would.
         '<c r="A2" t="str"><f>"CALCULADO"</f><v>GUARDADO</v></c>',
-        '<c r="B2" t="str"><f>"sin resultado"</f></c>',
+        // A formula whose result is empty text is an empty cell.
+        '<c r="B2" t="str"><f>""</f><v></v></c>',
         '<c r="C2"><f>1+1</f><v>7</v></c>',
         text("D2", "OPERATIVO"),
       ),
@@ -148,6 +149,114 @@ test("a formula is not evaluated: its stored result is read, or nothing", async 
       },
     },
   ]);
+});
+
+const NAMED = [
+  "codigo",
+  "nombre",
+  "categoria",
+  "estado",
+  "ubicacion",
+  "marca",
+  "asignado_a_rut",
+];
+const NAMED_HEADERS = row(
+  1,
+  ...NAMED.map((name, at) => text(`${"ABCDEFG"[at]}1`, name)),
+);
+/** A cell whose formula failed, such as a lookup that found nothing. */
+const failed = (ref) => `<c r="${ref}" t="e"><f>NA()</f><v>#N/A</v></c>`;
+const complete = (...more) =>
+  row(
+    2,
+    text("A2", "BX-01"),
+    text("B2", "Hacha"),
+    text("C2", "Herramientas"),
+    text("D2", "OPERATIVO"),
+    text("E2", "Bodega"),
+    ...more,
+  );
+const errorsOf = (read) =>
+  read.map((one) =>
+    load("dominio/row.js")
+      .readRow(one)
+      .errors.map(({ column, reason }) => [column, reason]),
+  );
+
+test("a cell holding a formula error is not read as an empty one", async () => {
+  const file = workbook(
+    NAMED_HEADERS +
+      complete(failed("F2"), failed("G2")) +
+      row(3, failed("A3"), failed("B3")),
+  );
+  const rows = await read(file);
+  assert.deepEqual(errorsOf(rows)[0], [
+    ["marca", "invalid"],
+    ["asignado_a_rut", "invalid"],
+  ]);
+  // A row of nothing but errors is not a blank row.
+  assert.equal(rows[1]?.row, 3);
+});
+
+test("a cell with no value to read is invalid, however it is written", async () => {
+  for (const [name, cell] of [
+    ["an error without its formula", '<c r="F2" t="e"><v>#REF!</v></c>'],
+    ["an error without its code", '<c r="F2" t="e"/>'],
+    ["a number never calculated", '<c r="F2"><f>1+1</f></c>'],
+    ["a number left empty", '<c r="F2"><f>1+1</f><v></v></c>'],
+    ["a text never calculated", '<c r="F2" t="str"><f>"x"</f></c>'],
+    ["a boolean never calculated", '<c r="F2" t="b"><f>TRUE()</f><v/></c>'],
+    ["a shared formula", '<c r="F2"><f t="shared" si="0"/></c>'],
+    ["single quotes", "<c r='F2' t = 'e'><v>#N/A</v></c>"],
+    ["a prefix", '<x:c r="F2" t="e"><x:v>#N/A</x:v></x:c>'],
+  ]) {
+    const rows = await read(workbook(NAMED_HEADERS + complete(cell)));
+    assert.deepEqual(errorsOf(rows), [[["marca", "invalid"]]], name);
+  }
+  // What only looks like such a cell is left as it is.
+  for (const [name, cells] of [
+    ["in a comment", `<!-- ${failed("F2")} -->`],
+    ["as the text of a cell", text("F2", '&lt;c t="e"&gt;')],
+    ["in a CDATA section", '<c r="F2" t="str"><v><![CDATA[<f/>]]></v></c>'],
+    ["a formula with a result of 0", '<c r="F2"><f>0</f><v>0</v></c>'],
+  ]) {
+    const [{ cells: found }] = await read(
+      workbook(NAMED_HEADERS + complete(cells)),
+    );
+    assert.notEqual(found.marca, "\u0000", name);
+  }
+});
+
+test("a header with no value to read is not ignored", async () => {
+  for (const cell of [failed("E1"), '<c r="E1" t="str"><f>"x"</f></c>']) {
+    // With nothing under it, a blank header would be left out without a word.
+    await assert.rejects(
+      read(workbook(HEADERS.replace("</row>", `${cell}</row>`) + complete())),
+      refused("unknown_columns", ["E"]),
+    );
+    await assert.rejects(
+      read(workbook(HEADERS.replace("</row>", `${cell}</row>`) + row(2))),
+      refused("unknown_columns", ["E"]),
+    );
+  }
+});
+
+test("looking for cells with no value takes work in proportion to the file", async () => {
+  const many = Array.from(
+    { length: 100_000 },
+    (_, at) => `<row r="${at + 2}"><c r="A${at + 2}" t="e"/></row>`,
+  ).join("");
+  await assert.rejects(
+    read(workbook(HEADERS + many)),
+    refused("too_many_rows"),
+  );
+  // Neither tags nor quotes that never close are read again and again.
+  for (const open of ["<c ", '<c r="', "<!-- ", "<![CDATA[", "<<"])
+    await assert.rejects(
+      read(workbook(HEADERS + open.repeat(400_000))),
+      refused("unreadable"),
+      open,
+    );
 });
 
 test("a file that cannot be taken is refused with its reason", async () => {
