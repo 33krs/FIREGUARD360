@@ -409,6 +409,11 @@ test(
         ],
         ["Web carts browser", "web-carts-browser-probe.cjs", { limit: 120000 }],
         [
+          "Web movements browser",
+          "web-movements-browser-probe.cjs",
+          { limit: 120000 },
+        ],
+        [
           "Web people browser",
           "web-people-browser-probe.cjs",
           { limit: 120000 },
