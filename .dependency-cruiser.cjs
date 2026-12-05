@@ -51,6 +51,15 @@ module.exports = {
       { path: `${MODULES}(identidad|organizaciones|inventario|reportes)/` },
       { path: `${MODULES}movimientos/` },
     ),
+    // importacion creates assets and assignments from a file, with the rules of
+    // the modules it builds on; no module uses it.
+    rule(
+      "importacion-above-the-others",
+      {
+        path: `${MODULES}(identidad|organizaciones|inventario|reportes|movimientos|auditoria)/`,
+      },
+      { path: `${MODULES}importacion/` },
+    ),
     rule(
       "auditoria-uses-no-module",
       { path: `${MODULES}auditoria/` },

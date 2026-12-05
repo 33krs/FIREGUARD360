@@ -126,6 +126,7 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   for (const name of [
     "auditoria",
     "identidad",
+    "importacion",
     "inventario",
     "movimientos",
     "organizaciones",
@@ -175,11 +176,28 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     "modules/movimientos/dominio/rule",
     use("../../../common/display-name"),
   );
+  // importacion builds on the others too, and creates through their rules.
+  source(
+    "modules/importacion/aplicacion/case",
+    use("../../organizaciones"),
+    use("../../inventario"),
+    use("../../movimientos"),
+    use("../../identidad"),
+    use("../../auditoria"),
+    use("../dominio/rule"),
+    use("../../../common/database"),
+  );
+  source(
+    "modules/importacion/dominio/rule",
+    use("../../../common/display-name"),
+    use("../../../common/chilean-rut"),
+  );
   source(
     "app",
     use("./modules/organizaciones"),
     use("./modules/inventario"),
     use("./modules/movimientos"),
+    use("./modules/importacion"),
   );
   const allowed = run();
   assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
@@ -217,6 +235,9 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   source("modules/auditoria/infraestructura/stocked", use("../../inventario"));
   source("modules/inventario/aplicacion/moved", use("../../movimientos"));
   source("modules/organizaciones/aplicacion/moved", use("../../movimientos"));
+  source("modules/movimientos/aplicacion/imported", use("../../importacion"));
+  source("modules/inventario/aplicacion/imported", use("../../importacion"));
+  source("modules/identidad/aplicacion/imported", use("../../importacion"));
   const refused = run();
   assert.notEqual(refused.status, 0, refused.stdout);
   const report = refused.stdout + refused.stderr;
@@ -244,6 +265,9 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     ["auditoria-uses-no-module", "modules/auditoria/infraestructura/stocked"],
     ["movimientos-above-the-others", "modules/inventario/aplicacion/moved"],
     ["movimientos-above-the-others", "modules/organizaciones/aplicacion/moved"],
+    ["importacion-above-the-others", "modules/movimientos/aplicacion/imported"],
+    ["importacion-above-the-others", "modules/inventario/aplicacion/imported"],
+    ["importacion-above-the-others", "modules/identidad/aplicacion/imported"],
   ])
     assert.ok(
       report.includes(`${rule}: apps/api/src/${file}.ts`),
