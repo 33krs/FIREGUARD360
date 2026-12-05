@@ -830,5 +830,6 @@ GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249 y GHSA-qxr8-q827-836c. También está
 fuera del rango de dependencia declarado; una prueba comprueba la expansión de
 archivos y debe retirarse cuando el upstream permita una versión corregida
 compatible.
-La sustitución `cross-spawn` fija 7.1.0 para mitigar GHSA-ghv9-86vm-4v8m, que
-solo afecta a Windows. Está dentro del rango que declaran sus dependientes.
+La sustitución `cross-spawn` fija 7.1.2 para mitigar GHSA-ghv9-86vm-4v8m y
+GHSA-w3gc-668g-rf8f, que solo afectan a Windows. Está dentro del rango que
+declaran sus dependientes.
