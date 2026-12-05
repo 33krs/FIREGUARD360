@@ -20,9 +20,11 @@
     "@prisma/client": "7.10.1",
     "nodemailer": "10.5.0",
     "pdfmake": "0.3.15",
+    "read-excel-file": "9.3.20",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
-    "sharp": "0.35.6"
+    "sharp": "0.35.6",
+    "write-excel-file": "4.1.1"
   },
   "devDependencies": {
     "@standard-schema/spec": "1.1.0",

@@ -115,6 +115,10 @@ function fakeDatabase(tables, defaults = {}) {
           log.push(["audit", entry.action]);
           audit.push(plain(entry));
         },
+        recordAudits: async (_tx, entries) => {
+          log.push(["audit.many", entries.length]);
+          audit.push(...entries.map(plain));
+        },
       },
       "../../../common/organization-scope": {
         inOrganization: (database, organizationId, work, options) => {

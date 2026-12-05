@@ -93,6 +93,9 @@ importers:
       pdfmake:
         specifier: 0.3.15
         version: 0.3.15
+      read-excel-file:
+        specifier: 9.3.20
+        version: 9.3.20
       reflect-metadata:
         specifier: 0.2.2
         version: 0.2.2
@@ -102,6 +105,9 @@ importers:
       sharp:
         specifier: 0.35.6
         version: 0.35.6(@types/node@24.19.2)
+      write-excel-file:
+        specifier: 4.1.1
+        version: 4.1.1
     devDependencies:
       "@standard-schema/spec":
         specifier: 1.1.0
@@ -4187,6 +4193,12 @@ packages:
       }
     engines: { node: ">=18" }
 
+  node-int64@0.4.0:
+    resolution:
+      {
+        integrity: sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw==,
+      }
+
   nodemailer@10.5.0:
     resolution:
       {
@@ -4656,6 +4668,13 @@ packages:
       }
     engines: { node: ">=0.10.0" }
 
+  read-excel-file@9.3.20:
+    resolution:
+      {
+        integrity: sha512-vRWkVDwHBzlrc2ic4AdQq43fZLpm/7iAD0vW6Ejmkw66hW90BxZ7zXhLmGSOeNSGKDG6c8Wu9WVecJ1qcpM6XQ==,
+      }
+    engines: { node: ">=18" }
+
   readable-stream@2.3.8:
     resolution:
       {
@@ -4841,6 +4860,13 @@ packages:
         integrity: sha512-42tBVwLWnaQvW5zc4HbZrTuWccECCZfBi92FDuwtqxasH+JbPB3/FOKb1m222K42R4WxuxzzMsTswfzgtSu64Q==,
       }
     engines: { node: ">=11.0.0" }
+
+  saxen@11.2.0:
+    resolution:
+      {
+        integrity: sha512-2bG564AAJcm/3vyZC0Uhs/mACrH+4AHMaKHKAB2M5xMqomUZa27FQ7MYaQGFKVcJk/MVzSEQ34A8QZWW+eiWEw==,
+      }
+    engines: { node: ">= 20.12" }
 
   scheduler@0.28.0:
     resolution:
@@ -5316,6 +5342,13 @@ packages:
       }
     engines: { node: ">= 0.8" }
 
+  unzipper-esm@0.13.3:
+    resolution:
+      {
+        integrity: sha512-LUO6VZ6fCzkDbdMev0/fOhoIeVGKaOkTIOoYxVLE0SQjfvmAHK+oywl7lfhloSZIsdGJ25mJ18Mtd9CyTASjrA==,
+      }
+    engines: { node: ">=8.0.0" }
+
   uri-js@4.4.1:
     resolution:
       {
@@ -5430,6 +5463,13 @@ packages:
       }
     engines: { node: ">=0.10.0" }
 
+  worker-f@0.1.25:
+    resolution:
+      {
+        integrity: sha512-H0JI9LVt7/5He3fR81CrPAOPqKcL/++Ah0C64C9/E9vyj2cLgUta7KT/fidjyGbKm5lqhESt+KCglLlcqNDW9Q==,
+      }
+    engines: { node: ">=12" }
+
   wrap-ansi@7.0.0:
     resolution:
       {
@@ -5449,6 +5489,13 @@ packages:
       {
         integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==,
       }
+
+  write-excel-file@4.1.1:
+    resolution:
+      {
+        integrity: sha512-MUnCnNtQrcZek832ZcU24uU0rSphFmKPD1DvIjXOlygVb93CV7Tme6H3jUTkxsMmjB2W7HIzERzjqTi5kui71A==,
+      }
+    engines: { node: ">=18" }
 
   xmldoc@2.0.3:
     resolution:
@@ -7927,6 +7974,8 @@ snapshots:
     dependencies:
       content-type: 2.1.0
 
+  node-int64@0.4.0: {}
+
   nodemailer@10.5.0: {}
 
   normalize-path@3.0.0: {}
@@ -8200,6 +8249,13 @@ snapshots:
 
   react@19.3.1: {}
 
+  read-excel-file@9.3.20:
+    dependencies:
+      fflate: 0.8.3
+      saxen: 11.2.0
+      unzipper-esm: 0.13.3
+      worker-f: 0.1.25
+
   readable-stream@2.3.8:
     dependencies:
       core-util-is: 1.0.3
@@ -8316,6 +8372,8 @@ snapshots:
   safer-buffer@2.1.2: {}
 
   sax@1.6.1: {}
+
+  saxen@11.2.0: {}
 
   scheduler@0.28.0: {}
 
@@ -8670,6 +8728,11 @@ snapshots:
 
   unpipe@1.0.0: {}
 
+  unzipper-esm@0.13.3:
+    dependencies:
+      graceful-fs: 4.2.11
+      node-int64: 0.4.0
+
   uri-js@4.4.1:
     dependencies:
       punycode: 2.3.1
@@ -8710,6 +8773,8 @@ snapshots:
 
   word-wrap@1.2.5: {}
 
+  worker-f@0.1.25: {}
+
   wrap-ansi@7.0.0:
     dependencies:
       ansi-styles: 4.3.0
@@ -8723,6 +8788,10 @@ snapshots:
       strip-ansi: 7.2.0
 
   wrappy@1.0.2: {}
+
+  write-excel-file@4.1.1:
+    dependencies:
+      fflate: 0.8.3
 
   xmldoc@2.0.3:
     dependencies:

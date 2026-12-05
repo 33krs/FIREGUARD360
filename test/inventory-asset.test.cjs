@@ -25,6 +25,7 @@ const assetList = load(`${MODULE}/dominio/asset-list.ts`, {
 const assetDecommission = load(`${MODULE}/dominio/asset-decommission.ts`, {
   "./asset": domain(),
 });
+const cartRules = () => load(`${MODULE}/dominio/cart.ts`);
 
 /** Every value of `cases` is refused for that field. */
 function refuses(field, cases) {
@@ -290,20 +291,23 @@ const MAYOR = "66666666-6666-4666-8666-666666666666";
  * `held` has what the movements keep: the assignments, open or closed, and the
  * movements, which only block a deletion.
  */
-function service(assets = [], places, held = {}) {
+function service(assets = [], places, held = {}, defaults) {
   const own = (id, organizationId = "org-1") => ({ id, organizationId });
-  const fake = fakeDatabase({
-    asset: assets,
-    assignment: held.assignments ?? [],
-    movement: held.movements ?? [],
-    category: [
-      { ...own(CATEGORY), group: "MaterialMenor" },
-      { ...own(OTHER_CATEGORY), group: "EppEra" },
-      { ...own(MAYOR), group: "MaterialMayor" },
-      { ...own(FOREIGN, "org-2"), group: "MaterialMenor" },
-    ],
-    place: places ?? [own(PLACE), own(OTHER_PLACE), own(FOREIGN, "org-2")],
-  });
+  const fake = fakeDatabase(
+    {
+      asset: assets,
+      assignment: held.assignments ?? [],
+      movement: held.movements ?? [],
+      category: [
+        { ...own(CATEGORY), group: "MaterialMenor" },
+        { ...own(OTHER_CATEGORY), group: "EppEra" },
+        { ...own(MAYOR), group: "MaterialMayor" },
+        { ...own(FOREIGN, "org-2"), group: "MaterialMenor" },
+      ],
+      place: places ?? [own(PLACE), own(OTHER_PLACE), own(FOREIGN, "org-2")],
+    },
+    defaults,
+  );
   const actorRole = { manages: true };
   const loaded = load(`${MODULE}/aplicacion/assets.ts`, {
     ...fake.modules,
@@ -314,6 +318,7 @@ function service(assets = [], places, held = {}) {
     "../dominio/asset": domain(),
     "../dominio/asset-list": assetList,
     "../dominio/asset-decommission": assetDecommission,
+    "../dominio/cart": cartRules(),
     "../../../common/clock": load("common/clock.ts"),
     "../dominio/qr-token": qrTokens,
     "./categories": { CategoryNotFound },
@@ -1995,4 +2000,225 @@ test("the assets a person holds are named by code and name", async () => {
     plain(await inTx((tx) => readAssetLabels(tx, "org-1", []))),
     [],
   );
+});
+
+test("a cart is a Material Mayor asset in a place, not retired, and holds no Material Mayor", () => {
+  const { canHold, isContainable, isCartGroup } = cartRules();
+  const cart = {
+    group: "MaterialMayor",
+    state: "OPERATIVO",
+    containerId: null,
+  };
+  assert.equal(canHold(cart), true);
+  assert.equal(canHold({ ...cart, state: "EN_MANTENCION" }), true);
+  for (const other of [
+    { group: "MaterialMenor" },
+    { group: "EppEra" },
+    { group: undefined },
+    { state: "DE_BAJA" },
+    // One level only: what is inside another holds nothing.
+    { containerId: "another" },
+  ])
+    assert.equal(canHold({ ...cart, ...other }), false, JSON.stringify(other));
+  assert.equal(isCartGroup("MaterialMayor"), true);
+  assert.equal(isContainable("MaterialMayor"), false);
+  for (const group of ["MaterialMenor", "EppEra"]) {
+    assert.equal(isCartGroup(group), false);
+    assert.equal(isContainable(group), true);
+  }
+});
+
+const batch = (...assets) =>
+  assets.map(([fields, cartAt]) => ({ fields, cartAt }));
+
+/** A service whose new assets get identifiers as the database gives them. */
+function batching(assets) {
+  let added = 0;
+  return service(
+    assets,
+    undefined,
+    {},
+    {
+      asset: () => ({
+        id: `77777777-7777-4777-8777-${String(++added).padStart(12, "0")}`,
+      }),
+    },
+  );
+}
+
+test("several assets are created at once, a cart before what goes inside it", async () => {
+  const { inTx, createAssets, tables, audit, log } = batching();
+  const ids = await inTx((tx) =>
+    createAssets(
+      tx,
+      actor,
+      batch(
+        [{ ...withoutPlace, code: "BX-05" }, 1],
+        [{ ...required, code: "CARRO-9", categoryId: MAYOR }],
+        [{ ...required, code: "BX-06" }],
+      ),
+    ),
+  );
+  assert.equal(tables.asset.length, 3);
+  // The identifiers are in the order the assets were given.
+  const [inside, held, alone] = plain(ids).map((id) =>
+    tables.asset.find((asset) => asset.id === id),
+  );
+  assert.deepEqual(
+    [inside.code, held.code, alone.code],
+    ["BX-05", "CARRO-9", "BX-06"],
+  );
+  assert.equal(inside.containerId, held.id);
+  assert.equal(inside.placeId, null);
+  assert.equal(held.placeId, PLACE);
+  assert.deepEqual(stored(alone), {
+    ...required,
+    ...empty,
+    code: "BX-06",
+    codeKey: "bx-06",
+    searchKey: "bx-06 piton",
+    residualValue: "0n",
+  });
+  const tokens = tables.asset.map(({ qrToken }) => qrToken);
+  assert.equal(new Set(tokens).size, 3);
+  for (const token of tokens) assert.equal(qrTokens.readQrToken(token), token);
+  // Each is recorded as a creation, all in one statement.
+  assert.equal(steps(log).filter((step) => step === "audit.many").length, 1);
+  assert.ok(!steps(log).includes("audit"));
+  assert.deepEqual(
+    audit.find(({ entityId }) => entityId === inside.id),
+    {
+      ...actor,
+      action: "asset.created",
+      entityId: inside.id,
+      after: {
+        ...required,
+        ...empty,
+        code: "BX-05",
+        placeId: null,
+        containerId: held.id,
+      },
+    },
+  );
+  assert.equal(audit.length, 3);
+  assert.ok(tokens.every((token) => !JSON.stringify(audit).includes(token)));
+});
+
+test("each of several assets keeps the rules of a single creation", async () => {
+  const run = (assets) => {
+    const made = batching([row("a1"), cart()]);
+    return {
+      ...made,
+      attempt: made.inTx((tx) => made.createAssets(tx, actor, assets)),
+    };
+  };
+  const one = (fields) => batch([{ ...required, code: "BX-05", ...fields }]);
+  for (const [assets, name] of [
+    [one({ name: " " }), "InvalidAsset"],
+    [one({ cost: 1, residualValue: 2 }), "InvalidAsset"],
+    [one({ state: "DE_BAJA" }), "InvalidAsset"],
+    [one({ categoryId: FOREIGN }), "CategoryNotFound"],
+    [one({ placeId: FOREIGN }), "PlaceNotFound"],
+    [one({ code: "bx-04" }), "AssetCodeTaken"],
+    // The second of the batch finds the code of the first taken.
+    [
+      batch([{ ...required, code: "BX-05" }], [{ ...required, code: "bx-05" }]),
+      "AssetCodeTaken",
+    ],
+    [batch([{ ...withoutPlace, categoryId: MAYOR }, 0]), "InvalidAsset"],
+    [
+      batch(
+        [{ ...required, code: "BX-05" }],
+        [{ ...withoutPlace, code: "BX-06" }, 0],
+      ),
+      "NotACart",
+    ],
+    [
+      batch(
+        [{ ...required, code: "C-9", categoryId: MAYOR }],
+        [{ ...withoutPlace, code: "C-10", categoryId: MAYOR }, 0],
+      ),
+      "NotContainable",
+    ],
+    // What is itself inside a cart holds nothing.
+    [
+      batch(
+        [{ ...withoutPlace, code: "BX-05", containerId: CART }],
+        [{ ...withoutPlace, code: "BX-06" }, 0],
+      ),
+      "NotACart",
+    ],
+  ]) {
+    const { attempt, audit } = run(assets);
+    await assert.rejects(
+      attempt,
+      (error) => error.constructor.name === name,
+      `${name}: ${JSON.stringify(assets)}`,
+    );
+    assert.deepEqual(audit, []);
+  }
+});
+
+test("the assets that hold a code are found by its key, but not deleted ones", async () => {
+  const { inTx, findAssetsByCode, log } = service([
+    row("a1"),
+    row("a2", { code: "Pitón-1", state: "EN_MANTENCION" }),
+    row("a3", { code: "BX-05", deletedAt: new Date(0) }),
+    row("a4", { code: "BX-06" }, "org-2"),
+  ]);
+  assert.deepEqual(
+    plain(
+      await inTx((tx) =>
+        findAssetsByCode(tx, "org-1", [
+          "bx-04",
+          "PITÓN-1",
+          "BX-05",
+          "BX-06",
+          "bx-04",
+        ]),
+      ),
+    ),
+    [
+      {
+        id: "a1",
+        codeKey: "bx-04",
+        categoryId: CATEGORY,
+        state: "OPERATIVO",
+        containerId: null,
+      },
+      {
+        id: "a2",
+        codeKey: "pitón-1",
+        categoryId: CATEGORY,
+        state: "EN_MANTENCION",
+        containerId: null,
+      },
+    ],
+  );
+  const asked = log.length;
+  assert.deepEqual(
+    plain(await inTx((tx) => findAssetsByCode(tx, "org-1", []))),
+    [],
+  );
+  assert.equal(log.length, asked);
+});
+
+test("a write that finds a unique value taken runs once more, and only once", async () => {
+  const { onceMoreIfTaken } = service();
+  for (const [errors, runs, answer] of [
+    [[], 1, "done"],
+    [[taken()], 2, "done"],
+    [[taken(), taken()], 2, "P2002"],
+    [[new Error("down")], 1, "down"],
+  ]) {
+    let ran = 0;
+    const result = await onceMoreIfTaken(async () => {
+      ran += 1;
+      const error = errors.shift();
+      if (error) throw error;
+      return "done";
+    }).catch((error) => error.code ?? error.message);
+    assert.equal(ran, runs);
+    assert.equal(result, answer);
+  }
 });

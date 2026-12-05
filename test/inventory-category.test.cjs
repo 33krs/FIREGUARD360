@@ -445,3 +445,19 @@ test("whoever stopped managing inventory changes no category", async () => {
     "nothing is read or written after the refusal",
   );
 });
+
+test("the import reads each category by the key of its name", async () => {
+  const { db, readCategoryKeys, modules } = service([
+    row("c1", "ERA"),
+    row("c2", "Carro", "MaterialMayor"),
+    row("c3", "Ajena", "EppEra", "org-2"),
+  ]);
+  const { inOrganization } = modules["../../../common/organization-scope"];
+  assert.deepEqual(
+    plain(await inOrganization(db, "org-1", (tx) => readCategoryKeys(tx))),
+    [
+      { id: "c1", nameKey: "era", group: "EppEra" },
+      { id: "c2", nameKey: "carro", group: "MaterialMayor" },
+    ],
+  );
+});

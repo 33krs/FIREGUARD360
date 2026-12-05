@@ -350,3 +350,19 @@ test("whoever stopped managing inventory changes no place", async () => {
     "nothing is read or written after the refusal",
   );
 });
+
+test("the import reads the whole tree by the keys of the names", async () => {
+  const { db, readPlaceTree, modules } = service([
+    row("p1", "Cuartel"),
+    row("p2", "Sala", "p1"),
+    row("x1", "Ajeno", null, "org-2"),
+  ]);
+  const { inOrganization } = modules["../../../common/organization-scope"];
+  assert.deepEqual(
+    plain(await inOrganization(db, "org-1", (tx) => readPlaceTree(tx))),
+    [
+      { id: "p1", parentId: null, nameKey: "cuartel" },
+      { id: "p2", parentId: "p1", nameKey: "sala" },
+    ],
+  );
+});

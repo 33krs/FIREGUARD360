@@ -292,6 +292,49 @@ async function transfer(
   return view(row);
 }
 
+/** The asset and who holds it, as a new movement of it must find them. */
+async function recordingOf(
+  tx: OrganizationTransaction,
+  organizationId: string,
+  actorAccountId: string,
+  assetId: string,
+): Promise<Recording> {
+  const asset = await readAssetPlacement(tx, organizationId, assetId);
+  const held = await findHolder(tx, assetId);
+  return { tx, organizationId, actorAccountId, asset, held };
+}
+
+/**
+ * Record the assignment of an asset inside a transaction of another module,
+ * under the rules of `recordMovement`: with no day to bring it back and no
+ * note. The transaction holds the organization's lock and has checked who
+ * records it.
+ */
+export async function recordAssignment(
+  tx: OrganizationTransaction,
+  input: {
+    organizationId: string;
+    actorAccountId: string;
+    assetId: string;
+    personId: string;
+    /** A new one for each assignment, unique in the organization. */
+    operationId: string;
+  },
+): Promise<MovementView> {
+  const { organizationId, actorAccountId, assetId } = input;
+  const { personId, operationId } = input;
+  return assign(
+    await recordingOf(tx, organizationId, actorAccountId, assetId),
+    {
+      kind: "assignment",
+      operationId,
+      personId,
+      dueOn: null,
+      note: null,
+    },
+  );
+}
+
 /**
  * Record an assignment, a return or a transfer of the asset, all or nothing:
  * the change to the asset, the movement, the assignment and the audit happen
@@ -337,9 +380,12 @@ export async function recordMovement(
       // Only a new movement needs a due day that is not behind us: a retry of
       // one recorded yesterday asks for what it asked for.
       if (isPastDue(request, today)) throw new InvalidMovement();
-      const asset = await readAssetPlacement(tx, organizationId, assetId);
-      const held = await findHolder(tx, assetId);
-      const recording = { tx, organizationId, actorAccountId, asset, held };
+      const recording = await recordingOf(
+        tx,
+        organizationId,
+        actorAccountId,
+        assetId,
+      );
       const movement =
         request.kind === "assignment"
           ? await assign(recording, request)

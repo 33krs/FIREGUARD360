@@ -33,8 +33,9 @@ export class PlaceCycle extends Error {
 }
 
 // Read committed: each check made after the lock must see what the previous
-// holder committed.
-const options = { isolationLevel: "ReadCommitted" as const };
+// holder committed. An import holds the lock for several seconds, so waiting
+// for it must not run into Prisma's default limits.
+const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
 
 const SELECT = { id: true, parentId: true, name: true } as const;
 
@@ -84,6 +85,16 @@ export function listPlaces(db: PrismaClient, organizationId: string) {
       }),
     WAIT_LIMITS,
   );
+}
+
+/**
+ * The whole tree as another module resolves a path in it, inside its own
+ * transaction.
+ */
+export function readPlaceTree(tx: Places) {
+  return tx.place.findMany({
+    select: { id: true, parentId: true, nameKey: true },
+  });
 }
 
 interface PlaceChange {

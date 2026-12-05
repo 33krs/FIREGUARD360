@@ -93,8 +93,9 @@ async function revokeInvitationsOf(
 }
 
 // Read committed: each check made after the lock must see what the previous
-// holder committed.
-const options = { isolationLevel: "ReadCommitted" as const };
+// holder committed. An import holds the lock for several seconds, so waiting
+// for it must not run into Prisma's default limits.
+const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
 
 /**
  * Lock the organization, check that the actor is still an administrator and

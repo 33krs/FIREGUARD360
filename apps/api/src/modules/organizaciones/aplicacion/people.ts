@@ -33,8 +33,9 @@ export class MemberAlreadyLinked extends Error {
 }
 
 // Read committed: each check made after the lock must see what the previous
-// holder committed.
-const options = { isolationLevel: "ReadCommitted" as const };
+// holder committed. An import holds the lock for several seconds, so waiting
+// for it must not run into Prisma's default limits.
+const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
 
 const SELECT = {
   id: true,
@@ -109,6 +110,22 @@ export async function findPerson(
   });
   if (!person) throw new PersonNotFound();
   return person;
+}
+
+/**
+ * The people of the organization that have one of those RUT, as stored, with
+ * whether each is active.
+ */
+export async function findPeopleByRut(
+  tx: People,
+  organizationId: string,
+  ruts: readonly string[],
+) {
+  if (ruts.length === 0) return [];
+  return tx.person.findMany({
+    where: { rut: { in: [...new Set(ruts)] }, organizationId },
+    select: { id: true, rut: true, active: true },
+  });
 }
 
 export function listPeople(db: PrismaClient, organizationId: string) {

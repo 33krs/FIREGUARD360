@@ -900,3 +900,77 @@ test("a person's holdings are what they hold now, with since and the due day", a
       personId,
     );
 });
+
+test("an assignment is recorded inside a transaction given, under the same rules", async () => {
+  const held = service({
+    movements: [stored("m1")],
+    assignments: [assignmentRow("m1")],
+  });
+  const { db, recordAssignment, modules, tables, audit, log } = held;
+  const { inOrganization } = modules["../../../common/organization-scope"];
+  const record = (assetId, personId = BEA, operationId = OP2) =>
+    inOrganization(db, "org-1", (tx) =>
+      recordAssignment(tx, {
+        ...actor,
+        assetId,
+        personId,
+        operationId,
+      }),
+    );
+  await record("a2");
+  assert.deepEqual(plain(tables.movement.at(-1)), {
+    id: "new-1",
+    organizationId: "org-1",
+    operationId: OP2,
+    kind: "ASIGNACION",
+    assetId: "a2",
+    personId: BEA,
+    fromPlaceId: null,
+    fromContainerId: null,
+    toPlaceId: null,
+    toContainerId: null,
+    dueOn: null,
+    note: null,
+    actorAccountId: "account-1",
+    createdAt: "2026-12-04T15:00:01.000Z",
+  });
+  assert.deepEqual(plain(tables.assignment.at(-1)), {
+    id: "new-2",
+    organizationId: "org-1",
+    assetId: "a2",
+    personId: BEA,
+    openedById: "new-1",
+    dueOn: null,
+  });
+  assert.deepEqual(audit, [
+    {
+      ...actor,
+      action: "movement.assigned",
+      entityId: "new-1",
+      after: { assetId: "a2", personId: BEA, dueOn: null },
+    },
+  ]);
+  // The lock and the role are the caller's, who holds the transaction.
+  assert.ok(!steps(log).includes("lock"));
+  assert.ok(!steps(log).includes("recheck"));
+
+  const before = plain(tables);
+  const refused = (message) => (error) =>
+    error instanceof held.MovementRefused && error.message === message;
+  await assert.rejects(
+    record("a3"),
+    refused("Only an operative asset can be assigned"),
+  );
+  await assert.rejects(record(CART), refused("A cart cannot be assigned"));
+  await assert.rejects(record("a1"), refused("The asset is already assigned"));
+  await assert.rejects(
+    record("a8", INACTIVE),
+    (error) => error instanceof AssetNotFound,
+  );
+  await assert.rejects(
+    record("a2", FOREIGN),
+    (error) => error instanceof PersonNotFound,
+  );
+  assert.deepEqual(plain(tables), before);
+  assert.equal(audit.length, 1);
+});

@@ -185,6 +185,7 @@ function service({ photos = [], asset = {}, others = [] } = {}) {
     "../../../common/organization-scope": scope,
     "../../organizaciones": organizaciones,
     "../../../common/clock": load("common/clock.ts"),
+    "../dominio/cart": load(`${MODULE}/dominio/cart.ts`),
     "../dominio/asset": domain,
     "../dominio/asset-list": load(`${MODULE}/dominio/asset-list.ts`, {
       "node:buffer": require("node:buffer"),

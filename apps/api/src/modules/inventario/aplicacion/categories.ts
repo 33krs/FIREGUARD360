@@ -39,8 +39,9 @@ export class CategoryGroupInUse extends Error {
 }
 
 // Read committed: each check made after the lock must see what the previous
-// holder committed.
-const options = { isolationLevel: "ReadCommitted" as const };
+// holder committed. An import holds the lock for several seconds, so waiting
+// for it must not run into Prisma's default limits.
+const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
 
 const SELECT = { id: true, group: true, name: true } as const;
 
@@ -74,6 +75,18 @@ export function listCategories(db: PrismaClient, organizationId: string) {
       }),
     WAIT_LIMITS,
   );
+}
+
+/**
+ * Every category as another module looks one up by its name, inside its own
+ * transaction.
+ */
+export function readCategoryKeys(
+  tx: Pick<OrganizationTransaction, "category">,
+) {
+  return tx.category.findMany({
+    select: { id: true, nameKey: true, group: true },
+  });
 }
 
 interface CategoryChange {
