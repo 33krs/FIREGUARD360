@@ -7,7 +7,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { Buffer } = require("node:buffer");
 const { createRequire } = require("node:module");
-const { setInterval, clearInterval } = require("node:timers");
 const { spawnSync } = require("node:child_process");
 const {
   HEADERS,
@@ -226,42 +225,79 @@ test("what a file expands to is bounded, whatever it declares", async () => {
   assert.equal(other.cells.codigo, "BX-02");
 });
 
-test("a sheet that points impossibly far ends in a refusal, and the API goes on", async () => {
-  let beats = 0;
-  const beat = setInterval(() => (beats += 1), 20);
-  try {
-    for (const [name, rows] of [
-      ["far row", HEADERS + row(900_000_000, text("A900000000", "x"))],
-      ["far column", HEADERS + row(2, text("ZZZZZZZ2", "x"))],
-      [
-        "far both",
-        HEADERS +
-          row(2, text("XFD2", "x")) +
-          row(1_000_000, text("A1000000", "x")),
-      ],
-    ]) {
-      await assert.rejects(
-        read(workbook(rows)),
-        (error) =>
-          refused(error.reason)(error) &&
-          ["expands_too_much", "unreadable"].includes(error.reason),
-        name,
-      );
-    }
-    // Millions of elements: reading them takes a thread to the edge of its
-    // memory, where ending it aborts the whole process it belongs to.
-    const crowded = workbook(HEADERS, {
-      "xl/styles.xml": `<styleSheet><cellXfs>${"<xf/>".repeat(3_900_000)}</cellXfs></styleSheet>`,
-    });
-    for (let time = 0; time < 2; time += 1)
-      await assert.rejects(
-        read(crowded),
-        (error) => refused(error.reason)(error) && Boolean(error.reason),
-      );
-    assert.ok(beats > 0, "the main thread was held");
-  } finally {
-    clearInterval(beat);
-  }
+/**
+ * Read files that use up the reader's memory, from a process of its own that
+ * keeps no core dumps, which the reader inherits: running out of memory may
+ * abort the reader, and a run of the tests should not leave a dump behind.
+ * Answers the reason of each refusal, and how often the asking thread beat.
+ */
+function readApart(files) {
+  const names = Object.entries(files).map(([name, content], at) => {
+    const file = path.join(scratch, `hostile-${at}.xlsx`);
+    fs.writeFileSync(file, content);
+    return [name, file];
+  });
+  const script = `
+    const fs = require("node:fs");
+    const { createWorkbooks } = require(${JSON.stringify(path.join(scratch, "modules/importacion/infraestructura/process-workbooks.js"))});
+    (async () => {
+      let beats = 0;
+      const beat = setInterval(() => (beats += 1), 20);
+      const outcomes = {};
+      for (const [name, file] of ${JSON.stringify(names)})
+        outcomes[name] = await createWorkbooks()
+          .read(fs.readFileSync(file))
+          .then(() => "read", (error) => error.reason ?? error.message);
+      clearInterval(beat);
+      process.stdout.write(JSON.stringify({ outcomes, beats }));
+    })();`;
+  const command = [process.execPath, "-e", script];
+  const child =
+    process.platform === "win32"
+      ? spawnSync(command[0], command.slice(1), { encoding: "utf8" })
+      : spawnSync(
+          "/bin/sh",
+          ["-c", 'ulimit -c 0; exec "$0" "$@"', ...command],
+          {
+            encoding: "utf8",
+            timeout: 120_000,
+          },
+        );
+  assert.equal(child.status, 0, `${child.signal} ${child.stderr}`);
+  return JSON.parse(child.stdout);
+}
+
+test("a sheet that points impossibly far ends in a refusal, and the API goes on", () => {
+  // Millions of elements: reading them takes a thread to the edge of its
+  // memory, where ending it aborts the whole process it belongs to.
+  const crowded = workbook(HEADERS, {
+    "xl/styles.xml": `<styleSheet><cellXfs>${"<xf/>".repeat(3_900_000)}</cellXfs></styleSheet>`,
+  });
+  const far = {
+    "far row": workbook(HEADERS + row(900_000_000, text("A900000000", "x"))),
+    "far column": workbook(HEADERS + row(2, text("ZZZZZZZ2", "x"))),
+    "far both": workbook(
+      HEADERS +
+        row(2, text("XFD2", "x")) +
+        row(1_000_000, text("A1000000", "x")),
+    ),
+  };
+  const { outcomes, beats } = readApart({
+    ...far,
+    crowded,
+    "crowded again": crowded,
+  });
+  for (const name of Object.keys(far))
+    assert.ok(
+      ["expands_too_much", "unreadable"].includes(outcomes[name]),
+      `${name}: ${outcomes[name]}`,
+    );
+  for (const name of ["crowded", "crowded again"])
+    assert.ok(
+      ["empty", "expands_too_much", "unreadable"].includes(outcomes[name]),
+      `${name}: ${outcomes[name]}`,
+    );
+  assert.ok(beats > 0, "the asking thread was held");
 });
 
 test("entities a file declares are not expanded", async () => {
