@@ -46,7 +46,9 @@ export function RecordForm(props: RecordFormProps) {
     onSuccess: () =>
       client.invalidateQueries({ queryKey: inventoryKey(organization.id) }),
   });
-  const refused = save.error ? saveProblem(save.error, collection) : undefined;
+  const refused = save.error
+    ? saveProblem(save.error, collection, id !== undefined)
+    : undefined;
   const errors = refused?.field ? { [refused.field]: refused.message } : wrong;
   const marked = Object.keys(errors).length > 0;
 

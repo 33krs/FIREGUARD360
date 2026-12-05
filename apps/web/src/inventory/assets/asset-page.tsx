@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { LinkButton } from "../../components/link-button.tsx";
 import { useOrganization } from "../../organizations/organization-layout.tsx";
 import {
+  cartCategoryIds,
   groupLabel,
   holdsOthers,
   type Category,
@@ -26,6 +27,7 @@ import {
 } from "./asset.ts";
 import { AssetContents } from "./asset-contents.tsx";
 import { AssetEnd } from "./asset-end.tsx";
+import { AssetMovements } from "./asset-movements.tsx";
 import { AssetPhotos } from "./asset-photos.tsx";
 import { AssetQr } from "./asset-qr.tsx";
 import { AssetStateBadge } from "./asset-state-badge.tsx";
@@ -147,7 +149,15 @@ export function AssetPage() {
           </div>
         ))}
       </dl>
-      {/* Of this asset only: what was asked on another does not follow. */}
+      {/* Of this asset only: what was asked on another does not follow. Their
+          keys differ, as siblings with one key are drawn more than once. */}
+      <AssetMovements
+        key={`movements-${id}`}
+        asset={asset.data}
+        isCart={holdsOthers(category)}
+        cartCategoryIds={cartCategoryIds(categories.data)}
+        places={places.data}
+      />
       <AssetPhotos key={id} asset={asset.data} />
       {holdsOthers(category) && !retired && (
         <AssetContents

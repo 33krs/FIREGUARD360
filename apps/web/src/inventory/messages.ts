@@ -3,6 +3,7 @@ import { ApiError } from "../api/http.ts";
 import { serverProblem } from "../session/messages.ts";
 import { NotSent } from "../session/session.ts";
 import { type LabelSelection, MAX_LABELS } from "./assets/labels.ts";
+import type { MovementKind } from "./movements/movement.ts";
 
 /** The kinds of record, as the API addresses them. */
 export type Collection = "assets" | "categories" | "people" | "places";
@@ -97,6 +98,28 @@ const CART_CONFLICTS: Record<string, SaveProblem> = {
   },
 };
 
+/**
+ * What an assignment holds back elsewhere: a baja, a deletion, and what would
+ * make what someone holds a cart. Their reasons are how the API tells them
+ * apart (see the test that reads them from its source).
+ */
+const ASSIGNED_BAJA_REASON =
+  "An assigned asset cannot be decommissioned until it is returned";
+const HAS_MOVEMENTS_REASON =
+  "An asset with movements cannot be deleted: it stays in the history";
+const ASSIGNMENT_CONFLICTS: Record<string, SaveProblem> = {
+  "An assigned asset cannot change to Material Mayor until it is returned": {
+    field: "categoryId",
+    message:
+      "Este activo está asignado: devuélvalo antes de pasarlo a una categoría de Material Mayor.",
+  },
+  "A category of assigned assets cannot be Material Mayor": {
+    field: "group",
+    message:
+      "Hay activos de esta categoría asignados a personas: no puede ser de Material Mayor.",
+  },
+};
+
 /** What is said when what was asked of a cart waits for it to be emptied. */
 const EMPTY_IT_FIRST =
   "el carro tiene contenido. Saque primero lo que hay dentro.";
@@ -134,9 +157,22 @@ export function isRefused(error: unknown): boolean {
   return !!status && status >= 400 && status < 500 && status !== 408;
 }
 
+/**
+ * What an edit of an asset says of the cart it is inside of: the edit has no
+ * field for the cart (only a transfer moves it), so the message is on the
+ * category, the one thing it could have changed to cause this.
+ */
+const IN_A_CART_WHEN_EDITED: SaveProblem = {
+  field: "categoryId",
+  message:
+    "Este activo está dentro de un carro, y uno de Material Mayor no puede estar dentro de uno. Sáquelo primero con Trasladar, en la ficha del activo.",
+};
+
+/** `editing`: the record was being changed, not created. */
 export function saveProblem(
   error: unknown,
   collection: Collection,
+  editing = false,
 ): SaveProblem {
   if (error instanceof NotSent)
     return {
@@ -179,12 +215,26 @@ export function saveProblem(
       )
         return RETIRED;
       if (
+        collection === "assets" &&
+        editing &&
+        error instanceof ApiError &&
+        error.reason === NOT_CONTAINABLE_REASON
+      )
+        return IN_A_CART_WHEN_EDITED;
+      if (
         (collection === "assets" || collection === "categories") &&
         error instanceof ApiError &&
         error.reason !== undefined &&
         Object.hasOwn(CART_CONFLICTS, error.reason)
       )
         return CART_CONFLICTS[error.reason];
+      if (
+        (collection === "assets" || collection === "categories") &&
+        error instanceof ApiError &&
+        error.reason !== undefined &&
+        Object.hasOwn(ASSIGNMENT_CONFLICTS, error.reason)
+      )
+        return ASSIGNMENT_CONFLICTS[error.reason];
       return TAKEN[collection];
     default:
       return { message: `No se pudo guardar. ${serverProblem(error)}` };
@@ -237,14 +287,88 @@ export function decommissionProblem(error: unknown): string {
       return `${not}: ${FORBIDDEN}`;
     case 404:
       return `${not}: el activo ya no existe.`;
-    // Two conflicts: a cart that still holds something, or an asset already
-    // retired.
+    // Three conflicts: a cart that still holds something, an asset someone
+    // holds, or an asset already retired.
     case 409:
-      return error instanceof ApiError && error.reason === CART_BAJA_REASON
-        ? `${not}: ${EMPTY_IT_FIRST}`
+      if (error instanceof ApiError && error.reason === CART_BAJA_REASON)
+        return `${not}: ${EMPTY_IT_FIRST}`;
+      return error instanceof ApiError && error.reason === ASSIGNED_BAJA_REASON
+        ? `${not}: el activo está asignado. Devuélvalo primero.`
         : `${not}: el activo ya está dado de baja.`;
     default:
       return `No se pudo registrar la baja. ${serverProblem(error)}`;
+  }
+}
+
+/**
+ * The conflicts of a movement: their reasons are how the API tells them apart
+ * (see the test that reads them from its source). The two of a cart are the
+ * ones of any asset put inside one.
+ */
+const MOVEMENT_CONFLICTS: Record<string, string> = {
+  "Only an operative asset can be assigned":
+    "solo se puede asignar un activo operativo.",
+  "A cart cannot be assigned": "un carro no se asigna a una persona.",
+  "The asset is already assigned": "el activo ya está asignado.",
+  "An inactive person cannot receive material":
+    "esa persona está inactiva y no recibe material nuevo.",
+  "The asset is not assigned": "el activo no está asignado.",
+  "A decommissioned asset cannot be transferred":
+    "el activo está dado de baja.",
+  "An assigned asset cannot be transferred until it is returned":
+    "el activo está asignado. Devuélvalo antes de trasladarlo.",
+  "The asset is already there": "el activo ya está ahí.",
+  [NOT_A_CART_REASON]:
+    "el carro elegido no puede contener otros. Un carro es un activo de Material Mayor, en un lugar y sin baja.",
+  [NOT_CONTAINABLE_REASON]:
+    "un activo de Material Mayor no puede estar dentro de un carro.",
+  // Not one a form can cause: it makes an operation for each request.
+  "That operation was already used for another request":
+    "ese envío ya se usó para otra solicitud. Cierre el formulario y empiece de nuevo.",
+};
+
+const MOVEMENT_NAMES: Record<MovementKind, string> = {
+  assignment: "la asignación",
+  return: "la devolución",
+  transfer: "el traslado",
+};
+
+/** What is said when a movement was asked for and was not confirmed. */
+export function movementProblem(error: unknown, kind: MovementKind): string {
+  const thing = MOVEMENT_NAMES[kind];
+  const not = `No se registró ${thing}`;
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  // The form keeps the operation of what it sent, so sending it again, with
+  // nothing changed, records it once.
+  if (!isRefused(error))
+    return `No se pudo confirmar que se registró ${thing}. ${serverProblem(error)} Puede enviarlo de nuevo sin cambiar nada: no se registrará dos veces.`;
+  switch (statusOf(error)) {
+    case 400:
+      // The day it is due is the one thing the form cannot be sure of: the
+      // server counts days on its own clock.
+      return kind === "assignment"
+        ? `${not}: el servidor no aceptó los datos. Revíselos, y que la fecha de devolución no sea anterior a hoy, e inténtelo de nuevo.`
+        : `${not}: el servidor no aceptó los datos. Revíselos e inténtelo de nuevo.`;
+    // Also what the API answers when it cannot look the membership up.
+    case 403:
+      return `${not}: su cuenta no tiene permiso para registrar movimientos. Puede que su rol haya cambiado; si cree que es un error, inténtelo de nuevo.`;
+    case 404:
+      return kind === "assignment"
+        ? `${not}: el activo o la persona ya no existe.`
+        : `${not}: el activo, el lugar o el carro ya no existe.`;
+    case 409: {
+      const reason = error instanceof ApiError ? error.reason : undefined;
+      return `${not}: ${
+        reason !== undefined && Object.hasOwn(MOVEMENT_CONFLICTS, reason)
+          ? MOVEMENT_CONFLICTS[reason]
+          : "el activo cambió mientras tanto. Revise su ficha e inténtelo de nuevo."
+      }`;
+    }
+    default:
+      return `No se pudo registrar ${thing}. ${serverProblem(error)}`;
   }
 }
 
@@ -262,10 +386,13 @@ export function deleteProblem(error: unknown): string {
       return `${not}: ${FORBIDDEN}`;
     case 404:
       return `${not}: ya no existe.`;
-    // Two conflicts: a cart that still holds something, or an asset retired.
+    // Three conflicts: a cart that still holds something, an asset that has
+    // movements, or an asset retired.
     case 409:
-      return error instanceof ApiError && error.reason === CART_DELETE_REASON
-        ? `${not}: ${EMPTY_IT_FIRST}`
+      if (error instanceof ApiError && error.reason === CART_DELETE_REASON)
+        return `${not}: ${EMPTY_IT_FIRST}`;
+      return error instanceof ApiError && error.reason === HAS_MOVEMENTS_REASON
+        ? `${not}: tiene movimientos y se conserva en el historial. Si ya no está en servicio, dé de baja el activo.`
         : `${not}: está dado de baja y no se puede eliminar.`;
     default:
       return `No se pudo eliminar el activo. ${serverProblem(error)}`;
