@@ -438,7 +438,7 @@ test("web import: without an answer, an import says how to find out whether it w
     const error = new ApiError(status);
     assert.match(
       sheetProblem(error, "import"),
-      /^No se pudo confirmar que se importó el archivo\. .* Para saberlo, revise de nuevo el mismo archivo: si ya se importó, cada fila dirá que ya existe un activo con ese código\.$/,
+      /^No se pudo confirmar que se importó el archivo\. .* Antes de intentarlo de nuevo, revise otra vez el mismo archivo: si ya se importó, cada fila dirá que ya existe un activo con ese código\.$/,
       String(status),
     );
     // A review writes nothing, so there is nothing to find out.

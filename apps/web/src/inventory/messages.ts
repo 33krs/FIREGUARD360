@@ -688,7 +688,7 @@ export function sheetProblem(error: unknown, action: SheetAction): string {
     return `${not}. ${serverProblem(error)}`;
   // Anything else may hide that it was done. Another review tells: the codes
   // of an imported file are taken.
-  return `No se pudo confirmar que se importó el archivo. ${serverProblem(error)} Para saberlo, revise de nuevo el mismo archivo: si ya se importó, cada fila dirá que ya existe un activo con ese código.`;
+  return `No se pudo confirmar que se importó el archivo. ${serverProblem(error)} Antes de intentarlo de nuevo, revise otra vez el mismo archivo: si ya se importó, cada fila dirá que ya existe un activo con ese código.`;
 }
 
 /** What is said when the template was asked for and did not come. */
