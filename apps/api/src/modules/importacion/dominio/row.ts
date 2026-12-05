@@ -61,11 +61,16 @@ export const MAX_CELL_TEXT = 2_000;
 /** The value of a cell, or undefined when it cannot be one. */
 type Reader<Value> = (cell: Cell) => Value | undefined;
 
-/** Text, or a whole number as it is written: a spreadsheet makes `1001` one. */
+/**
+ * Text, or a whole number as it is written: a spreadsheet makes `1001` one. A
+ * text with a NUL, which the database refuses, is none.
+ */
 const text: Reader<string> = (cell) => {
   if (typeof cell === "number")
     return Number.isSafeInteger(cell) ? String(cell) : undefined;
-  return typeof cell === "string" && cell.length <= MAX_CELL_TEXT
+  return typeof cell === "string" &&
+    cell.length <= MAX_CELL_TEXT &&
+    !cell.includes("\u0000")
     ? cell.trim()
     : undefined;
 };

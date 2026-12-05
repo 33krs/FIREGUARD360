@@ -368,6 +368,26 @@ test("the codes and the RUT the rows name are the ones to look up", () => {
   });
 });
 
+test("only what can be a code is looked up", () => {
+  // A control character or half of a character is in no code.
+  const read = [
+    cells({ codigo: "a\u0001b", ubicacion: null, contenedor_codigo: "C 1" }),
+    cells({ codigo: "\ud800", ubicacion: null, contenedor_codigo: " C-2 " }),
+  ].map((one, at) => rowRules.readRow({ row: at + 2, cells: one }));
+  assert.deepEqual(plain(checks.namedBy(read)).codes, ["C-2"]);
+  assert.deepEqual(
+    plain(checks.checkRows(read, existing()).errors).map(
+      ({ row, column, reason }) => [row, column, reason],
+    ),
+    [
+      [2, "codigo", "invalid"],
+      [2, "contenedor_codigo", "invalid"],
+      [3, "codigo", "invalid"],
+      [3, "contenedor_codigo", "unknown_cart"],
+    ],
+  );
+});
+
 class NotAnInventoryManager extends Error {}
 
 /** The use case over a transaction that only keeps what was asked of it. */

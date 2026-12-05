@@ -55,9 +55,11 @@ export interface CheckedSheet {
 /** The codes and the RUT the rows name, to look them up. */
 export function namedBy(rows: readonly ReadRow[]) {
   return {
+    // Only what can be a code: anything else is the code of no asset, and the
+    // database refuses some of it.
     codes: rows
       .flatMap(({ fields, cart }) => [fields.code, cart])
-      .filter((code): code is string => typeof code === "string"),
+      .flatMap((code) => assetValues({ code })?.code ?? []),
     ruts: rows.flatMap(({ rut }) => rut ?? []),
   };
 }

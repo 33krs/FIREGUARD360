@@ -499,6 +499,24 @@ const error = (at, column, reason) => ({ row: at, column, reason });
         [201, 201, 201, 200, 202],
       );
 
+      // --- A NUL, which the database refuses, is an error of its cell.
+      const nul = [
+        row("a_x0000_b", { nombre: "Hacha" }),
+        inside("Z-1", "a_x0000_b"),
+        row("Z-2", { nombre: "a_x0000_b", categoria: "a_x0000_b" }),
+      ];
+      const nulErrors = [
+        error(2, "codigo", "invalid"),
+        error(3, "contenedor_codigo", "invalid"),
+        error(4, "nombre", "invalid"),
+        error(4, "categoria", "invalid"),
+      ];
+      await nothingChanged(async () => {
+        assert.deepEqual((await review(nul)).errors, nulErrors);
+        const refused = await answers(await importing(nul), 409);
+        assert.deepEqual(refused.errors, nulErrors);
+      });
+
       // --- S3.10, S4.9: 1,000 rows, and the retry of what is done.
       const many = Array.from({ length: 1000 }, (_, at) => {
         if (at < 10)

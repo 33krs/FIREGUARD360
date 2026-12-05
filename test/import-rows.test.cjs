@@ -356,6 +356,22 @@ test("a category, a place or a RUT that cannot be one is invalid", () => {
   ]);
 });
 
+test("no column takes a NUL, which the database refuses", () => {
+  for (const column of COLUMNS) {
+    const given = { [column]: "a\u0000b" };
+    // In a place or inside a cart, never both.
+    if (column === "contenedor_codigo") given.ubicacion = null;
+    const found = read({ ...full, ...given });
+    assert.deepEqual(
+      found.errors.map((error) => [error.column, error.reason]),
+      [[column, "invalid"]],
+      column,
+    );
+    // Nothing of it goes on to be looked up or stored.
+    assert.doesNotMatch(JSON.stringify(found), /\\u0000/, column);
+  }
+});
+
 test("errors are ordered by row and then by the column order of the template", () => {
   const error = (row, column, reason = "invalid") => ({ row, column, reason });
   assert.deepEqual(

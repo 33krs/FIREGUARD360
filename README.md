@@ -639,7 +639,7 @@ cumple las reglas de uno creado en la pantalla, y cada asignación, las de una
 hecha a mano, sin fecha de devolución ni nota. Un código que sea un número se lee
 como sus dígitos; para conservar ceros iniciales, la celda debe ser de texto. Las
 fórmulas no se calculan: se lee el resultado que el archivo trae guardado, o
-nada.
+nada. Un valor con caracteres de control no se guarda: es `invalid`.
 
 `errors` trae todos los errores de todas las filas, ordenados por fila y por
 columna, como `{ "row", "column", "reason" }`; `row` es el número de la fila en la
