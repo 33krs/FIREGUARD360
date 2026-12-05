@@ -272,6 +272,18 @@ const TAKEN = "Ya existe un activo con ese código.";
     await gone(importing());
     await fits();
 
+    // A long header without spaces is repeated without widening the page.
+    const LONG =
+      "fecha_de_la_ultima_mantencion_preventiva_realizada_en_el_cuartel";
+    await choose(
+      sheet([asset("X-1")], ["codigo", "nombre", "categoria", "estado", LONG]),
+    );
+    await leaves(page.getByRole("alert"));
+    await review().click();
+    await alerts(`${NOT_REVIEWED}: tiene columnas que no se reconocen`);
+    await gone(importing());
+    await fits();
+
     // --- E-02: every error of every row, and nothing created.
     const before = await count();
     await choose(

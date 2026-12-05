@@ -37,6 +37,15 @@ import {
   type RowError,
 } from "./sheet.ts";
 
+/** A refusal can repeat a header of the file, with no space to break at. */
+function Refusal({ message }: { message: string }) {
+  return (
+    <div className="wrap-anywhere">
+      <Problem message={message} />
+    </div>
+  );
+}
+
 /** The workbook to fill in, offered to be saved once asked for. */
 function TemplateDownload() {
   const client = useQueryClient();
@@ -270,7 +279,7 @@ export function ImportPage() {
         </Button>
       </form>
       {review.error && (
-        <Problem message={sheetProblem(review.error, "review")} />
+        <Refusal message={sheetProblem(review.error, "review")} />
       )}
       {reviewed &&
         (reviewed.errors.length ? (
@@ -304,10 +313,10 @@ export function ImportPage() {
           />
         ) : // With the review gone, so is the button that was pressed.
         holds ? (
-          <Problem message={sheetProblem(failed, "import")} />
+          <Refusal message={sheetProblem(failed, "import")} />
         ) : (
           <Taken key={creation.submittedAt}>
-            <Problem message={sheetProblem(failed, "import")} />
+            <Refusal message={sheetProblem(failed, "import")} />
           </Taken>
         ))}
       {creation.data && (
