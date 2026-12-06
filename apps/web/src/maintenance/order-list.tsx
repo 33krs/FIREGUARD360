@@ -55,9 +55,7 @@ export function OrderList({
       {done && <Notice key={done.number} message={done.message} />}
       {lost && <Problem message={problem.message} />}
       {orders.length === 0 ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {empty}
-        </p>
+        <p className="text-sm text-muted-foreground">{empty}</p>
       ) : (
         <ul className="w-full divide-y rounded-lg border">
           {orders.map((order) => (
