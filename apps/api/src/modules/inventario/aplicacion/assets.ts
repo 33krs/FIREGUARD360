@@ -5,6 +5,7 @@ import type {
 import { recordAudit, recordAudits, type AuditEntry } from "../../auditoria";
 import {
   hasOpenWorkOrder,
+  hasInspections,
   hasWorkOrders,
   openOrderForNewAsset,
 } from "../../mantenciones";
@@ -102,6 +103,15 @@ export class AssetAssigned extends Error {
 export class AssetHasMovements extends Error {
   constructor() {
     super("An asset with movements cannot be deleted: it stays in the history");
+  }
+}
+
+/** An asset with inspections stays in the history: it is not a mistake. */
+export class AssetHasInspections extends Error {
+  constructor() {
+    super(
+      "An asset with inspections cannot be deleted: it stays in the history",
+    );
   }
 }
 
@@ -1036,6 +1046,7 @@ export async function deleteAsset(
         );
       if (await hasMovements(tx, assetId)) throw new AssetHasMovements();
       if (await hasWorkOrders(tx, assetId)) throw new AssetHasWorkOrders();
+      if (await hasInspections(tx, assetId)) throw new AssetHasInspections();
       if (await hasContents(tx, assetId))
         throw new CartHasContents(
           "A cart with contents cannot be deleted until it is empty",

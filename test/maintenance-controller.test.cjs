@@ -18,6 +18,7 @@ const { canonicalOrganizationId } = load("common/organization-scope.ts", {
 const refusals = load(`${MODULE}/aplicacion/refusals.ts`);
 
 class NotAMaintenanceManager extends Error {}
+class NotAnInspector extends Error {}
 
 const SESSION_ACCOUNT = Symbol("session");
 const REQUEST_ORGANIZATION = Symbol("organization");
@@ -36,13 +37,15 @@ const identidad = {
 const httpRefusals = load(`${MODULE}/http/refusals.ts`, {
   "@nestjs/common": nest,
   "../../identidad": identidad,
-  "../../organizaciones": { NotAMaintenanceManager },
+  "../../organizaciones": { NotAMaintenanceManager, NotAnInspector },
   "../../../common/organization-scope": { canonicalOrganizationId },
   "../aplicacion/refusals": refusals,
 });
 
 const plan = { id: "p1", name: "Plan" };
 const order = { id: "o1", status: "open" };
+const checklist = { categoryId: "c1", version: 1, items: [] };
+const inspection = { id: "i1", outcome: "APROBADA" };
 
 /** Application functions that record their input and fail on request. */
 function application() {
@@ -69,6 +72,18 @@ function application() {
     listOrders: answer("listOrders", { orders: [order], nextCursor: null }),
     readOrder: answer("readOrder", order),
   };
+  const checklists = {
+    getChecklist: answer("getChecklist", checklist),
+    replaceChecklist: answer("replaceChecklist", checklist),
+  };
+  const inspections = {
+    recordInspection: answer("recordInspection", inspection),
+    listInspections: answer("listInspections", {
+      inspections: [inspection],
+      nextCursor: null,
+    }),
+    readInspection: answer("readInspection", inspection),
+  };
   const common = {
     "@nestjs/common": nest,
     "../../identidad": identidad,
@@ -87,7 +102,17 @@ function application() {
     ...common,
     "../aplicacion/orders": orders,
   });
+  const checklistsLoaded = load(`${MODULE}/http/checklist-controller.ts`, {
+    ...common,
+    "../aplicacion/checklists": checklists,
+  });
+  const inspectionsLoaded = load(`${MODULE}/http/inspection-controller.ts`, {
+    ...common,
+    "../aplicacion/inspections": inspections,
+  });
   return {
+    checklists: new checklistsLoaded.ChecklistController({}),
+    inspections: new inspectionsLoaded.InspectionController({}),
     orders: new ordersLoaded.OrderController({}),
     plans: new loaded.PlanController({}),
     due: new dueLoaded.DueController({}),
@@ -315,13 +340,14 @@ test("S2: the orders are read for the organization the guard allowed, and not ca
 });
 
 test("S8: managing takes maintenance:manage, and reading takes read", () => {
-  const { plans, due, orders } = application();
+  const { plans, due, orders, checklists, inspections } = application();
   for (const handler of [
     plans.create,
     plans.update,
     orders.create,
     orders.complete,
     orders.cancel,
+    checklists.replace,
   ])
     assert.equal(
       Reflect.getMetadata("permission", handler),
@@ -333,8 +359,148 @@ test("S8: managing takes maintenance:manage, and reading takes read", () => {
     due.list,
     orders.list,
     orders.read,
+    checklists.read,
+    inspections.list,
+    inspections.read,
   ])
     assert.equal(Reflect.getMetadata("permission", handler), "read");
+  // An operator inspects without managing maintenance.
+  assert.equal(
+    Reflect.getMetadata("permission", inspections.record),
+    "inspection:record",
+  );
+});
+
+test("S3: a checklist is set for the category of the route, by the account of the session, and answers 200", async () => {
+  const { checklists, calls } = application();
+  const fields = { items: [{ text: "Presión", critical: true }] };
+  assert.deepEqual(
+    plain(
+      await checklists.replace(
+        ID.toUpperCase(),
+        { ...fields, organizationId: "other" },
+        request,
+        JSON_TYPE,
+        ORIGIN,
+      ),
+    ),
+    { checklist },
+  );
+  assert.deepEqual(calls, [
+    [
+      "replaceChecklist",
+      {
+        ...who,
+        categoryId: ID,
+        fields: { ...fields, organizationId: "other" },
+      },
+    ],
+  ]);
+  assert.equal(Reflect.getMetadata("__httpCode__", checklists.replace), 200);
+  // It checks the request before using it.
+  const bad = (type, origin, data, target = ID, from = request) =>
+    checklists.replace(target, data, from, type, origin);
+  await assert.rejects(bad(JSON_TYPE, undefined, fields), status(403));
+  await assert.rejects(
+    bad(JSON_TYPE, "https://evil.test", fields),
+    status(403),
+  );
+  await assert.rejects(bad("text/plain", ORIGIN, fields), status(415));
+  await assert.rejects(
+    bad(JSON_TYPE, ORIGIN, "text"),
+    status(400, "Invalid request"),
+  );
+  await assert.rejects(bad(JSON_TYPE, ORIGIN, fields, ID, {}), status(403));
+  await assert.rejects(bad(JSON_TYPE, ORIGIN, fields, "nope"), status(404));
+  assert.equal(calls.length, 1);
+});
+
+test("S3: a checklist is read for the organization the guard allowed, and not cached", async () => {
+  const { checklists, calls } = application();
+  assert.deepEqual(plain(await checklists.read(ID.toUpperCase(), request)), {
+    checklist,
+  });
+  assert.deepEqual(calls, [["getChecklist", "org-1", ID]]);
+  assert.deepEqual(plain(Reflect.getMetadata("__headers__", checklists.read)), [
+    { name: "Cache-Control", value: "no-store" },
+  ]);
+  await assert.rejects(checklists.read(ID, {}), status(403));
+  await assert.rejects(checklists.read("nope", request), status(404));
+});
+
+test("S7.4, S7.5: an inspection is signed by the account of the session, for the organization the guard allowed", async () => {
+  const { inspections, calls } = application();
+  const fields = { operationId: ID, assetId: ID, version: 1, results: [] };
+  assert.deepEqual(
+    plain(
+      await inspections.record(
+        { ...fields, actorAccountId: "other", inspectorRole: "Administrador" },
+        request,
+        JSON_TYPE,
+        ORIGIN,
+      ),
+    ),
+    { inspection },
+  );
+  assert.deepEqual(calls, [
+    [
+      "recordInspection",
+      {
+        ...who,
+        fields: {
+          ...fields,
+          actorAccountId: "other",
+          inspectorRole: "Administrador",
+        },
+      },
+    ],
+  ]);
+  // The default answer of a new thing, 201, is left alone.
+  assert.equal(
+    Reflect.getMetadata("__httpCode__", inspections.record),
+    undefined,
+  );
+  for (const origin of [undefined, "https://evil.test"])
+    await assert.rejects(
+      inspections.record(fields, request, JSON_TYPE, origin),
+      status(403),
+    );
+  await assert.rejects(
+    inspections.record(fields, request, "text/plain", ORIGIN),
+    status(415),
+  );
+  await assert.rejects(
+    inspections.record(null, request, JSON_TYPE, ORIGIN),
+    status(400, "Invalid request"),
+  );
+  await assert.rejects(
+    inspections.record(fields, {}, JSON_TYPE, ORIGIN),
+    status(403),
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("S7.4: the inspections are read for the organization the guard allowed, and not cached", async () => {
+  const { inspections, calls } = application();
+  const query = { assetId: ID };
+  assert.deepEqual(plain(await inspections.list(request, query)), {
+    inspections: [inspection],
+    nextCursor: null,
+  });
+  assert.deepEqual(plain(await inspections.read(ID.toUpperCase(), request)), {
+    inspection,
+  });
+  assert.deepEqual(calls, [
+    ["listInspections", "org-1", query],
+    ["readInspection", "org-1", ID],
+  ]);
+  for (const handler of [inspections.list, inspections.read])
+    assert.deepEqual(plain(Reflect.getMetadata("__headers__", handler)), [
+      { name: "Cache-Control", value: "no-store" },
+    ]);
+  await assert.rejects(inspections.list({}, {}), status(403));
+  await assert.rejects(inspections.read(ID, {}), status(403));
+  await assert.rejects(inspections.read("nope", request), status(404));
 });
 
 test("maintenance refusals become 400, 403, 404 and 409 with the reason", async () => {
@@ -347,8 +513,10 @@ test("maintenance refusals become 400, 403, 404 and 409 with the reason", async 
   };
   await fails(new refusals.InvalidMaintenance(), 400, "Invalid request");
   await fails(new NotAMaintenanceManager(), 403, "Forbidden");
+  await fails(new NotAnInspector(), 403, "Forbidden");
   for (const missing of [
     new refusals.PlanNotFound(),
+    new refusals.InspectionNotFound(),
     new refusals.OrderNotFound(),
     new refusals.MaintenanceAssetNotFound(),
     new refusals.MaintenanceCategoryNotFound(),

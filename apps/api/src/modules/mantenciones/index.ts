@@ -2,6 +2,7 @@
 export { MaintenanceModule } from "./http/maintenance-module";
 // What the modules above keep an asset's state in step with its orders with.
 export {
+  hasInspections,
   hasOpenWorkOrder,
   hasWorkOrders,
   openOrderForNewAsset,

@@ -74,10 +74,11 @@ const stored = (id, record = {}, organizationId = "org-1") => ({
   ...record,
 });
 
-function service({ orders = [], assets = [] } = {}) {
+function service({ orders = [], assets = [], inspections = [] } = {}) {
   const fake = fakeDatabase(
     {
       workOrder: orders,
+      inspection: inspections,
       maintenancePlan: [
         plan(PLAN),
         plan(ARCHIVED, { active: false }),
@@ -709,6 +710,24 @@ test("S6, S7.6: whether an asset has orders, and whether one is open, is asked o
     // A closed order is history that stays, but it is not open.
     assert.equal(await hasOpenWorkOrder(tx, OTHER), false);
     assert.equal(await hasOpenWorkOrder(tx, RETIRED), false);
+  });
+});
+
+test("S7.6: whether an asset has inspections is asked of its inspections only, and they are history that stays", async () => {
+  const { db, hasInspections, hasWorkOrders, modules } = service({
+    inspections: [
+      { id: "i1", organizationId: "org-1", assetId: ASSET },
+      { id: "i2", organizationId: "org-2", assetId: OTHER },
+    ],
+  });
+  const { inOrganization } = modules["../../../common/organization-scope"];
+  await inOrganization(db, "org-1", async (tx) => {
+    assert.equal(await hasInspections(tx, ASSET), true);
+    // Another organization's inspection is not seen, and one that opened no
+    // order leaves the asset without orders.
+    assert.equal(await hasInspections(tx, OTHER), false);
+    assert.equal(await hasInspections(tx, RETIRED), false);
+    assert.equal(await hasWorkOrders(tx, ASSET), false);
   });
 });
 

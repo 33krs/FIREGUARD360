@@ -380,8 +380,9 @@ cambios.
   página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
   baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
   Tampoco un carro con contenido, hasta vaciarlo (409), ni un activo con algún
-  movimiento (409) o alguna orden de trabajo, abierta o cerrada (409): queda en
-  el historial, y la salida es darlo de baja. La auditoría registra
+  movimiento (409), alguna orden de trabajo, abierta o cerrada (409), o alguna
+  inspección (409), aunque no haya abierto una orden: queda en el historial, y la
+  salida es darlo de baja. La auditoría registra
   `asset.deleted` con el activo tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
@@ -558,6 +559,56 @@ mantención sin que lo devuelvan.
   `id`, `kind`, `status`, `assetId`, `assetCode`, `assetName`, `planId`,
   `planName`, `reason`, `doneOn`, `openedAt` y `closedAt`; quién la abrió y quién
   la cerró se guarda y se audita, pero no se responde.
+
+Cada categoría puede tener una pauta de inspección: una lista de 1 a 50 ítems,
+en el orden en que se revisan, cada uno con su texto (hasta 200 caracteres) y si
+es crítico.
+
+- `GET maintenance/checklists/:categoryId` responde `{ "checklist": { ... } }`, con
+  `categoryId`, `version`, `items` (cada uno `text` y `critical`) y `updatedAt`, o
+  `{ "checklist": null }` si la categoría no tiene pauta. Lleva
+  `Cache-Control: no-store`. Una categoría que no es de la organización responde 404.
+- `PUT maintenance/checklists/:categoryId` fija la pauta con `items` y reemplaza la
+  anterior completa; exige `maintenance:manage`. La primera vez es la versión 1 y
+  cada reemplazo suma uno. Reemplazarla no cambia ninguna inspección ya hecha,
+  porque cada una guarda su propia copia de los ítems.
+
+Una inspección es de un activo y se hace contra la pauta de su categoría. La
+registra quien tiene `inspection:record` (`Administrador`, `EncargadoMaterial` y
+`Operador`), y el permiso se vuelve a comprobar al guardar. No se inspecciona un
+activo `DE_BAJA` (409, `asset_decommissioned`) ni uno cuya categoría no tiene pauta
+(409, `no_checklist`).
+
+- `POST maintenance/inspections` registra una inspección. El cuerpo lleva
+  `operationId` (un UUID del cliente: reenviarlo no repite la inspección, y otro
+  activo u otra cuenta con el mismo responde 409, `operation_reused`), `assetId`,
+  `version` (la de la pauta que se leyó; si cambió responde 409,
+  `checklist_changed`) y `results`, uno por ítem y en el mismo orden, cada uno con
+  `answer` (`CUMPLE`, `NO_CUMPLE` o `NO_APLICA`) y `note` (hasta 500 caracteres;
+  obligatoria si no cumple). Responde 201 con `{ "inspection": { ... } }`. Si un
+  ítem crítico no cumple, la inspección queda `REPROBADA` y, en la misma
+  operación, el activo pasa a `EN_MANTENCION` y se abre una orden correctiva que
+  nombra los ítems fallidos (`correctiveOrderId`); si el activo ya estaba en
+  mantención, se abre igual. Un ítem no crítico que no cumple queda en los
+  resultados y no abre nada.
+- `GET maintenance/inspections` responde `{ "inspections": [...], "nextCursor": ... }`,
+  de a 50, de la más reciente a la más antigua; filtra por `assetId` y `cursor` es
+  el `nextCursor` anterior. `GET maintenance/inspections/:inspectionId` responde
+  `{ "inspection": { ... } }`. Ambas llevan `Cache-Control: no-store`.
+
+Una inspección responde `id`, `assetId`, `assetCode`, `assetName`, `outcome`
+(`APROBADA` o `REPROBADA`), `results` (una copia de los ítems de ese día, con
+`text`, `critical`, `answer` y `note`), `correctiveOrderId` y `signature`: el rol
+que tenía la cuenta al firmar, la hora del servidor (`signedAt`) y el nombre de la
+persona vinculada a la cuenta (`name`), que se lee al responder y no se copia en
+la inspección, de modo que puede anonimizarse; si no hay persona vinculada, es
+`null`. Una inspección no se modifica ni se borra, ni siquiera con el rol de la
+API. La firma manuscrita en pantalla queda para la fase 3.
+
+La auditoría registra `checklist.replaced` con la categoría, la versión y cuántos
+ítems hay y cuántos son críticos, y `inspection.recorded` con el activo, el
+resultado y la orden que abrió, nunca los textos ni las notas, que son texto
+libre; la orden correctiva se registra como `work_order.opened`.
 
 La auditoría registra `maintenance_plan.created` y `maintenance_plan.updated`
 con lo que cubre el plan, el intervalo, la fecha y si está activo, nunca su
