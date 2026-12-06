@@ -5,9 +5,10 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { REQUEST_ORGANIZATION, SESSION_ACCOUNT } from "../../identidad";
-import { NotAMaintenanceManager } from "../../organizaciones";
+import { NotAMaintenanceManager, NotAnInspector } from "../../organizaciones";
 import { canonicalOrganizationId as canonicalUuid } from "../../../common/organization-scope";
 import {
+  InspectionNotFound,
   InvalidMaintenance,
   MaintenanceAssetNotFound,
   MaintenanceCategoryNotFound,
@@ -23,11 +24,16 @@ export interface OrganizationRequest {
 
 /** What the use cases refuse, as the API answers it. */
 export function refusal(error: unknown): unknown {
-  if (error instanceof NotAMaintenanceManager) return new ForbiddenException();
+  if (
+    error instanceof NotAMaintenanceManager ||
+    error instanceof NotAnInspector
+  )
+    return new ForbiddenException();
   if (error instanceof InvalidMaintenance)
     return new BadRequestException("Invalid request");
   if (
     error instanceof PlanNotFound ||
+    error instanceof InspectionNotFound ||
     error instanceof OrderNotFound ||
     error instanceof MaintenanceAssetNotFound ||
     error instanceof MaintenanceCategoryNotFound
