@@ -42,6 +42,7 @@ const httpRefusals = load(`${MODULE}/http/refusals.ts`, {
 });
 
 const plan = { id: "p1", name: "Plan" };
+const order = { id: "o1", status: "open" };
 
 /** Application functions that record their input and fail on request. */
 function application() {
@@ -61,6 +62,13 @@ function application() {
     readPlan: answer("readPlan", plan),
   };
   const due = { listDue: answer("listDue", [{ planId: "p1" }]) };
+  const orders = {
+    createOrder: answer("createOrder", order),
+    completeOrder: answer("completeOrder", order),
+    cancelOrder: answer("cancelOrder", order),
+    listOrders: answer("listOrders", { orders: [order], nextCursor: null }),
+    readOrder: answer("readOrder", order),
+  };
   const common = {
     "@nestjs/common": nest,
     "../../identidad": identidad,
@@ -75,7 +83,12 @@ function application() {
     ...common,
     "../aplicacion/due": due,
   });
+  const ordersLoaded = load(`${MODULE}/http/order-controller.ts`, {
+    ...common,
+    "../aplicacion/orders": orders,
+  });
   return {
+    orders: new ordersLoaded.OrderController({}),
     plans: new loaded.PlanController({}),
     due: new dueLoaded.DueController({}),
     calls,
@@ -186,14 +199,141 @@ test("S7.3: what is due is read for the organization the guard allowed, and not 
   await assert.rejects(due.list({}), status(403));
 });
 
+test("S2: an order is opened for the organization the guard allowed, by the account of the session", async () => {
+  const { orders, calls } = application();
+  const fields = { kind: "corrective", assetId: ID, reason: "Pierde presión" };
+  assert.deepEqual(
+    plain(
+      await orders.create(
+        { ...fields, organizationId: "other", actorAccountId: "other" },
+        request,
+        JSON_TYPE,
+        ORIGIN,
+      ),
+    ),
+    { order },
+  );
+  assert.deepEqual(calls, [
+    [
+      "createOrder",
+      {
+        ...who,
+        fields: { ...fields, organizationId: "other", actorAccountId: "other" },
+      },
+    ],
+  ]);
+  assert.equal(Reflect.getMetadata("__httpCode__", orders.create), undefined);
+});
+
+test("S2: an order is carried out with the identifier of the route, and answers 200", async () => {
+  const { orders, calls } = application();
+  assert.deepEqual(
+    plain(
+      await orders.complete(
+        ID.toUpperCase(),
+        { doneOn: "2026-12-01" },
+        request,
+        JSON_TYPE,
+        ORIGIN,
+      ),
+    ),
+    { order },
+  );
+  assert.deepEqual(calls, [
+    [
+      "completeOrder",
+      { ...who, orderId: ID, fields: { doneOn: "2026-12-01" } },
+    ],
+  ]);
+  assert.equal(Reflect.getMetadata("__httpCode__", orders.complete), 200);
+});
+
+test("S2: an order is cancelled with no body, and answers 200", async () => {
+  const { orders, calls } = application();
+  assert.deepEqual(
+    plain(await orders.cancel(ID.toUpperCase(), request, ORIGIN)),
+    { order },
+  );
+  assert.deepEqual(calls, [["cancelOrder", { ...who, orderId: ID }]]);
+  assert.equal(Reflect.getMetadata("__httpCode__", orders.cancel), 200);
+});
+
+test("S2: changing an order checks the request before using it", async () => {
+  const { orders, calls } = application();
+  const fields = { kind: "corrective", assetId: ID, reason: "x" };
+  const create = (...inputs) => orders.create(...inputs);
+  const complete = (...inputs) => orders.complete(ID, ...inputs);
+  for (const send of [create, complete]) {
+    for (const origin of [undefined, "https://evil.test"])
+      await assert.rejects(
+        send(fields, request, JSON_TYPE, origin),
+        status(403),
+      );
+    for (const type of [undefined, "text/plain"])
+      await assert.rejects(send(fields, request, type, ORIGIN), status(415));
+    for (const data of [undefined, "text", null])
+      await assert.rejects(
+        send(data, request, JSON_TYPE, ORIGIN),
+        status(400, "Invalid request"),
+      );
+    await assert.rejects(send(fields, {}, JSON_TYPE, ORIGIN), status(403));
+  }
+  for (const origin of [undefined, "https://evil.test"])
+    await assert.rejects(orders.cancel(ID, request, origin), status(403));
+  await assert.rejects(orders.cancel(ID, {}, ORIGIN), status(403));
+  for (const nameless of ["nope", ""]) {
+    await assert.rejects(
+      orders.complete(nameless, {}, request, JSON_TYPE, ORIGIN),
+      status(404),
+    );
+    await assert.rejects(orders.cancel(nameless, request, ORIGIN), status(404));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("S2: the orders are read for the organization the guard allowed, and not cached", async () => {
+  const { orders, calls } = application();
+  const query = { status: "open", assetId: ID };
+  assert.deepEqual(plain(await orders.list(request, query)), {
+    orders: [order],
+    nextCursor: null,
+  });
+  assert.deepEqual(plain(await orders.read(ID.toUpperCase(), request)), {
+    order,
+  });
+  assert.deepEqual(calls, [
+    ["listOrders", "org-1", query],
+    ["readOrder", "org-1", ID],
+  ]);
+  for (const handler of [orders.list, orders.read])
+    assert.deepEqual(plain(Reflect.getMetadata("__headers__", handler)), [
+      { name: "Cache-Control", value: "no-store" },
+    ]);
+  await assert.rejects(orders.list({}, query), status(403));
+  await assert.rejects(orders.read(ID, {}), status(403));
+  await assert.rejects(orders.read("nope", request), status(404));
+});
+
 test("S8: managing takes maintenance:manage, and reading takes read", () => {
-  const { plans, due } = application();
-  for (const handler of [plans.create, plans.update])
+  const { plans, due, orders } = application();
+  for (const handler of [
+    plans.create,
+    plans.update,
+    orders.create,
+    orders.complete,
+    orders.cancel,
+  ])
     assert.equal(
       Reflect.getMetadata("permission", handler),
       "maintenance:manage",
     );
-  for (const handler of [plans.list, plans.read, due.list])
+  for (const handler of [
+    plans.list,
+    plans.read,
+    due.list,
+    orders.list,
+    orders.read,
+  ])
     assert.equal(Reflect.getMetadata("permission", handler), "read");
 });
 

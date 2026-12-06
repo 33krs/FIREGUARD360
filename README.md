@@ -509,9 +509,45 @@ sumar meses se detiene a fin de mes, así que 31/01 más un mes es 28/02.
   `America/Santiago` (hoy no está atrasado). Va ordenada de la fecha más
   próxima a la más lejana, y lleva `Cache-Control: no-store`.
 
+Una orden de trabajo es de un activo y es preventiva, de un plan, o correctiva,
+con un motivo. Queda abierta hasta que se marca realizada o anulada, y entonces es
+definitiva: la base de datos no deja cambiarla. Mientras un activo tiene una orden
+abierta está `EN_MANTENCION`, y al cerrar la última vuelve a `OPERATIVO`; quién lo
+tiene asignado es independiente, así que un activo asignado puede entrar en
+mantención sin que lo devuelvan.
+
+- `POST maintenance/orders` abre una orden. El cuerpo lleva `kind` (`preventive` o
+  `corrective`) y `assetId`; una preventiva lleva además `planId` y una correctiva
+  `reason`, de 1 a 500 caracteres como el motivo de una baja. Responde 201 con
+  `{ "order": { ... } }` y el activo pasa a `EN_MANTENCION`. Con `doneOn`, un día
+  `AAAA-MM-DD` de hoy o anterior (según `America/Santiago`; uno futuro responde
+  400), se registra directo como realizada, para la historia o para una mantención
+  rápida como un cambio de aceite: el estado del activo no cambia, porque la orden
+  nunca estuvo abierta. No hay orden para un activo `DE_BAJA` (409,
+  `asset_decommissioned`), de un plan archivado (409, `plan_archived`) ni de un plan
+  que no cubre el activo (409, `asset_not_covered`).
+- `POST maintenance/orders/:orderId/complete` la marca realizada el día `doneOn`
+  del cuerpo, o hoy en `America/Santiago` si no se envía; no puede ser futuro
+  (400). Una orden preventiva realizada mueve la próxima fecha de su plan para ese
+  activo. Una orden ya cerrada responde 409 (`order_closed`).
+- `POST maintenance/orders/:orderId/cancel`, sin cuerpo, la anula: no mueve la
+  próxima fecha de ningún plan. Una orden ya cerrada responde 409
+  (`order_closed`).
+- `GET maintenance/orders` responde `{ "orders": [...], "nextCursor": ... }`, de a
+  50, de la más reciente a la más antigua. Filtra por `status` (`open`, `done` o
+  `cancelled`), `assetId` y `planId`; `cursor` es el `nextCursor` de la página
+  anterior, y `null` indica la última. `GET maintenance/orders/:orderId` responde
+  `{ "order": { ... } }`. Ambas llevan `Cache-Control: no-store`. Una orden responde
+  `id`, `kind`, `status`, `assetId`, `assetCode`, `assetName`, `planId`,
+  `planName`, `reason`, `doneOn`, `openedAt` y `closedAt`; quién la abrió y quién
+  la cerró se guarda y se audita, pero no se responde.
+
 La auditoría registra `maintenance_plan.created` y `maintenance_plan.updated`
 con lo que cubre el plan, el intervalo, la fecha y si está activo, nunca su
-nombre, que es texto libre; `changed` nombra los campos que cambiaron.
+nombre, que es texto libre; `changed` nombra los campos que cambiaron. Para las
+órdenes registra `work_order.opened`, `work_order.done` y `work_order.cancelled`
+con el activo, el tipo, el plan y el estado en que quedó el activo, nunca el
+motivo; una orden registrada ya realizada solo tiene `work_order.done`.
 
 `GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
 organización: exige una sesión válida y responde `organizationId` y `assetId`
