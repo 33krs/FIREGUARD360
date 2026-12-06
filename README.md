@@ -886,8 +886,9 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
 - Lugares, en árbol: `lugares`, `lugares/nuevo` y `lugares/:placeId/editar`.
 - Personas, las que reciben material: `personas`, `personas/nueva` y
   `personas/:personId/editar`.
-- Mantenciones: `mantenciones` (lo pendiente), `mantenciones/planes`,
-  `mantenciones/planes/nuevo` y `mantenciones/planes/:planId/editar`.
+- Mantenciones: `mantenciones` (lo pendiente), `mantenciones/ordenes`,
+  `mantenciones/planes`, `mantenciones/planes/nuevo` y
+  `mantenciones/planes/:planId/editar`.
 
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin
@@ -1040,16 +1041,18 @@ la API nueva rechaza.
 
 ### Mantenciones
 
-«Mantenciones», en el menú del inventario, abre `mantenciones`, con dos pantallas
-que se alternan arriba: «Pendientes» y «Planes». Todos los roles que pueden leer
-las ven; solo `Administrador` y `EncargadoMaterial` (permiso `maintenance:manage`)
-ven «Nuevo plan» y «Editar», y con otro rol esas direcciones muestran «Sin
+«Mantenciones», en el menú del inventario, abre `mantenciones`, con tres pantallas
+que se alternan arriba: «Pendientes», «Órdenes» y «Planes». Todos los roles que
+pueden leer las ven; solo `Administrador` y `EncargadoMaterial` (permiso
+`maintenance:manage`) ven «Nuevo plan», «Editar» y los botones que cambian
+órdenes, y con otro rol las direcciones de los formularios muestran «Sin
 permiso». La API comprueba el rol de nuevo al guardar.
 
-«Pendientes» lista, en «Vencidas» y «Por vencer», cada activo de cada plan activo
-con el día en que vence y cuándo se hizo por última vez, con un enlace al activo.
-La API la calcula al pedirla: no se guarda nada ni se abren órdenes solas, y un
-activo dado de baja no aparece. «Planes» lista todos, también los archivados.
+«Pendientes» tiene las «Órdenes abiertas» y, debajo, lo que vence: en «Vencidas»
+y «Por vencer», cada activo de cada plan activo con el día en que vence y cuándo
+se hizo por última vez, con un enlace al activo. La API lo calcula al pedirlo: no
+se guarda nada ni se abren órdenes solas, y un activo dado de baja no aparece.
+«Planes» lista todos, también los archivados.
 
 Un plan lleva nombre, lo que cubre, cada cuánto se repite (de 1 a 1.200 meses o
 de 1 a 36.500 días) y la «Primera fecha», el día en que vence para un activo al
@@ -1062,6 +1065,38 @@ la API. Editar envía solo lo que cambió, y avisa si no cambió nada. Desmarcar
 formularios dicen antes de enviar lo que falta y llevan el foco al primer campo
 marcado, y los rechazos de la API se dicen con su razón; una prueba lee del código
 de la API la razón del activo dado de baja y las reglas de un plan.
+
+Una orden es preventiva, de un plan, o correctiva, con el motivo por el que se
+necesitó. Está abierta hasta que se marca realizada o se anula, y entonces queda
+cerrada para siempre. Un activo está «En mantención» solo mientras tiene una
+orden abierta: al cerrar la última vuelve a «Operativo». El estado se elige solo
+al crear un activo (uno creado «En mantención» recibe su orden) y la edición ya
+no lo cambia. En «Pendientes» y en la ficha de cada activo, quien
+administra las mantenciones ve en cada orden abierta «Marcar realizada», que pide
+el día en que se hizo (hoy por omisión, nunca uno futuro), y «Anular», que
+pregunta antes. «Órdenes» es el historial, de la más reciente a la más antigua,
+con «Cargar más» cada 50 y el filtro «Estado» (`?estado=abiertas`, `realizadas` o
+`anuladas`); `?activo=<id>` lo limita a un activo, y lo que la dirección diga y
+no pueda pedirse se ignora. Cada formulario de un cambio dice cómo terminó; si la
+orden se cerró en otro lado mientras tanto, lo dice la lista, porque la orden ya
+no está en ella.
+
+La ficha de un activo tiene la sección «Mantención» con sus órdenes abiertas y,
+para quien administra las mantenciones y mientras el activo no esté de baja:
+
+- «Enviar a mantención»: abre una orden correctiva con el motivo (hasta 500
+  caracteres) y el activo queda en mantención.
+- «Registrar mantención realizada»: para algo que ya se hizo, de uno de los planes
+  activos que cubren al activo, con el día en que se hizo. La orden nace cerrada,
+  mueve la próxima fecha del plan solo para ese activo y no lo pasa a mantención.
+  Solo aparece si algún plan activo lo cubre.
+- «Crear un plan para este activo» lleva al formulario de un plan que lo cubre.
+
+Enviar el mismo formulario dos veces abre dos órdenes: la API no tiene un
+`operationId` para ellas, así que, si no llega respuesta, la web avisa que no pudo
+confirmarlo y pide revisar las órdenes antes de enviarla otra vez. Una prueba lee
+del código de la API los motivos de rechazo, y otra el lector de órdenes, para
+que lo que envían los formularios sea lo que la API lee.
 
 ### Códigos QR
 
