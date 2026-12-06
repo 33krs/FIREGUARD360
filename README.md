@@ -257,7 +257,13 @@ completo, antes y después de cada cambio.
   se escribe, sin espacios en los extremos, y es único entre los activos no
   eliminados de la organización sin distinguir mayúsculas (409).
 - `name`, `brand`, `model` y `serialNumber`: la regla de los nombres.
-- `state`: `OPERATIVO` o `EN_MANTENCION`. `DE_BAJA` solo lo da la baja.
+- `state`: `OPERATIVO` o `EN_MANTENCION`. `DE_BAJA` solo lo da la baja. Un activo
+  está `EN_MANTENCION` solo mientras tiene una orden de trabajo abierta (ver
+  «Mantenciones»): crearlo en `EN_MANTENCION` le abre una orden correctiva con el
+  motivo «Activo registrado en mantención», y después `PATCH` no cambia el
+  estado: enviar uno distinto responde 400 sin cambiar nada, y enviar el que ya
+  tiene no cambia nada. Quien administra el inventario lo pasa a mantención
+  abriendo una orden.
 - `acquisitionDate` y `expiryDate`: una fecha real `AAAA-MM-DD`, de los años
   1000 a 9999.
 - `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
@@ -359,8 +365,10 @@ cambios.
   historial y en los listados que piden el estado `DE_BAJA`, y su código sigue
   ocupado. La auditoría registra `asset.decommissioned` con el estado anterior,
   el día y el motivo. Un carro con contenido no se da de baja hasta vaciarlo
-  (409), ni un activo asignado hasta que vuelva (409). La baja de lo que está dentro de un carro lo saca de él, al lugar del
-  carro, en el mismo cambio, y la auditoría registra ambos.
+  (409), ni un activo asignado hasta que vuelva (409), ni uno con una orden de
+  trabajo abierta hasta que se cierre (409). La baja de lo que está dentro de un
+  carro lo saca de él, al lugar del carro, en el mismo cambio, y la auditoría
+  registra ambos.
 - Un activo `DE_BAJA` no se edita (409), no recibe un QR nuevo (409), no se da
   de baja otra vez (409) ni se elimina (409). Su QR sigue leyéndose. La base de
   datos lo hace cumplir con un disparador: ninguna instrucción `UPDATE` puede
@@ -372,9 +380,9 @@ cambios.
   página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
   baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
   Tampoco un carro con contenido, hasta vaciarlo (409), ni un activo con algún
-  movimiento (409): queda en el historial. Las entregas siguientes agregarán sus
-  propias condiciones (mantenciones). La auditoría registra `asset.deleted` con
-  el activo tal como era.
+  movimiento (409) o alguna orden de trabajo, abierta o cerrada (409): queda en
+  el historial, y la salida es darlo de baja. La auditoría registra
+  `asset.deleted` con el activo tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
 asigna tokens, así que desde esa migración ya no puede crear activos.
@@ -731,7 +739,9 @@ Las categorías y los lugares se reconocen por su nombre y las personas por su
 RUT, con las mismas equivalencias que en las pantallas; los códigos, sin
 distinguir mayúsculas. Un activo eliminado no ocupa su código. Cada activo
 cumple las reglas de uno creado en la pantalla, y cada asignación, las de una
-hecha a mano, sin fecha de devolución ni nota. Un código que sea un número se lee
+hecha a mano, sin fecha de devolución ni nota; en particular, un activo con
+`estado` `EN_MANTENCION` recibe una orden correctiva abierta, con el motivo
+«Activo registrado en mantención». Un código que sea un número se lee
 como sus dígitos; para conservar ceros iniciales, la celda debe ser de texto.
 
 Las fórmulas no se calculan: se lee el resultado que el archivo trae guardado.

@@ -153,21 +153,20 @@ export function AssetEditor({
                 errors={errors}
               />
             )}
-            <Field name="state" label="Estado" error={errors.state}>
-              {(control) => (
-                <Select
-                  {...control}
-                  defaultValue={before?.state ?? "OPERATIVO"}
-                  required
-                >
-                  {EDITABLE_STATES.map((state) => (
-                    <NativeSelectOption key={state} value={state}>
-                      {ASSET_STATES[state]}
-                    </NativeSelectOption>
-                  ))}
-                </Select>
-              )}
-            </Field>
+            {before ? null : (
+              // Afterwards its orders move it in and out of maintenance.
+              <Field name="state" label="Estado" error={errors.state}>
+                {(control) => (
+                  <Select {...control} defaultValue="OPERATIVO" required>
+                    {EDITABLE_STATES.map((state) => (
+                      <NativeSelectOption key={state} value={state}>
+                        {ASSET_STATES[state]}
+                      </NativeSelectOption>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            )}
           </fieldset>
           <fieldset className="grid gap-4 sm:grid-cols-2">
             <legend className="mb-3 font-medium">Datos opcionales</legend>

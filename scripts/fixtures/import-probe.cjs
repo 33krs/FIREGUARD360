@@ -353,6 +353,26 @@ const error = (at, column, reason) => ({ row: at, column, reason });
       assert.equal(cart.placeId, ours.bay);
       assert.equal(cart.categoryId, ours.trucks);
       assert.equal(cart.state, "EN_MANTENCION");
+      // An asset that arrives in maintenance has the order that says why, and
+      // the ones that arrive in operation have none.
+      const orders = await db.workOrder.findMany({
+        where: { organizationId: ours.id },
+      });
+      assert.deepEqual(
+        orders.map(({ assetId, kind, status, reason }) => [
+          assetId,
+          kind,
+          status,
+          reason,
+        ]),
+        [[cart.id, "CORRECTIVA", "ABIERTA", "Activo registrado en mantención"]],
+      );
+      assert.equal(
+        await db.auditEvent.count({
+          where: { entityId: orders[0].id, action: "work_order.opened" },
+        }),
+        1,
+      );
       assert.equal(second.containerId, oldCart.id);
       assert.notEqual(reused.id, deleted.id);
       assert.deepEqual(

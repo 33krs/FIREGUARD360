@@ -170,11 +170,28 @@ const day = (offsetDays = 0) =>
           .asset,
         { ...second, state: "DE_BAJA", ...longAgo },
       );
-      // From EN_MANTENCION, as it was.
+      // An asset in maintenance has an order open, and a baja waits until it is
+      // closed, which puts the asset back in operation.
       const third = await create("B-3", { state: "EN_MANTENCION" });
+      await answers(
+        await decommission(third.id, baja),
+        409,
+        "An asset with an open work order cannot be decommissioned until it is closed",
+      );
+      const [pending] = await db.workOrder.findMany({
+        where: { assetId: third.id },
+      });
+      await answers(
+        await call(
+          "POST",
+          `/organizations/${organization}/maintenance/orders/${pending.id}/complete`,
+          { cookie: keeper.cookie, body: {} },
+        ),
+        200,
+      );
       await answers(await decommission(third.id, baja), 200);
       assert.deepEqual((await auditOf(db, third.id))[1].before, {
-        state: "EN_MANTENCION",
+        state: "OPERATIVO",
       });
 
       // --- What is refused changes nothing.

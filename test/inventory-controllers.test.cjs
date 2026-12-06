@@ -135,6 +135,8 @@ function assets() {
       "CartHasContents",
       "AssetAssigned",
       "AssetHasMovements",
+      "AssetHasWorkOrders",
+      "AssetHasOpenWorkOrder",
     ],
     {
       listAssets: { assets: [asset], nextCursor: null },
@@ -668,6 +670,11 @@ test("a baja and a deletion are refused with 400, 403, 404 or 409", async () => 
   await assert.rejects(decommission(), status(409, "AssetAssigned"));
   state.failure = new module.AssetHasMovements();
   await assert.rejects(remove(), status(409, "AssetHasMovements"));
+  // What has work orders is not deleted, and what has one open is not retired.
+  state.failure = new module.AssetHasWorkOrders();
+  await assert.rejects(remove(), status(409, "AssetHasWorkOrders"));
+  state.failure = new module.AssetHasOpenWorkOrder();
+  await assert.rejects(decommission(), status(409, "AssetHasOpenWorkOrder"));
 });
 
 const PHOTO_ID = "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";

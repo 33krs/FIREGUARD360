@@ -332,8 +332,9 @@ const MARKED = "No se guardó. Revise los campos marcados.";
         "2030-01-01",
       ],
     );
-    // Where it is is not edited here: only a transfer moves it.
-    await none(label("Lugar"), label("Carro"));
+    // Where it is is not edited here: only a transfer moves it. Nor is its
+    // state, which its orders change.
+    await none(label("Lugar"), label("Carro"), label("Estado"));
     await says(
       "Para cambiarlo de lugar, use Trasladar en la ficha del activo.",
     );
@@ -343,7 +344,6 @@ const MARKED = "No se guardó. Revise los campos marcados.";
     await link("Editar").click();
     await label("Nombre").fill("Pitón regulable");
     await label("Marca").fill("Acme");
-    await choose("Estado", "En mantención");
     await label("Fecha de vencimiento").fill("");
     const patch = page.waitForRequest(
       (request) => request.method() === "PATCH",
@@ -352,14 +352,12 @@ const MARKED = "No se guardó. Revise los campos marcados.";
     assert.deepEqual((await patch).postDataJSON(), {
       name: "Pitón regulable",
       brand: "Acme",
-      state: "EN_MANTENCION",
       expiryDate: null,
     });
     await heading("Pitón regulable");
     await notice("Activo guardado.");
     assert.deepEqual(await details(), {
       ...shown,
-      Estado: "En mantención",
       Marca: "Acme",
       "Fecha de vencimiento": "Sin dato",
     });

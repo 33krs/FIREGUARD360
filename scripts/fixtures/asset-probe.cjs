@@ -338,6 +338,13 @@ const without = (record, field) =>
         }
         for (const body of [{ cost: 1 }, { cost: null }, {}, { id: bare.id }])
           await answers(await change(first, body), 400, INVALID);
+        // Its state follows its orders, so an edit does not change it, whatever
+        // else it asks for.
+        for (const body of [
+          { state: "EN_MANTENCION" },
+          { name: "Otro", state: "EN_MANTENCION" },
+        ])
+          await answers(await change(first, body), 400, INVALID);
         for (const who of [operator, reader, null])
           await answers(await change(first, { name: "Otro" }, { who }), 403);
         await answers(
@@ -364,7 +371,7 @@ const without = (record, field) =>
       const changes = {
         name: "Pitón de 52",
         categoryId: ours.categories[1],
-        state: "EN_MANTENCION",
+        model: "Chief 5000",
         brand: null,
         expiryDate: "2030-06-15",
       };

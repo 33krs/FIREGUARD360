@@ -54,7 +54,8 @@ const day = (text: string) => (DAY.test(text) ? text : undefined);
 /**
  * Read and check the form of an asset. `incomplete` names the fields typed only
  * in part, which would otherwise read as empty. A new asset is given where it
- * is; one being edited is not asked, because only a transfer moves it.
+ * is and the state it starts in; one being edited is not asked either, because
+ * only a transfer moves it and only its orders change its state.
  */
 export function readAssetForm(
   typed: Typed,
@@ -103,9 +104,10 @@ export function readAssetForm(
     placeId: !placing || inCart || placeId ? undefined : "Elija un lugar.",
     containerId:
       !placing || !inCart || containerId ? undefined : "Elija un carro.",
-    state: EDITABLE_STATES.some((editable) => editable === state)
-      ? undefined
-      : "Elija el estado.",
+    state:
+      !placing || EDITABLE_STATES.some((editable) => editable === state)
+        ? undefined
+        : "Elija el estado.",
     brand: nameProblem(brand),
     model: nameProblem(model),
     serialNumber: nameProblem(serialNumber),
@@ -125,7 +127,7 @@ export function readAssetForm(
     categoryId,
     // The API empties the other one when one is sent.
     ...(placing && (inCart ? { containerId } : { placeId })),
-    state,
+    ...(placing && { state }),
     brand: brand || null,
     model: model || null,
     serialNumber: serialNumber || null,
