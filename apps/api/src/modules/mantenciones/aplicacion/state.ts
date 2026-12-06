@@ -16,6 +16,21 @@ export async function hasWorkOrders(
   return found !== null;
 }
 
+/**
+ * Whether the asset has any inspection, which is history that stays: one that
+ * found nothing wrong opened no order, and is still a record of the asset.
+ */
+export async function hasInspections(
+  tx: Pick<OrganizationTransaction, "inspection">,
+  assetId: string,
+): Promise<boolean> {
+  const found = await tx.inspection.findFirst({
+    where: { assetId },
+    select: { id: true },
+  });
+  return found !== null;
+}
+
 /** Whether the asset has an order not yet carried out nor cancelled. */
 export async function hasOpenWorkOrder(
   tx: Pick<OrganizationTransaction, "workOrder">,

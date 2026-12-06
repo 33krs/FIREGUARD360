@@ -35,6 +35,7 @@ import {
   AssetDecommissioned,
   AssetHasMovements,
   AssetHasOpenWorkOrder,
+  AssetHasInspections,
   AssetHasWorkOrders,
   AssetNotFound,
   CartHasContents,
@@ -77,6 +78,7 @@ function refusal(error: unknown): unknown {
     error instanceof AssetAssigned ||
     error instanceof AssetHasMovements ||
     error instanceof AssetHasWorkOrders ||
+    error instanceof AssetHasInspections ||
     error instanceof AssetHasOpenWorkOrder
   )
     return new ConflictException(error.message);

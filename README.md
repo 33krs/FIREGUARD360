@@ -380,8 +380,9 @@ cambios.
   página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
   baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
   Tampoco un carro con contenido, hasta vaciarlo (409), ni un activo con algún
-  movimiento (409) o alguna orden de trabajo, abierta o cerrada (409): queda en
-  el historial, y la salida es darlo de baja. La auditoría registra
+  movimiento (409), alguna orden de trabajo, abierta o cerrada (409), o alguna
+  inspección (409), aunque no haya abierto una orden: queda en el historial, y la
+  salida es darlo de baja. La auditoría registra
   `asset.deleted` con el activo tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no

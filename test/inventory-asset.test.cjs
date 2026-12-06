@@ -300,8 +300,9 @@ const maintenance = () =>
   });
 
 /**
- * `held` has what the movements and the orders keep: the assignments, open or
- * closed, the movements and the orders, which only block a deletion or a baja.
+ * `held` has what the movements, the orders and the inspections keep: the
+ * assignments, open or closed, the movements, the orders and the inspections,
+ * which only block a deletion or a baja.
  */
 function service(assets = [], places, held = {}, defaults) {
   const own = (id, organizationId = "org-1") => ({ id, organizationId });
@@ -311,6 +312,7 @@ function service(assets = [], places, held = {}, defaults) {
       assignment: held.assignments ?? [],
       movement: held.movements ?? [],
       workOrder: held.orders ?? [],
+      inspection: held.inspections ?? [],
       category: [
         { ...own(CATEGORY), group: "MaterialMenor" },
         { ...own(OTHER_CATEGORY), group: "EppEra" },
@@ -1395,14 +1397,15 @@ test("deleting an asset removes it from view and records the asset that was", as
       before: full,
     },
   ]);
-  // The asset, whether it has any movement or order, and whether something is
-  // inside it.
+  // The asset, whether it has any movement, order or inspection, and whether
+  // something is inside it.
   assert.deepEqual(steps(log), [
     "lock",
     "recheck",
     "asset.findFirst",
     "movement.findFirst",
     "workOrder.findFirst",
+    "inspection.findFirst",
     "asset.findFirst",
     "asset.update",
     "audit",
@@ -2410,6 +2413,34 @@ test("S7.6: an asset with an open order is not retired until it is closed", asyn
     const retiredAsset = await decommission(assetId);
     assert.equal(retiredAsset.state, "DE_BAJA", assetId);
   }
+});
+
+test("S7.6: an asset with an inspection is not deleted, even one that opened no order", async () => {
+  const { db, deleteAsset, AssetHasInspections, tables, audit, log } = service(
+    [row("a1"), row("a2", { code: "BX-05" }), row("a3", { code: "BX-06" })],
+    undefined,
+    {
+      inspections: [
+        { id: "i1", organizationId: "org-1", assetId: "a1" },
+        { id: "i2", organizationId: "org-2", assetId: "a2" },
+      ],
+    },
+  );
+  const before = plain(tables.asset);
+  await assert.rejects(
+    deleteAsset(db, { ...actor, assetId: "a1" }, clock),
+    (error) =>
+      error instanceof AssetHasInspections &&
+      error.message ===
+        "An asset with inspections cannot be deleted: it stays in the history",
+  );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+  assert.ok(!steps(log).includes("asset.update"));
+  // An inspection of another organization says nothing about this asset.
+  for (const assetId of ["a2", "a3"])
+    await deleteAsset(db, { ...actor, assetId }, clock);
+  assert.ok(tables.asset[1].deletedAt && tables.asset[2].deletedAt);
 });
 
 test("S6, S7.6: an asset with any order is not deleted, whether it is open or not", async () => {

@@ -308,6 +308,22 @@ const ITEMS = [
       ]);
       assert.equal(await nothing("inspection"), before + 1);
 
+      // An asset with an inspection stays in the history, even one that opened
+      // no order: it is retired, not deleted (S7.6).
+      const kept = await answers(
+        await send("DELETE", `assets/${asset.id}`, keeper),
+        409,
+      );
+      assert.equal(
+        kept.message,
+        "An asset with inspections cannot be deleted: it stays in the history",
+      );
+      assert.equal(
+        (await db.asset.findUniqueOrThrow({ where: { id: asset.id } }))
+          .deletedAt,
+        null,
+      );
+
       // --- A failed critical item (I-08, E-03).
       const failed = (
         await answers(
