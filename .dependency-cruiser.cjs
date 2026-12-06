@@ -38,6 +38,20 @@ module.exports = {
       { path: `${MODULES}(identidad|organizaciones)/` },
       { path: `${MODULES}inventario/` },
     ),
+    // mantenciones builds on identidad and organizaciones: inventario, which
+    // keeps an asset's state in step with its orders, and the modules above it
+    // use it, and it never uses them back. What it needs of their tables it
+    // reads and writes through the transaction.
+    rule(
+      "mantenciones-above-organizaciones",
+      { path: `${MODULES}(identidad|organizaciones)/` },
+      { path: `${MODULES}mantenciones/` },
+    ),
+    rule(
+      "mantenciones-below-inventario",
+      { path: `${MODULES}mantenciones/` },
+      { path: `${MODULES}(inventario|reportes|movimientos|importacion)/` },
+    ),
     // reportes reads from the others to print; they never use it back.
     rule(
       "reportes-above-the-others",
@@ -56,7 +70,7 @@ module.exports = {
     rule(
       "importacion-above-the-others",
       {
-        path: `${MODULES}(identidad|organizaciones|inventario|reportes|movimientos|auditoria)/`,
+        path: `${MODULES}(identidad|organizaciones|mantenciones|inventario|reportes|movimientos|auditoria)/`,
       },
       { path: `${MODULES}importacion/` },
     ),

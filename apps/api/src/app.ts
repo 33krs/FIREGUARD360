@@ -27,6 +27,7 @@ import {
   readObjectStorageSettings,
 } from "./modules/inventario";
 import { ImportModule } from "./modules/importacion";
+import { MaintenanceModule } from "./modules/mantenciones";
 import { MovementModule } from "./modules/movimientos";
 import { LabelModule } from "./modules/reportes";
 import { readPublicUrl } from "./common/public-url";
@@ -143,6 +144,7 @@ export async function createApp() {
         CategoryModule,
         AssetModule,
         MovementModule,
+        MaintenanceModule,
         LabelModule,
         ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),

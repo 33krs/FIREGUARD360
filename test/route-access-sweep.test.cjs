@@ -38,6 +38,7 @@ const PERMISSIONS = [
   "CategoryController.create: inventory:manage",
   "CategoryController.list: read",
   "CategoryController.update: inventory:manage",
+  "DueController.list: read",
   "HoldingController.list: read",
   "ImportController.create: inventory:manage",
   "ImportController.review: inventory:manage",
@@ -61,6 +62,10 @@ const PERMISSIONS = [
   "PlaceController.create: inventory:manage",
   "PlaceController.list: read",
   "PlaceController.update: inventory:manage",
+  "PlanController.create: maintenance:manage",
+  "PlanController.list: read",
+  "PlanController.read: read",
+  "PlanController.update: maintenance:manage",
 ];
 const CLOSED = [];
 // These run on load, so they are not required and must not declare routes.

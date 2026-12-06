@@ -37,6 +37,22 @@ type AssetSnapshot = {
 };
 
 /**
+ * What a record keeps of a maintenance plan: what it covers, how often and since
+ * when, never its name, which is free text and may name people.
+ */
+type PlanState = {
+  categoryId: string | null;
+  assetId: string | null;
+  intervalMonths: number | null;
+  intervalDays: number | null;
+  /** `YYYY-MM-DD`. */
+  firstDate: string;
+  active: boolean;
+};
+type PlanField =
+  "name" | "intervalMonths" | "intervalDays" | "firstDate" | "active";
+
+/**
  * What each event keeps. Records cannot be changed or removed, so they hold
  * identifiers, roles, times, the names of inventory categories and places, the
  * record of assets and the state of people only: never emails, passwords,
@@ -202,6 +218,22 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       before: Whereabouts;
       after: Whereabouts & { assetId: string };
     }
+  /*
+   * A plan is recorded by what it covers and when, never by its name, which is
+   * free text.
+   */
+  | {
+      action: "maintenance_plan.created";
+      actorAccountId: string;
+      after: PlanState;
+    }
+  | {
+      /** `changed` names the fields, not what they held. */
+      action: "maintenance_plan.updated";
+      actorAccountId: string;
+      before: PlanState;
+      after: PlanState & { changed: PlanField[] };
+    }
 );
 
 const ENTITY_TYPES = {
@@ -229,6 +261,8 @@ const ENTITY_TYPES = {
   "movement.assigned": "Movement",
   "movement.returned": "Movement",
   "movement.transferred": "Movement",
+  "maintenance_plan.created": "MaintenancePlan",
+  "maintenance_plan.updated": "MaintenancePlan",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {
