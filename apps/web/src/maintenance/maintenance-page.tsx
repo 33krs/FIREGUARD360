@@ -6,6 +6,7 @@ import { PageHeading } from "../inventory/page.tsx";
 import { useOrganization } from "../organizations/organization-layout.tsx";
 import { dueText, lastDoneText, type DueItem } from "./due.ts";
 import { dueQuery } from "./maintenance-store.ts";
+import { OpenOrders } from "./open-orders.tsx";
 
 const count = (shown: number) =>
   shown === 1 ? "1 pendiente" : `${shown} pendientes`;
@@ -68,6 +69,12 @@ export function MaintenancePage() {
   return (
     <>
       <PageHeading title="Mantenciones pendientes" />
+      <section aria-labelledby="open-orders" className="flex flex-col gap-2">
+        <h2 id="open-orders" className="font-medium">
+          Órdenes abiertas
+        </h2>
+        <OpenOrders empty="No hay órdenes abiertas." />
+      </section>
       {!due.data ? (
         <Pending queries={[due]} />
       ) : (
@@ -75,8 +82,8 @@ export function MaintenancePage() {
           <LoadProblem queries={[due]} />
           {due.data.length === 0 && (
             <p role="status">
-              No hay mantenciones pendientes. Se calculan a partir de los planes
-              activos.
+              No hay mantenciones vencidas ni por vencer. Se calculan a partir
+              de los planes activos.
             </p>
           )}
           {due.data.length > 0 && (
