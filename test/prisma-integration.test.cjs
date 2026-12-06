@@ -62,6 +62,7 @@ const PROBES = [
   ["Movements races", "movement-races-probe.cjs", { limit: 120000 }],
   ["Maintenance database", "maintenance-database-probe.cjs"],
   ["Maintenance", "maintenance-probe.cjs", { limit: 180000 }],
+  ["Inspections database", "inspection-database-probe.cjs"],
   ["Inventory import", "import-probe.cjs", { limit: 120000 }],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],

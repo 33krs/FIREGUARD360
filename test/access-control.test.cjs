@@ -232,6 +232,8 @@ test("a declared permission requires a member whose role grants it", async (t) =
         assignment: offering(),
         auditEvent: offering(),
         category: offering(),
+        checklist: offering(),
+        inspection: offering(),
         invitation: offering(),
         invitationOutbox: offering(),
         maintenancePlan: offering(),

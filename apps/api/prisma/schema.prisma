@@ -83,6 +83,8 @@ model Organization {
   assignments      Assignment[]
   maintenancePlans MaintenancePlan[]
   workOrders       WorkOrder[]
+  checklists       Checklist[]
+  inspections      Inspection[]
 }
 
 model Invitation {
@@ -157,6 +159,7 @@ model Asset {
   assignments        Assignment[]
   maintenancePlans   MaintenancePlan[]
   workOrders         WorkOrder[]
+  inspections        Inspection[]
   state              AssetState
   brand              String?
   model              String?
@@ -213,6 +216,7 @@ model Category {
   nameKey          String
   assets           Asset[]
   maintenancePlans MaintenancePlan[]
+  checklist        Checklist?
 
   @@unique([organizationId, id])
   @@unique([organizationId, nameKey])
@@ -390,6 +394,7 @@ model WorkOrder {
   /// When it was carried out or cancelled, and by whom.
   closedAt          DateTime?        @db.Timestamptz(3)
   closedByAccountId String?          @db.Uuid
+  inspections       Inspection[]
 
   @@unique([organizationId, id])
   @@index([organizationId, assetId])
@@ -400,6 +405,58 @@ model LoginAttempt {
   identityHash String    @id
   failures     Int       @default(0)
   blockedUntil DateTime?
+}
+
+/// What is looked at when an asset of a category is inspected: the items in
+/// order, each with its text and whether it is critical, as a list of
+/// `{ text, critical }` (a check of the migration says it is a list of 1 to 50).
+/// It is replaced as a whole and counts its versions. An inspection keeps its
+/// own copy of each item, so replacing it changes none that was made.
+model Checklist {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  categoryId     String       @db.Uuid
+  category       Category     @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
+  items          Json
+  version        Int          @default(1)
+  updatedAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, categoryId])
+}
+
+/// How an inspection ended: REPROBADA when a critical item was not met.
+enum InspectionOutcome {
+  APROBADA
+  REPROBADA
+}
+
+/// An inspection of an asset, kept for good: the database rejects changes and
+/// removals, as it does with the movements. It is signed by the account that
+/// records it, with the role it had and the server's time; the name is read
+/// from the person linked to the account, never copied here. `results` is a list
+/// of `{ text, critical, outcome, note }`, a copy of the checklist of that day.
+/// A failed critical item opens `correctiveOrderId`, in the same operation. The
+/// identifier of the operation is the client's, so that a retry is safe.
+model Inspection {
+  id                 String            @id @default(uuid()) @db.Uuid
+  organizationId     String            @db.Uuid
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  operationId        String            @db.Uuid
+  assetId            String            @db.Uuid
+  asset              Asset             @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  inspectorAccountId String            @db.Uuid
+  inspectorRole      UserRole
+  outcome            InspectionOutcome
+  results            Json
+  correctiveOrderId  String?           @db.Uuid
+  correctiveOrder    WorkOrder?        @relation(fields: [organizationId, correctiveOrderId], references: [organizationId, id], onDelete: Restrict)
+  inspectedAt        DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, operationId])
+  @@index([organizationId, assetId, inspectedAt])
 }
 
 /// Append-only: the database rejects changes and removals. No relations, on purpose.

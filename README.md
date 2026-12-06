@@ -475,6 +475,15 @@ resolve --rolled-back 9j_maintenance` y vuelva a migrar. Aplique la migración y
 la API nueva juntas: una API anterior sigue cambiando el estado de un activo sin
 orden, y dejaría activos en mantención que no la tienen.
 
+La migración `9k_inspections` crea las tablas `Checklist` e `Inspection` con su
+seguridad a nivel de fila; no cambia datos existentes. Una pauta es una lista de
+1 a 50 ítems por categoría y se reemplaza completa. Una inspección no se
+modifica ni se borra: la base de datos lo hace cumplir con un disparador, también
+en modo réplica, y el rol de la API solo puede agregar y leer. Se aplica completa
+o no cambia nada; si falla, corrija la causa, márquela como revertida con
+`corepack pnpm --filter @fireguard/api exec prisma migrate resolve --rolled-back
+9k_inspections` y vuelva a migrar.
+
 Las mantenciones se organizan en planes y órdenes de trabajo, bajo
 `/api/v1/organizations/:organizationId/maintenance/`, con las mismas reglas de
 JSON y de origen (`APP_PUBLIC_URL`) que el resto. Administrar planes y órdenes
