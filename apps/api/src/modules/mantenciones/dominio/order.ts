@@ -59,7 +59,7 @@ export type OrderRequest =
       doneOn: string | null;
     };
 
-const MAX_REASON_LENGTH = 500;
+export const MAX_REASON_LENGTH = 500;
 /** Control characters, line and paragraph separators and lone surrogates. */
 const FORBIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u;
 /** A letter, number, punctuation mark or symbol. */
@@ -68,18 +68,26 @@ const GRAPHIC = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
 
 /**
- * The reason as stored, or null when it cannot be one. It has the limits of the
- * reason of a baja (inventario): composed (NFC) and trimmed, 1 to 500
- * characters of which at least one can be seen, and its line breaks stay.
+ * Free text as stored, or null when it cannot be it: composed (NFC) and
+ * trimmed, 1 to `max` characters of which at least one can be seen, and its
+ * line breaks stay.
  */
-export function reasonText(raw: string): string | null {
-  const reason = raw.normalize("NFC").trim();
-  if (FORBIDDEN.test(reason.replace(/\n/g, " "))) return null;
-  const characters = Array.from(reason);
+export function visibleText(raw: string, max: number): string | null {
+  const text = raw.normalize("NFC").trim();
+  if (FORBIDDEN.test(text.replace(/\n/g, " "))) return null;
+  const characters = Array.from(text);
   const visible = characters.some(
     (character) => GRAPHIC.test(character) && !IGNORABLE.test(character),
   );
-  return visible && characters.length <= MAX_REASON_LENGTH ? reason : null;
+  return visible && characters.length <= max ? text : null;
+}
+
+/**
+ * The reason as stored, or null when it cannot be one. It has the limits of the
+ * reason of a baja (inventario): 1 to 500 characters.
+ */
+export function reasonText(raw: string): string | null {
+  return visibleText(raw, MAX_REASON_LENGTH);
 }
 
 /** A value left out or null: the field is not there. */

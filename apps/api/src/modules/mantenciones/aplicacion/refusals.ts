@@ -7,6 +7,9 @@ export class InvalidMaintenance extends Error {}
 /** The organization has no such plan. */
 export class PlanNotFound extends Error {}
 
+/** The organization has no such inspection. */
+export class InspectionNotFound extends Error {}
+
 /** The organization has no such order. */
 export class OrderNotFound extends Error {}
 
@@ -29,6 +32,18 @@ export const REFUSALS = {
   NOT_COVERED: {
     reason: "asset_not_covered",
     message: "The plan does not cover the asset",
+  },
+  NO_CHECKLIST: {
+    reason: "no_checklist",
+    message: "The category of the asset has no checklist",
+  },
+  CHECKLIST_CHANGED: {
+    reason: "checklist_changed",
+    message: "The checklist changed since it was read",
+  },
+  OPERATION_REUSED: {
+    reason: "operation_reused",
+    message: "The operation identifier belongs to another inspection",
   },
   ORDER_CLOSED: {
     reason: "order_closed",
