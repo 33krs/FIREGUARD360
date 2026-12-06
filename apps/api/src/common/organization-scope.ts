@@ -46,6 +46,11 @@ const MODELS = {
     compound: [],
     owned: false,
   },
+  MaintenancePlan: {
+    fields: Prisma.MaintenancePlanScalarFieldEnum,
+    compound: ["organizationId_id"],
+    owned: true,
+  },
   Movement: {
     fields: Prisma.MovementScalarFieldEnum,
     compound: ["organizationId_id", "organizationId_operationId"],
@@ -68,6 +73,11 @@ const MODELS = {
   User: {
     fields: Prisma.UserScalarFieldEnum,
     compound: ["organizationId_accountId", "organizationId_id"],
+    owned: true,
+  },
+  WorkOrder: {
+    fields: Prisma.WorkOrderScalarFieldEnum,
+    compound: ["organizationId_id"],
     owned: true,
   },
 } as const;
@@ -277,11 +287,14 @@ const DELEGATES = {
   auditEvent: OPERATIONS,
   category: KEPT,
   invitation: OPERATIONS,
+  // Plans and orders are added and changed, never removed.
+  maintenancePlan: KEPT,
   // The log of movements only grows: the database refuses anything else.
   movement: ["create", "findFirst", "findMany"],
   person: KEPT,
   place: KEPT,
   user: OPERATIONS,
+  workOrder: KEPT,
 } as const satisfies Record<string, readonly Operation[]>;
 
 type Delegates = {

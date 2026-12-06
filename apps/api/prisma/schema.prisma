@@ -29,6 +29,20 @@ enum MovementKind {
   TRASLADO
 }
 
+/// What a work order is for: a preventive one carries out a maintenance plan, a
+/// corrective one answers a failure or sends an asset to maintenance by hand.
+enum WorkOrderKind {
+  PREVENTIVA
+  CORRECTIVA
+}
+
+/// An order is open until it is carried out or cancelled, and then it is final.
+enum WorkOrderStatus {
+  ABIERTA
+  REALIZADA
+  ANULADA
+}
+
 /// The three fixed groups of the inventory; every category belongs to one.
 enum AssetGroup {
   MaterialMayor
@@ -56,17 +70,19 @@ model Session {
 }
 
 model Organization {
-  id          String       @id @default(uuid()) @db.Uuid
-  name        String
-  users       User[]
-  assets      Asset[]
-  assetPhotos AssetPhoto[]
-  categories  Category[]
-  places      Place[]
-  people      Person[]
-  invitations Invitation[]
-  movements   Movement[]
-  assignments Assignment[]
+  id               String            @id @default(uuid()) @db.Uuid
+  name             String
+  users            User[]
+  assets           Asset[]
+  assetPhotos      AssetPhoto[]
+  categories       Category[]
+  places           Place[]
+  people           Person[]
+  invitations      Invitation[]
+  movements        Movement[]
+  assignments      Assignment[]
+  maintenancePlans MaintenancePlan[]
+  workOrders       WorkOrder[]
 }
 
 model Invitation {
@@ -113,55 +129,57 @@ model User {
 /// migrations also check the amounts and the baja, and refuse any change to an
 /// asset that is DE_BAJA.
 model Asset {
-  id                 String       @id @default(uuid()) @db.Uuid
-  organizationId     String       @db.Uuid
-  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  id                 String            @id @default(uuid()) @db.Uuid
+  organizationId     String            @db.Uuid
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   code               String
   /// The code as compared (common/display-name), so "BX-04" and "bx-04" are one.
   codeKey            String
   name               String
   /// Both foreign keys include the organization, as a place's parent does.
-  categoryId         String       @db.Uuid
-  category           Category     @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
+  categoryId         String            @db.Uuid
+  category           Category          @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
   /// In a place or inside a cart (`containerId`), never both and never neither: a
   /// check of the migrations. What is inside a cart has no place of its own.
-  placeId            String?      @db.Uuid
-  place              Place?       @relation(fields: [organizationId, placeId], references: [organizationId, id], onDelete: Restrict)
+  placeId            String?           @db.Uuid
+  place              Place?            @relation(fields: [organizationId, placeId], references: [organizationId, id], onDelete: Restrict)
   /// The cart this asset is inside: a live asset of a Material Mayor category, in
   /// a place. One level only; the migrations hold the rules that look at other
   /// rows, as the application does with the organization locked.
-  containerId        String?      @db.Uuid
-  container          Asset?       @relation("AssetContainer", fields: [organizationId, containerId], references: [organizationId, id], onDelete: Restrict)
-  contents           Asset[]      @relation("AssetContainer")
+  containerId        String?           @db.Uuid
+  container          Asset?            @relation("AssetContainer", fields: [organizationId, containerId], references: [organizationId, id], onDelete: Restrict)
+  contents           Asset[]           @relation("AssetContainer")
   photos             AssetPhoto[]
-  movements          Movement[]   @relation("MovementAsset")
+  movements          Movement[]        @relation("MovementAsset")
   /// The movements that left it from, or put it into, this cart.
-  movementsFromHere  Movement[]   @relation("MovementFromContainer")
-  movementsToHere    Movement[]   @relation("MovementToContainer")
+  movementsFromHere  Movement[]        @relation("MovementFromContainer")
+  movementsToHere    Movement[]        @relation("MovementToContainer")
   assignments        Assignment[]
+  maintenancePlans   MaintenancePlan[]
+  workOrders         WorkOrder[]
   state              AssetState
   brand              String?
   model              String?
   serialNumber       String?
-  acquisitionDate    DateTime?    @db.Date
-  expiryDate         DateTime?    @db.Date
+  acquisitionDate    DateTime?         @db.Date
+  expiryDate         DateTime?         @db.Date
   /// Whole Chilean pesos.
   cost               BigInt?
-  residualValue      BigInt       @default(0)
+  residualValue      BigInt            @default(0)
   usefulLifeMonths   Int?
-  createdAt          DateTime     @default(now())
+  createdAt          DateTime          @default(now())
   /// Set when it was registered by mistake: it is no longer listed.
   deletedAt          DateTime?
   /// What its QR carries (inventario/dominio/qr-token): unique among every
   /// asset of every organization, and replaced when a label is lost.
-  qrToken            String       @unique
+  qrToken            String            @unique
   /// What a search looks in (inventario/dominio/asset-list): the code, the name and
   /// the serial number, in lower case and without accents. The application
   /// writes it again whenever one of them changes.
-  searchKey          String       @default("")
+  searchKey          String            @default("")
   /// A baja (state DE_BAJA), which is for good: the day the asset was retired and
   /// why. Both or neither, and only a DE_BAJA asset has them.
-  decommissionedOn   DateTime?    @db.Date
+  decommissionedOn   DateTime?         @db.Date
   decommissionReason String?
 
   @@unique([organizationId, id])
@@ -186,14 +204,15 @@ model AssetPhoto {
 }
 
 model Category {
-  id             String       @id @default(uuid()) @db.Uuid
-  organizationId String       @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  group          AssetGroup
-  name           String
+  id               String            @id @default(uuid()) @db.Uuid
+  organizationId   String            @db.Uuid
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  group            AssetGroup
+  name             String
   /// The name as compared (common/display-name), so "ERA" and "era" are one.
-  nameKey        String
-  assets         Asset[]
+  nameKey          String
+  assets           Asset[]
+  maintenancePlans MaintenancePlan[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, nameKey])
@@ -316,6 +335,65 @@ model Assignment {
   /// A null never collides here.
   @@unique([organizationId, closedById])
   @@index([organizationId, personId])
+}
+
+/// A maintenance that repeats: for every asset of a category, those it has and
+/// those it will have, or for one asset. Exactly one of the two, and exactly one
+/// of the two intervals, in whole months or in whole days: checks of the
+/// migration. What it covers does not change; to cover something else, archive
+/// it (`active`) and make another. The next day each covered asset is due is
+/// computed, never stored (mantenciones/dominio/due).
+model MaintenancePlan {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String
+  categoryId     String?      @db.Uuid
+  category       Category?    @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
+  assetId        String?      @db.Uuid
+  asset          Asset?       @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  intervalMonths Int?
+  intervalDays   Int?
+  /// The day it is due for an asset that never had it done, as a calendar day.
+  firstDate      DateTime     @db.Date
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  workOrders     WorkOrder[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, categoryId])
+  @@index([organizationId, assetId])
+}
+
+/// What is done to an asset to keep it working: opened, then carried out or
+/// cancelled, and never changed after that (a trigger of the migration). A
+/// preventive order belongs to a plan and has no reason; a corrective one has a
+/// reason and no plan. An asset is EN_MANTENCION only while it has an open order,
+/// which the application keeps with the organization locked. The accounts are
+/// kept without a relation, as the audit's: the one that opened an order the
+/// migration made for an asset already in maintenance is none.
+model WorkOrder {
+  id                String           @id @default(uuid()) @db.Uuid
+  organizationId    String           @db.Uuid
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assetId           String           @db.Uuid
+  asset             Asset            @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  kind              WorkOrderKind
+  planId            String?          @db.Uuid
+  plan              MaintenancePlan? @relation(fields: [organizationId, planId], references: [organizationId, id], onDelete: Restrict)
+  reason            String?
+  status            WorkOrderStatus  @default(ABIERTA)
+  /// The calendar day it was carried out, never a future one: only REALIZADA.
+  doneOn            DateTime?        @db.Date
+  openedAt          DateTime         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  openedByAccountId String?          @db.Uuid
+  /// When it was carried out or cancelled, and by whom.
+  closedAt          DateTime?        @db.Timestamptz(3)
+  closedByAccountId String?          @db.Uuid
+
+  @@unique([organizationId, id])
+  @@index([organizationId, assetId])
+  @@index([organizationId, planId, assetId])
 }
 
 model LoginAttempt {
