@@ -46,6 +46,16 @@ const MODELS = {
     compound: [],
     owned: false,
   },
+  Checklist: {
+    fields: Prisma.ChecklistScalarFieldEnum,
+    compound: ["organizationId_categoryId", "organizationId_id"],
+    owned: true,
+  },
+  Inspection: {
+    fields: Prisma.InspectionScalarFieldEnum,
+    compound: ["organizationId_id", "organizationId_operationId"],
+    owned: true,
+  },
   MaintenancePlan: {
     fields: Prisma.MaintenancePlanScalarFieldEnum,
     compound: ["organizationId_id"],
@@ -286,6 +296,10 @@ const DELEGATES = {
   assetPhoto: ["create", "delete", "findFirst", "findMany", "update"],
   auditEvent: OPERATIONS,
   category: KEPT,
+  // A checklist is replaced and never removed; the inspections only grow, as
+  // the log of movements does: the database refuses anything else.
+  checklist: KEPT,
+  inspection: ["create", "findFirst", "findMany"],
   invitation: OPERATIONS,
   // Plans and orders are added and changed, never removed.
   maintenancePlan: KEPT,
