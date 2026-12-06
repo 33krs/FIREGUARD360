@@ -5,6 +5,10 @@ export {
   assertStillManagesInventory,
 } from "./aplicacion/inventory-manager";
 export {
+  NotAnInspector,
+  assertStillRecordsInspections,
+} from "./aplicacion/inspection-recorder";
+export {
   NotAMaintenanceManager,
   assertStillManagesMaintenance,
 } from "./aplicacion/maintenance-manager";

@@ -53,6 +53,28 @@ type PlanField =
   "name" | "intervalMonths" | "intervalDays" | "firstDate" | "active";
 
 /**
+ * What a record keeps of a checklist: the category, its version and how many
+ * items it has and how many are critical, never their texts, which are free
+ * text.
+ */
+type ChecklistState = {
+  categoryId: string;
+  version: number;
+  items: number;
+  criticalItems: number;
+};
+
+/**
+ * What a record keeps of an inspection: of which asset, how it ended and the
+ * order it opened, never the notes, which are free text and may name people.
+ */
+type InspectionState = {
+  assetId: string;
+  outcome: "APROBADA" | "REPROBADA";
+  correctiveOrderId: string | null;
+};
+
+/**
  * What a record keeps of a work order: what it is for and the state the asset
  * is left in, never its reason, which is free text and may name people. It is
  * what the migration of the orders wrote for the assets already in maintenance.
@@ -247,6 +269,21 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       after: PlanState & { changed: PlanField[] };
     }
   /*
+   * A checklist is recorded by its size, and an inspection by how it ended: what
+   * was written in them is free text. The order a failed critical item opens is
+   * recorded with the others, as `work_order.opened`.
+   */
+  | {
+      action: "checklist.replaced";
+      actorAccountId: string;
+      after: ChecklistState;
+    }
+  | {
+      action: "inspection.recorded";
+      actorAccountId: string;
+      after: InspectionState;
+    }
+  /*
    * An order is opened, and then carried out or cancelled. One recorded as
    * carried out from the start, such as a repair already made, has only the
    * second record.
@@ -296,6 +333,8 @@ const ENTITY_TYPES = {
   "movement.transferred": "Movement",
   "maintenance_plan.created": "MaintenancePlan",
   "maintenance_plan.updated": "MaintenancePlan",
+  "checklist.replaced": "Checklist",
+  "inspection.recorded": "Inspection",
   "work_order.opened": "WorkOrder",
   "work_order.done": "WorkOrder",
   "work_order.cancelled": "WorkOrder",

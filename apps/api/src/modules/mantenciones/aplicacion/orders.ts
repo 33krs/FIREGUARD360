@@ -152,7 +152,7 @@ async function findOrder(
  * The state an asset is left in when an order of it is opened: in maintenance.
  * Call with the organization locked.
  */
-async function enterMaintenance(
+export async function enterMaintenance(
   tx: Pick<OrganizationTransaction, "asset">,
   assetId: string,
   current: AssetState,
