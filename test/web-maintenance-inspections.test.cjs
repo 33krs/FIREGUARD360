@@ -453,7 +453,7 @@ test("web inspections: a checklist is replaced as a whole, with the account it w
   assert.deepEqual(
     await saveChecklist(client, ORG, {
       account: "a-1",
-      categoryId: CATEGORY,
+      id: CATEGORY,
       body,
     }),
     CHECKLIST,
@@ -466,7 +466,7 @@ test("web inspections: a checklist is replaced as a whole, with the account it w
   await assert.rejects(
     saveChecklist(client, ORG, {
       account: "other",
-      categoryId: CATEGORY,
+      id: CATEGORY,
       body,
     }),
     (error) => error instanceof NotSent,

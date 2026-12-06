@@ -172,7 +172,7 @@ export const inspectionProblem = (error: unknown) =>
       [INSPECTION_REASONS.noChecklist]:
         "la categoría del activo ya no tiene pauta.",
       [INSPECTION_REASONS.changed]:
-        "la pauta cambió mientras se completaba. Se cargó la nueva: revise las respuestas.",
+        "la pauta cambió mientras se completaba. Se cargó la nueva: complete la inspección otra vez.",
     },
     // The operation is recorded once, however many times it is sent.
     advice:

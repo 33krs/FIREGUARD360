@@ -1,4 +1,6 @@
 import type { RouteObject } from "react-router";
+import { ChecklistPage } from "./checklist-editor.tsx";
+import { ChecklistsPage } from "./checklists-page.tsx";
 import { MaintainersOnly } from "./maintainers-only.tsx";
 import { MaintenanceLayout } from "./maintenance-layout.tsx";
 import { MaintenancePage } from "./maintenance-page.tsx";
@@ -18,6 +20,8 @@ export const maintenanceRoutes: RouteObject[] = [
       {
         Component: MaintainersOnly,
         children: [
+          { path: "pautas", Component: ChecklistsPage },
+          { path: "pautas/:categoryId", Component: ChecklistPage },
           { path: "planes/nuevo", Component: NewPlanPage },
           { path: "planes/:planId/editar", Component: EditPlanPage },
         ],

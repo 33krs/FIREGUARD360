@@ -7,7 +7,10 @@ export function MaintenanceLayout() {
   const context = useOrganization();
   return (
     <>
-      <MaintenanceNavigation paths={context.paths} />
+      <MaintenanceNavigation
+        paths={context.paths}
+        canMaintain={context.canMaintain}
+      />
       <Outlet context={context} />
     </>
   );

@@ -207,15 +207,20 @@ export async function saveChecklist(
   organizationId: string,
   {
     account,
-    categoryId,
+    id,
     body,
-  }: { account: string; categoryId: string; body: Record<string, unknown> },
+  }: {
+    account: string;
+    /** The category the checklist is of. */
+    id: string;
+    body: Record<string, unknown>;
+  },
 ): Promise<Checklist> {
   await confirmAccount(client, account);
   try {
     const saved = await call(
       client,
-      address(organizationId, `checklists/${categoryId}`),
+      address(organizationId, `checklists/${id}`),
       {
         method: "PUT",
         headers: { "content-type": "application/json" },
