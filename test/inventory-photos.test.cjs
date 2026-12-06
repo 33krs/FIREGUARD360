@@ -184,6 +184,8 @@ function service({ photos = [], asset = {}, others = [] } = {}) {
     ...fake.modules,
     "../../../common/organization-scope": scope,
     "../../organizaciones": organizaciones,
+    // Photos neither create, retire nor delete an asset: it is not asked.
+    "../../mantenciones": {},
     "../../../common/clock": load("common/clock.ts"),
     "../dominio/cart": load(`${MODULE}/dominio/cart.ts`),
     "../dominio/asset": domain,

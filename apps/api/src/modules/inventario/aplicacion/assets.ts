@@ -2,7 +2,12 @@ import type {
   AssetState,
   PrismaClient,
 } from "../../../generated/prisma/client";
-import { recordAudit, recordAudits } from "../../auditoria";
+import { recordAudit, recordAudits, type AuditEntry } from "../../auditoria";
+import {
+  hasOpenWorkOrder,
+  hasWorkOrders,
+  openOrderForNewAsset,
+} from "../../mantenciones";
 import {
   assertPlaceExists,
   assertStillManagesInventory,
@@ -97,6 +102,24 @@ export class AssetAssigned extends Error {
 export class AssetHasMovements extends Error {
   constructor() {
     super("An asset with movements cannot be deleted: it stays in the history");
+  }
+}
+
+/** An asset with work orders stays in the history: it is not a mistake. */
+export class AssetHasWorkOrders extends Error {
+  constructor() {
+    super(
+      "An asset with work orders cannot be deleted: it stays in the history",
+    );
+  }
+}
+
+/** The asset is in maintenance for an order that is still to be closed. */
+export class AssetHasOpenWorkOrder extends Error {
+  constructor() {
+    super(
+      "An asset with an open work order cannot be decommissioned until it is closed",
+    );
   }
 }
 
@@ -711,13 +734,13 @@ export interface NewAsset {
 export async function createAssets(
   tx: Pick<
     OrganizationTransaction,
-    "asset" | "auditEvent" | "category" | "place"
+    "asset" | "auditEvent" | "category" | "place" | "workOrder"
   >,
   author: Author,
   assets: readonly NewAsset[],
 ): Promise<string[]> {
   const ids: string[] = [];
-  const records: ReturnType<typeof creation>[] = [];
+  const records: AuditEntry[] = [];
   const add = async (at: number, fields: NewAsset["fields"]) => {
     const record = newRecord(fields);
     const { id } = await insertAsset(
@@ -728,6 +751,9 @@ export async function createAssets(
     );
     ids[at] = id;
     records.push(creation(author, id, record));
+    // An asset that starts in maintenance has the order that says why.
+    if (record.state === "EN_MANTENCION")
+      records.push(await openOrderForNewAsset(tx, author, id));
   };
   // The carts of the list are in a place, so they exist before what they hold.
   for (const [at, { fields, cartAt }] of assets.entries())
@@ -752,6 +778,9 @@ export async function createAsset(db: PrismaClient, input: AssetChange) {
         await assertStillManagesInventory(tx, organizationId, actorAccountId);
         const row = await insertAsset(tx, organizationId, record, qrToken);
         await recordAudit(tx, creation(input, row.id, record));
+        // An asset that starts in maintenance has the order that says why.
+        if (record.state === "EN_MANTENCION")
+          await recordAudit(tx, await openOrderForNewAsset(tx, input, row.id));
         return view(row);
       },
       options,
@@ -766,8 +795,9 @@ interface AssetUpdate extends AssetChange {
 /**
  * Change the fields sent and no others; the rules apply to the asset that
  * results. What it already has changes nothing. Where it is, a place or a cart,
- * is not edited: it moves with a transfer. The caller must authorize first; it
- * is checked again once locked.
+ * is not edited: it moves with a transfer. Nor is its state, which follows its
+ * orders: sending the one it has is not changing it. The caller must authorize
+ * first; it is checked again once locked.
  */
 export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
   const { organizationId, actorAccountId, assetId } = input;
@@ -786,6 +816,9 @@ export async function updateAsset(db: PrismaClient, input: AssetUpdate) {
       await assertStillManagesInventory(tx, organizationId, actorAccountId);
       const current = await findEditableAsset(tx, organizationId, assetId);
       const before = toRecord(current);
+      // The state is opened and closed by the orders of the asset.
+      if (changes.state !== undefined && changes.state !== before.state)
+        throw new InvalidAsset();
       const after: AssetRecord = { ...before, ...changes };
       assertConsistent(after);
       const fields = Object.keys(after) as (keyof AssetRecord)[];
@@ -931,6 +964,8 @@ export async function decommissionAsset(
         throw new CartHasContents(
           "A cart with contents cannot be decommissioned until it is empty",
         );
+      if (await hasOpenWorkOrder(tx, assetId))
+        throw new AssetHasOpenWorkOrder();
       const allowed = allowsDecommissionOn(decommission.decommissionedOn, {
         today: clock().toISOString().slice(0, 10),
         acquisitionDate: day(current.acquisitionDate),
@@ -978,10 +1013,9 @@ interface AssetDeletion {
 /**
  * Delete an asset that was registered by mistake: it is no longer listed,
  * read or scanned, and its code can be used again. One that was retired is not
- * a mistake and stays in the history. Nor is one with a movement, nor a cart
- * that has contents. A later delivery adds maintenance to what an asset must
- * not have to be deleted. The caller must authorize first; it is checked again
- * once locked.
+ * a mistake and stays in the history. Nor is one with a movement or a work
+ * order, nor a cart that has contents. The caller must authorize first; it is
+ * checked again once locked.
  */
 export async function deleteAsset(
   db: PrismaClient,
@@ -1001,6 +1035,7 @@ export async function deleteAsset(
           "A decommissioned asset cannot be deleted",
         );
       if (await hasMovements(tx, assetId)) throw new AssetHasMovements();
+      if (await hasWorkOrders(tx, assetId)) throw new AssetHasWorkOrders();
       if (await hasContents(tx, assetId))
         throw new CartHasContents(
           "A cart with contents cannot be deleted until it is empty",

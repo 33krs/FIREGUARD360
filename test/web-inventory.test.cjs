@@ -308,6 +308,10 @@ test("web: editing an asset sends only what changed", async () => {
   assert.deepEqual(read({}), { errors: {}, body: {} });
   assert.deepEqual(read({ cost: "1.500.000", residualValue: "" }).body, {});
   assert.deepEqual(read({ name: "Otro" }).body, { name: "Otro" });
+  // Its orders change the state of an asset, so an edit never sends it, nor
+  // asks for it.
+  assert.deepEqual(read({ state: "EN_MANTENCION" }), { errors: {}, body: {} });
+  assert.deepEqual(read({ state: "" }), { errors: {}, body: {} });
   // Emptied fields are sent as empty.
   assert.deepEqual(
     read({ brand: " ", acquisitionDate: "", cost: "", usefulLifeMonths: "" })

@@ -288,8 +288,20 @@ const FOREIGN = "55555555-5555-4555-8555-555555555555";
 const MAYOR = "66666666-6666-4666-8666-666666666666";
 
 /**
- * `held` has what the movements keep: the assignments, open or closed, and the
- * movements, which only block a deletion.
+ * What maintenance offers to keep the state of an asset in step with its orders,
+ * as the module has it.
+ */
+const maintenance = () =>
+  load("modules/mantenciones/aplicacion/state.ts", {
+    "../dominio/order": load("modules/mantenciones/dominio/order.ts", {
+      "node:buffer": require("node:buffer"),
+      "./dates": load("modules/mantenciones/dominio/dates.ts"),
+    }),
+  });
+
+/**
+ * `held` has what the movements and the orders keep: the assignments, open or
+ * closed, the movements and the orders, which only block a deletion or a baja.
  */
 function service(assets = [], places, held = {}, defaults) {
   const own = (id, organizationId = "org-1") => ({ id, organizationId });
@@ -298,6 +310,7 @@ function service(assets = [], places, held = {}, defaults) {
       asset: assets,
       assignment: held.assignments ?? [],
       movement: held.movements ?? [],
+      workOrder: held.orders ?? [],
       category: [
         { ...own(CATEGORY), group: "MaterialMenor" },
         { ...own(OTHER_CATEGORY), group: "EppEra" },
@@ -322,6 +335,7 @@ function service(assets = [], places, held = {}, defaults) {
     "../../../common/clock": load("common/clock.ts"),
     "../dominio/qr-token": qrTokens,
     "./categories": { CategoryNotFound },
+    "../../mantenciones": maintenance(),
     "../../organizaciones": {
       PlaceNotFound,
       lockOrganization: async (_tx, organizationId) => {
@@ -606,13 +620,13 @@ test("an update changes only what is sent and records before and after", async (
   const updated = await updateAsset(db, {
     ...actor,
     assetId: "a1",
-    fields: { name: " Pitón de 38 ", brand: null, state: "EN_MANTENCION" },
+    fields: { name: " Pitón de 38 ", brand: null, model: "Chief 2" },
   });
   const after = {
     ...full,
     name: "Pitón de 38",
     brand: null,
-    state: "EN_MANTENCION",
+    model: "Chief 2",
   };
   assert.deepEqual(plain(updated), { id: "a1", ...after });
   assert.deepEqual(stored(tables.asset[0]), {
@@ -1181,13 +1195,15 @@ test("a baja retires the asset for good and records who, when and why", async ()
       after: { state: "DE_BAJA", ...baja },
     },
   ]);
-  // The asset, whether someone holds it, and whether something is inside it.
+  // The asset, whether someone holds it, whether something is inside it, and
+  // whether an order of it is open.
   assert.deepEqual(steps(log), [
     "lock",
     "recheck",
     "asset.findFirst",
     "assignment.findFirst",
     "asset.findFirst",
+    "workOrder.findFirst",
     "asset.update",
     "audit",
   ]);
@@ -1379,12 +1395,14 @@ test("deleting an asset removes it from view and records the asset that was", as
       before: full,
     },
   ]);
-  // The asset, whether it has any movement, and whether something is inside it.
+  // The asset, whether it has any movement or order, and whether something is
+  // inside it.
   assert.deepEqual(steps(log), [
     "lock",
     "recheck",
     "asset.findFirst",
     "movement.findFirst",
+    "workOrder.findFirst",
     "asset.findFirst",
     "asset.update",
     "audit",
@@ -2221,4 +2239,211 @@ test("a write that finds a unique value taken runs once more, and only once", as
     assert.equal(ran, runs);
     assert.equal(result, answer);
   }
+});
+
+// --- Maintenance: the state of an asset follows its orders.
+
+const REASON = "Activo registrado en mantención";
+/** An order of an asset, open unless it says otherwise. */
+const order = (assetId, record = {}, organizationId = "org-1") => ({
+  id: `order-${assetId}`,
+  organizationId,
+  assetId,
+  kind: "CORRECTIVA",
+  status: "ABIERTA",
+  ...record,
+});
+
+test("S7.7: an asset created in maintenance opens a corrective order with a fixed reason, in the same change", async () => {
+  const { db, createAsset, tables, audit, log } = service();
+  const created = await createAsset(db, {
+    ...actor,
+    fields: { ...required, state: "EN_MANTENCION" },
+  });
+  assert.equal(created.state, "EN_MANTENCION");
+  assert.deepEqual(plain(tables.workOrder), [
+    {
+      id: "new-2",
+      organizationId: "org-1",
+      assetId: "new-1",
+      kind: "CORRECTIVA",
+      reason: REASON,
+      openedByAccountId: "account-1",
+    },
+  ]);
+  assert.deepEqual(audit, [
+    {
+      ...actor,
+      action: "asset.created",
+      entityId: "new-1",
+      after: { ...required, ...empty, state: "EN_MANTENCION" },
+    },
+    {
+      ...actor,
+      action: "work_order.opened",
+      entityId: "new-2",
+      after: {
+        assetId: "new-1",
+        kind: "CORRECTIVA",
+        planId: null,
+        assetState: "EN_MANTENCION",
+      },
+    },
+  ]);
+  assert.deepEqual(steps(log).slice(-4), [
+    "asset.create",
+    "audit",
+    "workOrder.create",
+    "audit",
+  ]);
+});
+
+test("S7.7: an asset created in operation opens no order", async () => {
+  const { db, createAsset, tables, audit, log } = service();
+  await createAsset(db, { ...actor, fields: required });
+  assert.deepEqual(tables.workOrder, []);
+  assert.equal(audit.length, 1);
+  assert.ok(!steps(log).includes("workOrder.create"));
+});
+
+test("S7.7: each asset created in maintenance with others opens an order, recorded with the rest", async () => {
+  const { inTx, createAssets, tables, audit, log } = batching();
+  const ids = await inTx((tx) =>
+    createAssets(
+      tx,
+      actor,
+      batch(
+        [{ ...required, code: "BX-05" }],
+        [{ ...required, code: "BX-06", state: "EN_MANTENCION" }],
+        [{ ...required, code: "BX-07", state: "EN_MANTENCION" }],
+      ),
+    ),
+  );
+  const [operative, first, second] = plain(ids);
+  assert.deepEqual(
+    plain(tables.workOrder).map(({ assetId, kind, reason }) => [
+      assetId,
+      kind,
+      reason,
+    ]),
+    [
+      [first, "CORRECTIVA", REASON],
+      [second, "CORRECTIVA", REASON],
+    ],
+  );
+  assert.ok(tables.workOrder.every(({ assetId }) => assetId !== operative));
+  // All of it in one statement, each order after the asset that has it.
+  assert.equal(steps(log).filter((step) => step === "audit.many").length, 1);
+  assert.deepEqual(
+    audit.map(({ action, after }) => [action, after.assetId ?? null]),
+    [
+      ["asset.created", null],
+      ["asset.created", null],
+      ["work_order.opened", first],
+      ["asset.created", null],
+      ["work_order.opened", second],
+    ],
+  );
+});
+
+test("S7.7: the edit of an asset does not change its state: another one is refused, and what it has is not", async () => {
+  const { db, updateAsset, InvalidAsset, tables, audit } = service([
+    row("a1"),
+    row("a2", { code: "BX-05", state: "EN_MANTENCION" }),
+  ]);
+  const before = plain(tables.asset);
+  for (const [assetId, state] of [
+    ["a1", "EN_MANTENCION"],
+    ["a2", "OPERATIVO"],
+  ])
+    for (const fields of [{ state }, { name: "Otro nombre", state }])
+      await assert.rejects(
+        updateAsset(db, { ...actor, assetId, fields }),
+        (error) => error instanceof InvalidAsset,
+        `${assetId} ${JSON.stringify(fields)}`,
+      );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+  // Sending the state it has is not changing it.
+  const same = await updateAsset(db, {
+    ...actor,
+    assetId: "a2",
+    fields: { name: "Otro nombre", state: "EN_MANTENCION" },
+  });
+  assert.equal(same.name, "Otro nombre");
+  assert.equal(same.state, "EN_MANTENCION");
+  assert.equal(audit.length, 1);
+});
+
+test("S7.6: an asset with an open order is not retired until it is closed", async () => {
+  const { db, decommissionAsset, AssetHasOpenWorkOrder, tables, audit } =
+    service(
+      [
+        row("a1", { acquisitionDate: "2020-03-01" }),
+        row("a2", { code: "BX-05", acquisitionDate: "2020-03-01" }),
+        row("a3", { code: "BX-06", acquisitionDate: "2020-03-01" }),
+      ],
+      undefined,
+      {
+        orders: [
+          order("a1"),
+          order("a2", { status: "REALIZADA", id: "o2" }),
+          order("a2", { status: "ANULADA", id: "o3" }),
+          // Another organization's order is not this asset's.
+          order("a3", {}, "org-2"),
+        ],
+      },
+    );
+  const decommission = (assetId) =>
+    decommissionAsset(db, { ...actor, assetId, fields: baja }, clock);
+  await assert.rejects(
+    decommission("a1"),
+    (error) =>
+      error instanceof AssetHasOpenWorkOrder &&
+      error.message ===
+        "An asset with an open work order cannot be decommissioned until it is closed",
+  );
+  assert.equal(tables.asset[0].state, "OPERATIVO");
+  assert.deepEqual(audit, []);
+  // What was carried out or cancelled is history, not a reason to wait.
+  for (const assetId of ["a2", "a3"]) {
+    const retiredAsset = await decommission(assetId);
+    assert.equal(retiredAsset.state, "DE_BAJA", assetId);
+  }
+});
+
+test("S6, S7.6: an asset with any order is not deleted, whether it is open or not", async () => {
+  const { db, deleteAsset, AssetHasWorkOrders, tables, audit, log } = service(
+    [
+      row("a1"),
+      row("a2", { code: "BX-05" }),
+      row("a3", { code: "BX-06" }),
+      row("a4", { code: "BX-07" }),
+    ],
+    undefined,
+    {
+      orders: [
+        order("a1"),
+        order("a2", { status: "REALIZADA", id: "o2" }),
+        order("a3", {}, "org-2"),
+      ],
+    },
+  );
+  const before = plain(tables.asset);
+  for (const assetId of ["a1", "a2"])
+    await assert.rejects(
+      deleteAsset(db, { ...actor, assetId }, clock),
+      (error) =>
+        error instanceof AssetHasWorkOrders &&
+        error.message ===
+          "An asset with work orders cannot be deleted: it stays in the history",
+      assetId,
+    );
+  assert.deepEqual(plain(tables.asset), before);
+  assert.deepEqual(audit, []);
+  assert.ok(!steps(log).includes("asset.update"));
+  // One with no orders of its own is deleted as before.
+  for (const assetId of ["a3", "a4"])
+    await deleteAsset(db, { ...actor, assetId }, clock);
+  assert.ok(tables.asset[2].deletedAt && tables.asset[3].deletedAt);
 });

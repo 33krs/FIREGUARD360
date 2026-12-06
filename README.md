@@ -257,7 +257,13 @@ completo, antes y después de cada cambio.
   se escribe, sin espacios en los extremos, y es único entre los activos no
   eliminados de la organización sin distinguir mayúsculas (409).
 - `name`, `brand`, `model` y `serialNumber`: la regla de los nombres.
-- `state`: `OPERATIVO` o `EN_MANTENCION`. `DE_BAJA` solo lo da la baja.
+- `state`: `OPERATIVO` o `EN_MANTENCION`. `DE_BAJA` solo lo da la baja. Un activo
+  está `EN_MANTENCION` solo mientras tiene una orden de trabajo abierta (ver
+  «Mantenciones»): crearlo en `EN_MANTENCION` le abre una orden correctiva con el
+  motivo «Activo registrado en mantención», y después `PATCH` no cambia el
+  estado: enviar uno distinto responde 400 sin cambiar nada, y enviar el que ya
+  tiene no cambia nada. Quien administra el inventario lo pasa a mantención
+  abriendo una orden.
 - `acquisitionDate` y `expiryDate`: una fecha real `AAAA-MM-DD`, de los años
   1000 a 9999.
 - `cost` y `residualValue`: pesos enteros de 0 a 999999999999. El valor residual
@@ -359,8 +365,10 @@ cambios.
   historial y en los listados que piden el estado `DE_BAJA`, y su código sigue
   ocupado. La auditoría registra `asset.decommissioned` con el estado anterior,
   el día y el motivo. Un carro con contenido no se da de baja hasta vaciarlo
-  (409), ni un activo asignado hasta que vuelva (409). La baja de lo que está dentro de un carro lo saca de él, al lugar del
-  carro, en el mismo cambio, y la auditoría registra ambos.
+  (409), ni un activo asignado hasta que vuelva (409), ni uno con una orden de
+  trabajo abierta hasta que se cierre (409). La baja de lo que está dentro de un
+  carro lo saca de él, al lugar del carro, en el mismo cambio, y la auditoría
+  registra ambos.
 - Un activo `DE_BAJA` no se edita (409), no recibe un QR nuevo (409), no se da
   de baja otra vez (409) ni se elimina (409). Su QR sigue leyéndose. La base de
   datos lo hace cumplir con un disparador: ninguna instrucción `UPDATE` puede
@@ -372,9 +380,9 @@ cambios.
   página y en la lectura de su QR (404), y su código puede usarse de nuevo. Una
   baja no es un error de registro, así que un activo `DE_BAJA` no se elimina.
   Tampoco un carro con contenido, hasta vaciarlo (409), ni un activo con algún
-  movimiento (409): queda en el historial. Las entregas siguientes agregarán sus
-  propias condiciones (mantenciones). La auditoría registra `asset.deleted` con
-  el activo tal como era.
+  movimiento (409) o alguna orden de trabajo, abierta o cerrada (409): queda en
+  el historial, y la salida es darlo de baja. La auditoría registra
+  `asset.deleted` con el activo tal como era.
 
 Al actualizar, aplique la migración y reinicie la API: una versión anterior no
 asigna tokens, así que desde esa migración ya no puede crear activos.
@@ -509,9 +517,45 @@ sumar meses se detiene a fin de mes, así que 31/01 más un mes es 28/02.
   `America/Santiago` (hoy no está atrasado). Va ordenada de la fecha más
   próxima a la más lejana, y lleva `Cache-Control: no-store`.
 
+Una orden de trabajo es de un activo y es preventiva, de un plan, o correctiva,
+con un motivo. Queda abierta hasta que se marca realizada o anulada, y entonces es
+definitiva: la base de datos no deja cambiarla. Mientras un activo tiene una orden
+abierta está `EN_MANTENCION`, y al cerrar la última vuelve a `OPERATIVO`; quién lo
+tiene asignado es independiente, así que un activo asignado puede entrar en
+mantención sin que lo devuelvan.
+
+- `POST maintenance/orders` abre una orden. El cuerpo lleva `kind` (`preventive` o
+  `corrective`) y `assetId`; una preventiva lleva además `planId` y una correctiva
+  `reason`, de 1 a 500 caracteres como el motivo de una baja. Responde 201 con
+  `{ "order": { ... } }` y el activo pasa a `EN_MANTENCION`. Con `doneOn`, un día
+  `AAAA-MM-DD` de hoy o anterior (según `America/Santiago`; uno futuro responde
+  400), se registra directo como realizada, para la historia o para una mantención
+  rápida como un cambio de aceite: el estado del activo no cambia, porque la orden
+  nunca estuvo abierta. No hay orden para un activo `DE_BAJA` (409,
+  `asset_decommissioned`), de un plan archivado (409, `plan_archived`) ni de un plan
+  que no cubre el activo (409, `asset_not_covered`).
+- `POST maintenance/orders/:orderId/complete` la marca realizada el día `doneOn`
+  del cuerpo, o hoy en `America/Santiago` si no se envía; no puede ser futuro
+  (400). Una orden preventiva realizada mueve la próxima fecha de su plan para ese
+  activo. Una orden ya cerrada responde 409 (`order_closed`).
+- `POST maintenance/orders/:orderId/cancel`, sin cuerpo, la anula: no mueve la
+  próxima fecha de ningún plan. Una orden ya cerrada responde 409
+  (`order_closed`).
+- `GET maintenance/orders` responde `{ "orders": [...], "nextCursor": ... }`, de a
+  50, de la más reciente a la más antigua. Filtra por `status` (`open`, `done` o
+  `cancelled`), `assetId` y `planId`; `cursor` es el `nextCursor` de la página
+  anterior, y `null` indica la última. `GET maintenance/orders/:orderId` responde
+  `{ "order": { ... } }`. Ambas llevan `Cache-Control: no-store`. Una orden responde
+  `id`, `kind`, `status`, `assetId`, `assetCode`, `assetName`, `planId`,
+  `planName`, `reason`, `doneOn`, `openedAt` y `closedAt`; quién la abrió y quién
+  la cerró se guarda y se audita, pero no se responde.
+
 La auditoría registra `maintenance_plan.created` y `maintenance_plan.updated`
 con lo que cubre el plan, el intervalo, la fecha y si está activo, nunca su
-nombre, que es texto libre; `changed` nombra los campos que cambiaron.
+nombre, que es texto libre; `changed` nombra los campos que cambiaron. Para las
+órdenes registra `work_order.opened`, `work_order.done` y `work_order.cancelled`
+con el activo, el tipo, el plan y el estado en que quedó el activo, nunca el
+motivo; una orden registrada ya realizada solo tiene `work_order.done`.
 
 `GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
 organización: exige una sesión válida y responde `organizationId` y `assetId`
@@ -695,7 +739,9 @@ Las categorías y los lugares se reconocen por su nombre y las personas por su
 RUT, con las mismas equivalencias que en las pantallas; los códigos, sin
 distinguir mayúsculas. Un activo eliminado no ocupa su código. Cada activo
 cumple las reglas de uno creado en la pantalla, y cada asignación, las de una
-hecha a mano, sin fecha de devolución ni nota. Un código que sea un número se lee
+hecha a mano, sin fecha de devolución ni nota; en particular, un activo con
+`estado` `EN_MANTENCION` recibe una orden correctiva abierta, con el motivo
+«Activo registrado en mantención». Un código que sea un número se lee
 como sus dígitos; para conservar ceros iniciales, la celda debe ser de texto.
 
 Las fórmulas no se calculan: se lee el resultado que el archivo trae guardado.
