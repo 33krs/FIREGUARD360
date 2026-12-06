@@ -380,6 +380,39 @@ test("web orders: an order is opened, completed and cancelled with the account i
   assert.equal(asked[0].init.headers["content-type"], "application/json");
 });
 
+test("web orders: whatever happened to a change, what the server holds now is read again", async (t) => {
+  let answer = json(200, { order: CANCELLED });
+  server(t, (route) =>
+    route.endsWith("/due")
+      ? json(200, { due: [] })
+      : route.endsWith("/orders")
+        ? json(200, { orders: [OPEN], nextCursor: null })
+        : answer,
+  );
+  const client = await showingAna();
+  const { ordersQuery, dueQuery, cancelOrder } = await store();
+  const { NO_ORDER_FILTERS } = await orders();
+  const stale = () =>
+    [ordersQuery(ORG, NO_ORDER_FILTERS), dueQuery(ORG)].map(
+      ({ queryKey }) => client.getQueryState(queryKey)?.isInvalidated,
+    );
+  const read = async () => {
+    await client.fetchInfiniteQuery(ordersQuery(ORG, NO_ORDER_FILTERS));
+    await client.fetchQuery(dueQuery(ORG));
+  };
+  await read();
+  assert.deepEqual(stale(), [false, false]);
+  await cancelOrder(client, ORG, { account: "a-1", orderId: ORDER_ID });
+  assert.deepEqual(stale(), [true, true]);
+  // A refusal says nothing of what the server holds now: it is read again too.
+  await read();
+  answer = json(409, { message: "The order is already closed" });
+  await assert.rejects(
+    cancelOrder(client, ORG, { account: "a-1", orderId: ORDER_ID }),
+  );
+  assert.deepEqual(stale(), [true, true]);
+});
+
 test("web orders: a change made on another account sends nothing", async (t) => {
   const asked = server(t, () => json(200, { order: OPEN }));
   const client = await showingAna();
@@ -450,6 +483,16 @@ test("web orders: a refused order says why, and a doubtful one says it may have 
     /ya estaba cerrada/,
   );
   assert.match(refusal(409, "Something else"), /Actualice la página/);
+  // A maintenance recorded as already done is not an order opened.
+  assert.match(
+    refusal(409, "An archived plan takes no orders", "record"),
+    /^No se registró la mantención: el plan está archivado/,
+  );
+  assert.match(
+    refusal(404, undefined, "record"),
+    /activo o el plan ya no existe/,
+  );
+  assert.match(refusal(null, undefined, "record"), /se registró la mantención/);
   // The messages say what it was that may have been made.
   assert.match(refusal(null, undefined, "open"), /se abrió la orden/);
   assert.match(refusal(502, undefined, "complete"), /se marcó como realizada/);

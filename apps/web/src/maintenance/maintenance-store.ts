@@ -118,7 +118,12 @@ export const ordersQuery = (organizationId: string, filters: OrderFilters) => ({
 export const orderKey = (organizationId: string, assetId?: string) =>
   ["order", organizationId, ...(assetId ? [assetId] : [])] as const;
 
-/** The order an answer holds; anything else, such as a proxy's page, is not it. */
+/**
+ * The order an answer holds; anything else, such as a proxy's page, is not it.
+ * Whatever happened, what the server holds now is read again before this
+ * returns: an asset enters or leaves maintenance with its orders, and a doubtful
+ * answer says nothing of whether it was made.
+ */
 async function changed(
   client: QueryClient,
   organizationId: string,
@@ -127,16 +132,20 @@ async function changed(
   body?: Record<string, unknown>,
 ): Promise<Order> {
   await confirmAccount(client, account);
-  const answer = await call(client, address(organizationId, path), {
-    method: "POST",
-    ...(body && {
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  });
-  const order = readOrderOf(answer);
-  if (!order) throw new ApiError(200);
-  return order;
+  try {
+    const answer = await call(client, address(organizationId, path), {
+      method: "POST",
+      ...(body && {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+    const order = readOrderOf(answer);
+    if (!order) throw new ApiError(200);
+    return order;
+  } finally {
+    await client.invalidateQueries({ queryKey: inventoryKey(organizationId) });
+  }
 }
 
 /** Open an order, or record it as already done when the body has a day. */

@@ -61,10 +61,15 @@ export const ORDER_REASONS = {
   closed: "The order is already closed",
 } as const;
 
-export type OrderAction = "open" | "complete" | "cancel";
+/** `record`: a maintenance already done, which is an order born closed. */
+export type OrderAction = "open" | "record" | "complete" | "cancel";
 
 const ACTIONS: Record<OrderAction, { failed: string; maybe: string }> = {
   open: { failed: "No se abrió la orden", maybe: "se abrió la orden" },
+  record: {
+    failed: "No se registró la mantención",
+    maybe: "se registró la mantención",
+  },
   complete: {
     failed: "No se marcó la orden como realizada",
     maybe: "la orden se marcó como realizada",
@@ -95,7 +100,7 @@ export function orderProblem(error: unknown, action: OrderAction): SaveProblem {
     return {
       message: `No se pudo confirmar que ${maybe}. ${serverProblem(error)}${
         // Sent again, an order opened is another order.
-        action === "open"
+        action === "open" || action === "record"
           ? " Revise las órdenes antes de enviarla otra vez, para no duplicarla."
           : ""
       }`,
@@ -115,7 +120,7 @@ export function orderProblem(error: unknown, action: OrderAction): SaveProblem {
     case 404:
       return {
         message: `${failed}: ${
-          action === "open"
+          action === "open" || action === "record"
             ? "el activo o el plan ya no existe."
             : "la orden ya no existe."
         }`,
