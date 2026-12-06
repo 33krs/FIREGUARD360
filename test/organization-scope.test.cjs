@@ -91,10 +91,12 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     category: delegate("Category"),
     invitation: delegate("Invitation"),
     invitationOutbox: delegate("InvitationOutbox"),
+    maintenancePlan: delegate("MaintenancePlan"),
     movement: delegate("Movement"),
     person: delegate("Person"),
     place: delegate("Place"),
     user: delegate("User"),
+    workOrder: delegate("WorkOrder"),
   };
   const db = {
     $extends(extension) {
@@ -147,10 +149,12 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "category",
     "invitation",
     "invitationOutbox",
+    "maintenancePlan",
     "movement",
     "person",
     "place",
     "user",
+    "workOrder",
   ];
   assert.deepEqual(Object.keys(scope).sort(), ["$queryRaw", ...models]);
   // Some models offer only what is needed: those without an organization
@@ -164,6 +168,9 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     // A photo is removed for good, one at a time.
     assetPhoto: ["create", "delete", "findFirst", "findMany", "update"],
     category: inventory,
+    // Plans and orders are added and changed, never removed.
+    maintenancePlan: inventory,
+    workOrder: inventory,
     person: inventory,
     place: inventory,
     account: [
@@ -193,8 +200,10 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     asset,
     scope.assignment,
     scope.category,
+    scope.maintenancePlan,
     scope.person,
     scope.place,
+    scope.workOrder,
   ]) {
     assert.deepEqual((await model.findMany()).where, mine);
     assert.deepEqual((await model.findFirst()).where, mine);

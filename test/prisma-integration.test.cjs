@@ -60,6 +60,7 @@ const PROBES = [
   ["Movements", "movement-probe.cjs", { limit: 120000 }],
   ["Movements database", "movement-database-probe.cjs"],
   ["Movements races", "movement-races-probe.cjs", { limit: 120000 }],
+  ["Maintenance database", "maintenance-database-probe.cjs"],
   ["Inventory import", "import-probe.cjs", { limit: 120000 }],
   ["Session route", "session-route-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
@@ -1118,6 +1119,130 @@ test(
       ])
         assert.notEqual(sql(statement, database).status, 0, statement);
     });
+
+    await check(
+      "Maintenance migration opens an order for each asset in maintenance",
+      () => {
+        const database = "fireguard_maintenance";
+        const url = databaseBefore("9j_", database);
+        const asset = (n, organization, state, columns = "") =>
+          `INSERT INTO "Asset" ("id", "organizationId", "code", "codeKey", "name", "categoryId", "placeId", "state", "qrToken"${columns ? ', "decommissionedOn", "decommissionReason", "deletedAt"' : ""}) VALUES ('${uuid(n)}', '${uuid(organization)}', 'A-${n}', 'a-${n}', 'A ${n}', '${uuid(50 + organization)}', '${uuid(60 + organization)}', '${state}', '${issueQrToken()}'${columns});`;
+        const retired = `, '2026-01-01', 'x', NULL`;
+        const deleted = `, NULL, NULL, now()`;
+        succeeds(
+          sql(
+            `${[1, 2]
+              .map(
+                (organization) =>
+                  `INSERT INTO "Organization" ("id", "name") VALUES ('${uuid(organization)}', 'x');
+                   INSERT INTO "Category" ("id", "organizationId", "group", "name", "nameKey") VALUES ('${uuid(50 + organization)}', '${uuid(organization)}', 'EppEra', 'x', 'x');
+                   INSERT INTO "Place" ("id", "organizationId", "name", "nameKey") VALUES ('${uuid(60 + organization)}', '${uuid(organization)}', 'x', 'x');`,
+              )
+              .join("\n")}
+             ${asset(10, 1, "OPERATIVO")}
+             ${asset(11, 1, "EN_MANTENCION")}
+             ${asset(12, 1, "EN_MANTENCION", deleted)}
+             ${asset(13, 1, "DE_BAJA", retired)}
+             ${asset(14, 2, "EN_MANTENCION")}
+             ${asset(15, 2, "OPERATIVO")}`,
+            database,
+          ),
+        );
+        const value = (query) =>
+          succeeds(
+            docker([
+              "exec",
+              name,
+              "psql",
+              "-At",
+              "-v",
+              "ON_ERROR_STOP=1",
+              "-U",
+              "fireguard_test",
+              "-d",
+              database,
+              "-c",
+              query,
+            ]),
+          ).trim();
+        const assets = () =>
+          value(
+            `SELECT md5(string_agg(to_jsonb(t)::text, '|' ORDER BY t."id")) FROM "Asset" t`,
+          );
+        const before = assets();
+        // One that stops midway leaves nothing behind, so it can be run again
+        // once the cause is gone. Here its trigger function already exists.
+        succeeds(
+          sql(
+            `CREATE FUNCTION "reject_closed_work_order_change"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$`,
+            database,
+          ),
+        );
+        const stopped = prisma(["migrate", "deploy"], url);
+        assert.ifError(stopped.error);
+        assert.notEqual(stopped.status, 0, "The maintenance migration ran");
+        assert.equal(
+          value(
+            `SELECT count(*) FROM pg_class WHERE relname IN ('WorkOrder', 'MaintenancePlan')`,
+          ),
+          "0",
+          "The stopped migration left its tables",
+        );
+        assert.equal(
+          value(
+            `SELECT count(*) FROM pg_type WHERE typname IN ('WorkOrderKind', 'WorkOrderStatus')`,
+          ),
+          "0",
+          "The stopped migration left its types",
+        );
+        assert.equal(
+          assets(),
+          before,
+          "The stopped migration changed an asset",
+        );
+        succeeds(
+          sql(`DROP FUNCTION "reject_closed_work_order_change"()`, database),
+        );
+        succeeds(
+          prisma(
+            ["migrate", "resolve", "--rolled-back", "9j_maintenance"],
+            url,
+          ),
+        );
+        succeeds(prisma(["migrate", "deploy"], url));
+        assert.equal(assets(), before, "The migration changed an asset");
+        // An open corrective order for each asset in maintenance that was not
+        // deleted, whoever it belongs to, and for no other.
+        assert.equal(
+          value(
+            `SELECT string_agg(o."assetId" || ' ' || o."organizationId", ',' ORDER BY o."assetId") FROM "WorkOrder" o`,
+          ),
+          `${uuid(11)} ${uuid(1)},${uuid(14)} ${uuid(2)}`,
+        );
+        assert.equal(
+          value(
+            `SELECT count(*) FROM "WorkOrder" WHERE "kind" = 'CORRECTIVA' AND "status" = 'ABIERTA' AND "planId" IS NULL
+               AND "reason" = 'Activo en mantención antes de las órdenes de trabajo'
+               AND "openedByAccountId" IS NULL AND "closedAt" IS NULL AND "doneOn" IS NULL`,
+          ),
+          "2",
+        );
+        // The audit says the same, opened by no account, as the API records it.
+        assert.equal(
+          value(
+            `SELECT count(*) FROM "AuditEvent" e JOIN "WorkOrder" o ON o."id" = e."entityId" AND o."organizationId" = e."organizationId"
+             WHERE e."action" = 'work_order.opened' AND e."entityType" = 'WorkOrder' AND e."actorAccountId" IS NULL
+               AND e."after" = jsonb_build_object('assetId', o."assetId", 'kind', 'CORRECTIVA', 'planId', NULL, 'assetState', 'EN_MANTENCION')`,
+          ),
+          "2",
+        );
+        assert.equal(value(`SELECT count(*) FROM "AuditEvent"`), "2");
+        // Applied again on a database that has them, it is not a second set: the
+        // migration is recorded, so deploy has nothing to run.
+        succeeds(prisma(["migrate", "deploy"], url));
+        assert.equal(value(`SELECT count(*) FROM "WorkOrder"`), "2");
+      },
+    );
 
     await check("QR migration gives each asset a token of its own", () => {
       const database = "fireguard_qr";

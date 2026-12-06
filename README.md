@@ -454,6 +454,19 @@ cambia nada; si falla, corrija la causa, márquela como revertida con
 API anterior acepta `placeId` y `containerId` en `PATCH` y movería activos sin
 dejar movimiento.
 
+La migración `9j_maintenance` crea las tablas `MaintenancePlan` y `WorkOrder` con
+su seguridad a nivel de fila, y abre una orden correctiva para cada activo que
+hoy está `EN_MANTENCION` y no está eliminado, con el motivo «Activo en
+mantención antes de las órdenes de trabajo». La auditoría la registra como
+`work_order.opened`, sin cuenta. Los activos no cambian. Se aplica completa o no
+cambia nada: mientras corre, bloquea los cambios a la tabla de activos, y una API
+que siga en marcha espera y encuentra después los estados y las órdenes juntos.
+Si falla, corrija la causa, que queda en el registro de PostgreSQL, márquela
+como revertida con `corepack pnpm --filter @fireguard/api exec prisma migrate
+resolve --rolled-back 9j_maintenance` y vuelva a migrar. Aplique la migración y
+la API nueva juntas: una API anterior sigue cambiando el estado de un activo sin
+orden, y dejaría activos en mantención que no la tienen.
+
 `GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
 organización: exige una sesión válida y responde `organizationId` y `assetId`
 cuando la cuenta puede leer la organización del activo. Un token desconocido,
