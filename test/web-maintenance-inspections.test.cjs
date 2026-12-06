@@ -313,6 +313,31 @@ test("web inspections: how it ended, what was found and who signed are said in S
   );
 });
 
+test("web inspections: what is said of a recorded inspection depends on how it ended", async () => {
+  const { inspectionSaid } = await inspections();
+  assert.equal(
+    inspectionSaid(INSPECTION),
+    "Se registró la inspección: reprobada. Se abrió una orden correctiva y el activo queda en mantención.",
+  );
+  const passed = {
+    ...INSPECTION,
+    outcome: "APROBADA",
+    correctiveOrderId: null,
+    results: [INSPECTION.results[1]],
+  };
+  assert.equal(inspectionSaid(passed), "Se registró la inspección: aprobada.");
+  // A failure that is not critical is kept in the results and opens nothing.
+  assert.equal(
+    inspectionSaid({
+      ...passed,
+      results: [
+        { ...INSPECTION.results[1], answer: "NO_CUMPLE", note: "Roto" },
+      ],
+    }),
+    "Se registró la inspección: aprobada. Hay ítems que no cumplen, pero ninguno es crítico: no se abrió ninguna orden.",
+  );
+});
+
 test("web inspections: an inspection says what was found item by item", async () => {
   const { readInspectionForm } = await inspections();
   const read = (fields, checklist = CHECKLIST) =>
