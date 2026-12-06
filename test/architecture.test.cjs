@@ -128,8 +128,10 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     "identidad",
     "importacion",
     "inventario",
+    "mantenciones",
     "movimientos",
     "organizaciones",
+    "reportes",
   ])
     source(`modules/${name}/index`);
   source(
@@ -154,8 +156,23 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     "modules/inventario/dominio/rule",
     use("../../../common/display-name"),
   );
+  // mantenciones builds on identidad and organizaciones; inventario uses it.
+  source(
+    "modules/mantenciones/aplicacion/case",
+    use("../../organizaciones"),
+    use("../../identidad"),
+    use("../../auditoria"),
+    use("../dominio/rule"),
+    use("../../../common/database"),
+  );
+  source(
+    "modules/mantenciones/dominio/rule",
+    use("../../../common/display-name"),
+    use("node:buffer"),
+  );
   source(
     "modules/inventario/aplicacion/case",
+    use("../../mantenciones"),
     use("../../organizaciones"),
     use("../../identidad"),
     use("../../auditoria"),
@@ -196,6 +213,7 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     "app",
     use("./modules/organizaciones"),
     use("./modules/inventario"),
+    use("./modules/mantenciones"),
     use("./modules/movimientos"),
     use("./modules/importacion"),
   );
@@ -238,6 +256,19 @@ test("architecture command keeps the module boundaries of the API", (t) => {
   source("modules/movimientos/aplicacion/imported", use("../../importacion"));
   source("modules/inventario/aplicacion/imported", use("../../importacion"));
   source("modules/identidad/aplicacion/imported", use("../../importacion"));
+  source("modules/mantenciones/aplicacion/stocked", use("../../inventario"));
+  source("modules/mantenciones/aplicacion/moved", use("../../movimientos"));
+  source("modules/mantenciones/aplicacion/reported", use("../../reportes"));
+  source("modules/mantenciones/aplicacion/imported", use("../../importacion"));
+  source(
+    "modules/organizaciones/aplicacion/maintained",
+    use("../../mantenciones"),
+  );
+  source("modules/identidad/aplicacion/maintained", use("../../mantenciones"));
+  source(
+    "modules/auditoria/infraestructura/maintained",
+    use("../../mantenciones"),
+  );
   const refused = run();
   assert.notEqual(refused.status, 0, refused.stdout);
   const report = refused.stdout + refused.stderr;
@@ -268,6 +299,35 @@ test("architecture command keeps the module boundaries of the API", (t) => {
     ["importacion-above-the-others", "modules/movimientos/aplicacion/imported"],
     ["importacion-above-the-others", "modules/inventario/aplicacion/imported"],
     ["importacion-above-the-others", "modules/identidad/aplicacion/imported"],
+    [
+      "importacion-above-the-others",
+      "modules/mantenciones/aplicacion/imported",
+    ],
+    [
+      "mantenciones-below-inventario",
+      "modules/mantenciones/aplicacion/stocked",
+    ],
+    ["mantenciones-below-inventario", "modules/mantenciones/aplicacion/moved"],
+    [
+      "mantenciones-below-inventario",
+      "modules/mantenciones/aplicacion/reported",
+    ],
+    [
+      "mantenciones-below-inventario",
+      "modules/mantenciones/aplicacion/imported",
+    ],
+    [
+      "mantenciones-above-organizaciones",
+      "modules/organizaciones/aplicacion/maintained",
+    ],
+    [
+      "mantenciones-above-organizaciones",
+      "modules/identidad/aplicacion/maintained",
+    ],
+    [
+      "auditoria-uses-no-module",
+      "modules/auditoria/infraestructura/maintained",
+    ],
   ])
     assert.ok(
       report.includes(`${rule}: apps/api/src/${file}.ts`),

@@ -467,6 +467,52 @@ resolve --rolled-back 9j_maintenance` y vuelva a migrar. Aplique la migración y
 la API nueva juntas: una API anterior sigue cambiando el estado de un activo sin
 orden, y dejaría activos en mantención que no la tienen.
 
+Las mantenciones se organizan en planes y órdenes de trabajo, bajo
+`/api/v1/organizations/:organizationId/maintenance/`, con las mismas reglas de
+JSON y de origen (`APP_PUBLIC_URL`) que el resto. Administrar planes y órdenes
+exige el permiso `maintenance:manage` (`Administrador` y `EncargadoMaterial`), que
+se vuelve a comprobar al guardar: quien lo pierde mientras tanto recibe 403.
+Leer necesita `read`. Una solicitud que no cumple las reglas responde 400, y lo
+que no existe, está eliminado o es de otra organización responde 404; en ambos
+casos no cambia nada. Los rechazos por una regla de mantención responden 409 con
+`message` y `reason`.
+
+Un plan tiene un nombre y cubre una categoría (sus activos de hoy y los que
+lleguen) o un activo puntual, no ambos; se repite cada cierto número de meses
+(`intervalMonths`, de 1 a 1200) o de días (`intervalDays`, de 1 a 36500), uno solo
+de los dos, y lleva `firstDate`, el día (`AAAA-MM-DD`) en que vence para un activo
+al que nunca se le hizo. Las fechas son días de calendario en `America/Santiago`:
+sumar meses se detiene a fin de mes, así que 31/01 más un mes es 28/02.
+
+- `POST maintenance/plans` crea un plan con `name`, `categoryId` o `assetId`, un
+  intervalo y `firstDate`; responde 201 con `{ "plan": { ... } }`. Una categoría o
+  un activo que no existe (404) o un activo `DE_BAJA` (409, `asset_decommissioned`)
+  no se cubre. Lo demás que se envíe se ignora.
+- `PATCH maintenance/plans/:planId` cambia solo los campos enviados: `name`,
+  `firstDate`, `active` y un intervalo (enviar uno deja el otro vacío). Lo que cubre
+  un plan no cambia: enviar `categoryId` o `assetId` responde 400. Un plan
+  archivado (`active: false`) deja de vencer y no recibe órdenes, y puede volver a
+  activarse. Lo que ya tiene el plan no cambia nada ni deja auditoría.
+- `GET maintenance/plans` responde `{ "plans": [...] }`, los de la organización,
+  archivados incluidos, por nombre; `GET maintenance/plans/:planId` responde
+  `{ "plan": { ... } }`. Ambas llevan `Cache-Control: no-store`. Un plan responde
+  `id`, `name`, `categoryId`, `assetId`, `intervalMonths`, `intervalDays`,
+  `firstDate`, `active` y `createdAt`.
+- `GET maintenance/due` responde `{ "due": [...] }`, la lista de lo vencido y lo
+  por vencer, calculada al consultar: nada se guarda ni se generan órdenes solas.
+  Para cada plan activo y cada activo que cubre (no eliminado ni dado de baja; uno
+  `EN_MANTENCION` sí), la próxima fecha `dueOn` es la de la última orden
+  preventiva realizada de ese plan para ese activo más el intervalo, y la
+  `firstDate` del plan si no hay ninguna. Cada elemento trae `planId`,
+  `planName`, `assetId`, `assetCode`, `assetName`, `dueOn`, `lastDoneOn` y
+  `overdue`, que es verdadero cuando `dueOn` es anterior a hoy en
+  `America/Santiago` (hoy no está atrasado). Va ordenada de la fecha más
+  próxima a la más lejana, y lleva `Cache-Control: no-store`.
+
+La auditoría registra `maintenance_plan.created` y `maintenance_plan.updated`
+con lo que cubre el plan, el intervalo, la fecha y si está activo, nunca su
+nombre, que es texto libre; `changed` nombra los campos que cambiaron.
+
 `GET /api/v1/qr/:token` resuelve un token escaneado. La dirección no lleva la
 organización: exige una sesión válida y responde `organizationId` y `assetId`
 cuando la cuenta puede leer la organización del activo. Un token desconocido,
