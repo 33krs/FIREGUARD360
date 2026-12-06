@@ -886,6 +886,8 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
 - Lugares, en árbol: `lugares`, `lugares/nuevo` y `lugares/:placeId/editar`.
 - Personas, las que reciben material: `personas`, `personas/nueva` y
   `personas/:personId/editar`.
+- Mantenciones: `mantenciones` (lo pendiente), `mantenciones/planes`,
+  `mantenciones/planes/nuevo` y `mantenciones/planes/:planId/editar`.
 
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin
@@ -1035,6 +1037,31 @@ lleva su nombre en la lista), en «Material asignado», con un enlace a cada act
 y los días en que se asignó y debe volver. La web y la API de los movimientos se
 publican juntas: la web anterior sigue enviando el lugar al editar un activo, que
 la API nueva rechaza.
+
+### Mantenciones
+
+«Mantenciones», en el menú del inventario, abre `mantenciones`, con dos pantallas
+que se alternan arriba: «Pendientes» y «Planes». Todos los roles que pueden leer
+las ven; solo `Administrador` y `EncargadoMaterial` (permiso `maintenance:manage`)
+ven «Nuevo plan» y «Editar», y con otro rol esas direcciones muestran «Sin
+permiso». La API comprueba el rol de nuevo al guardar.
+
+«Pendientes» lista, en «Vencidas» y «Por vencer», cada activo de cada plan activo
+con el día en que vence y cuándo se hizo por última vez, con un enlace al activo.
+La API la calcula al pedirla: no se guarda nada ni se abren órdenes solas, y un
+activo dado de baja no aparece. «Planes» lista todos, también los archivados.
+
+Un plan lleva nombre, lo que cubre, cada cuánto se repite (de 1 a 1.200 meses o
+de 1 a 36.500 días) y la «Primera fecha», el día en que vence para un activo al
+que nunca se le hizo; puede ser pasada, y así se carga lo ya hecho. Cubre una
+categoría, que se elige en el formulario, o un activo puntual, al que se llega con
+`mantenciones/planes/nuevo?activo=<id>` y que el formulario nombra; un activo de
+baja o inexistente no tiene formulario. Lo que cubre un plan no se edita, como en
+la API. Editar envía solo lo que cambió, y avisa si no cambió nada. Desmarcar
+«Plan activo» lo archiva: deja de vencer y puede volver a activarse. Los
+formularios dicen antes de enviar lo que falta y llevan el foco al primer campo
+marcado, y los rechazos de la API se dicen con su razón; una prueba lee del código
+de la API la razón del activo dado de baja y las reglas de un plan.
 
 ### Códigos QR
 

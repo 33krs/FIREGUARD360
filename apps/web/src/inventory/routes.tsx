@@ -1,4 +1,5 @@
 import type { RouteObject } from "react-router";
+import { maintenanceRoutes } from "../maintenance/routes.tsx";
 import { EditAssetPage, NewAssetPage } from "./assets/asset-editor-pages.tsx";
 import { AssetPage } from "./assets/asset-page.tsx";
 import { AssetsPage } from "./assets/assets-page.tsx";
@@ -23,6 +24,7 @@ export const inventoryRoutes: RouteObject[] = [
   { path: "lugares", Component: PlacesPage },
   { path: "personas", Component: PeoplePage },
   { path: "personas/:personId", Component: PersonPage },
+  ...maintenanceRoutes,
   {
     Component: ManagersOnly,
     children: [

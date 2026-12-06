@@ -16,6 +16,7 @@ import { useSignedIn } from "../session/signed-in-layout.tsx";
 import type { Organization } from "../session/session.ts";
 import {
   canManageInventory,
+  canManageMaintenance,
   canRecordMovements,
   findOrganization,
   roleLabel,
@@ -27,6 +28,8 @@ export interface OrganizationContext {
   organization: Organization;
   /** Whether to offer changes to the inventory. */
   canManage: boolean;
+  /** Whether to offer plans, work orders and the checklists of inspection. */
+  canMaintain: boolean;
   /** Whether to offer assigning, returning and moving assets. */
   canRecordMovements: boolean;
   paths: ReturnType<typeof inventoryPaths>;
@@ -70,6 +73,7 @@ export function OrganizationLayout() {
     accountId: account.id,
     organization,
     canManage: canManageInventory(organization.role),
+    canMaintain: canManageMaintenance(organization.role),
     canRecordMovements: canRecordMovements(organization.role),
     paths: inventoryPaths(organization.id),
   };
