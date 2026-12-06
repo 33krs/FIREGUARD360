@@ -23,7 +23,7 @@ const { issueQrToken } = require(
 );
 
 const NOTHING_DUE =
-  "No hay mantenciones pendientes. Se calculan a partir de los planes activos.";
+  "No hay mantenciones vencidas ni por vencer. Se calculan a partir de los planes activos.";
 const NO_PLANS = "Todavía no hay planes de mantención.";
 const SAVED = "Plan guardado.";
 const UNCHANGED = "No había cambios que guardar.";
