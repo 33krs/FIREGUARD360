@@ -27,6 +27,7 @@ import {
 } from "./asset.ts";
 import { AssetContents } from "./asset-contents.tsx";
 import { AssetEnd } from "./asset-end.tsx";
+import { AssetMaintenance } from "../../maintenance/asset-maintenance.tsx";
 import { AssetMovements } from "./asset-movements.tsx";
 import { AssetPhotos } from "./asset-photos.tsx";
 import { AssetQr } from "./asset-qr.tsx";
@@ -158,6 +159,7 @@ export function AssetPage() {
         cartCategoryIds={cartCategoryIds(categories.data)}
         places={places.data}
       />
+      <AssetMaintenance key={`maintenance-${id}`} asset={asset.data} />
       <AssetPhotos key={id} asset={asset.data} />
       {holdsOthers(category) && !retired && (
         <AssetContents
