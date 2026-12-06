@@ -870,7 +870,8 @@ diferencia hace que la rechace, la web avisa que el servidor no aceptó la fecha
 Un activo está en un lugar o dentro de un carro. Al crearlo, el formulario ofrece
 «En un lugar» o «Dentro de un carro» y envía solo lo elegido (la API vacía lo otro);
 al editarlo ya no ofrece ni envía dónde está, y dice que para cambiarlo se use
-«Trasladar» en la ficha del activo (ver «Movimientos»);
+«Trasladar» en la ficha del activo (ver «Movimientos»); tampoco ofrece ni envía
+el estado, que desde entonces cambian las órdenes de trabajo, no el formulario;
 los carros que ofrece son los activos de categorías de Material Mayor que no
 están dados de baja, y sin ninguno la opción aparece deshabilitada. En la lista
 y en la página, lo que está dentro de un carro muestra el carro y su lugar
