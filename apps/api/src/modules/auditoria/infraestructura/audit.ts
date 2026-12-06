@@ -53,6 +53,18 @@ type PlanField =
   "name" | "intervalMonths" | "intervalDays" | "firstDate" | "active";
 
 /**
+ * What a record keeps of a work order: what it is for and the state the asset
+ * is left in, never its reason, which is free text and may name people. It is
+ * what the migration of the orders wrote for the assets already in maintenance.
+ */
+type OrderState = {
+  assetId: string;
+  kind: "PREVENTIVA" | "CORRECTIVA";
+  planId: string | null;
+  assetState: AssetState;
+};
+
+/**
  * What each event keeps. Records cannot be changed or removed, so they hold
  * identifiers, roles, times, the names of inventory categories and places, the
  * record of assets and the state of people only: never emails, passwords,
@@ -234,6 +246,27 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       before: PlanState;
       after: PlanState & { changed: PlanField[] };
     }
+  /*
+   * An order is opened, and then carried out or cancelled. One recorded as
+   * carried out from the start, such as a repair already made, has only the
+   * second record.
+   */
+  | {
+      action: "work_order.opened";
+      actorAccountId: string;
+      after: OrderState;
+    }
+  | {
+      action: "work_order.done";
+      actorAccountId: string;
+      /** `doneOn` is `YYYY-MM-DD`. */
+      after: OrderState & { doneOn: string };
+    }
+  | {
+      action: "work_order.cancelled";
+      actorAccountId: string;
+      after: OrderState;
+    }
 );
 
 const ENTITY_TYPES = {
@@ -263,6 +296,9 @@ const ENTITY_TYPES = {
   "movement.transferred": "Movement",
   "maintenance_plan.created": "MaintenancePlan",
   "maintenance_plan.updated": "MaintenancePlan",
+  "work_order.opened": "WorkOrder",
+  "work_order.done": "WorkOrder",
+  "work_order.cancelled": "WorkOrder",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {
