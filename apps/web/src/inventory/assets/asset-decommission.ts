@@ -58,13 +58,13 @@ function dayProblem(
 export function textProblem(
   text: string,
   unreadable: string,
+  max = MAX_REASON_LENGTH,
 ): string | undefined {
   // Line breaks stay, because a text may need more than one line.
   if (FORBIDDEN.test(text.replaceAll("\n", " ")))
     return "Quite los caracteres que no se pueden guardar.";
   // Characters, not the units a string is counted in.
-  if (Array.from(text).length > MAX_REASON_LENGTH)
-    return `Use hasta ${MAX_REASON_LENGTH} caracteres.`;
+  if (Array.from(text).length > max) return `Use hasta ${max} caracteres.`;
   const visible = Array.from(text).some(
     (character) => GRAPHIC.test(character) && !IGNORABLE.test(character),
   );

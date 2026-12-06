@@ -31,6 +31,8 @@ export function inventoryPaths(organizationId: string) {
     /** A plan of this asset alone, rather than of a category. */
     newPlanFor: (assetId: string) => `${plans}/nuevo?activo=${assetId}`,
     editPlan: (id: string) => `${plans}/${id}/editar`,
+    checklists: `${maintenance}/pautas`,
+    checklistOf: (categoryId: string) => `${maintenance}/pautas/${categoryId}`,
     orders: `${maintenance}/ordenes`,
     ordersOf: (assetId: string) => `${maintenance}/ordenes?activo=${assetId}`,
   };

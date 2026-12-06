@@ -21,6 +21,14 @@ export const canManageMaintenance = (role: string) =>
   INVENTORY_MANAGERS.has(role);
 
 /**
+ * The roles the API grants `inspection:record`: whoever manages maintenance,
+ * and the operator, who inspects without keeping the checklists. It decides,
+ * this only offers.
+ */
+export const canRecordInspections = (role: string) =>
+  INVENTORY_MANAGERS.has(role) || role === "Operador";
+
+/**
  * The roles the API grants `movement:record`: whoever manages the inventory,
  * and the operator, who records movements without editing. It decides, this
  * only offers.
