@@ -13,6 +13,13 @@ import {
 } from "../inventory/inventory-store.ts";
 import { confirmAccount } from "../session/session-store.ts";
 import { readDue } from "./due.ts";
+import {
+  ordersQueryString,
+  readOrderOf,
+  readOrderPage,
+  type Order,
+  type OrderFilters,
+} from "./order.ts";
 import { readPlan, readPlans, type Plan } from "./plan.ts";
 
 export const maintenanceKey = (organizationId: string) =>
@@ -79,3 +86,81 @@ export async function savePlan(
   if (!plan) throw new ApiError(200);
   return plan;
 }
+
+/** What the history of orders is given besides: where the page starts. */
+interface PageAsking extends Asking {
+  /** The cursor the previous page ended with; none for the first page. */
+  pageParam: string | undefined;
+}
+
+/**
+ * The orders that match the filters, newest first, a page at a time: each page
+ * says where the next begins.
+ */
+export const ordersQuery = (organizationId: string, filters: OrderFilters) => ({
+  queryKey: [...maintenanceKey(organizationId), "orders", filters],
+  initialPageParam: undefined as string | undefined,
+  queryFn: ({ pageParam, ...asking }: PageAsking) =>
+    get(
+      asking,
+      `${address(organizationId, "orders")}${ordersQueryString(filters, pageParam)}`,
+      readOrderPage,
+    ),
+  getNextPageParam: ({ nextCursor }: { nextCursor: string | null }) =>
+    nextCursor ?? undefined,
+});
+
+/**
+ * The key of what changes an order, so that a change sent before the screen
+ * was left and opened again is still known to be under way. Of one asset, or,
+ * without one, of every order.
+ */
+export const orderKey = (organizationId: string, assetId?: string) =>
+  ["order", organizationId, ...(assetId ? [assetId] : [])] as const;
+
+/** The order an answer holds; anything else, such as a proxy's page, is not it. */
+async function changed(
+  client: QueryClient,
+  organizationId: string,
+  account: string,
+  path: string,
+  body?: Record<string, unknown>,
+): Promise<Order> {
+  await confirmAccount(client, account);
+  const answer = await call(client, address(organizationId, path), {
+    method: "POST",
+    ...(body && {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  });
+  const order = readOrderOf(answer);
+  if (!order) throw new ApiError(200);
+  return order;
+}
+
+/** Open an order, or record it as already done when the body has a day. */
+export const openOrder = (
+  client: QueryClient,
+  organizationId: string,
+  { account, body }: { account: string; body: Record<string, unknown> },
+) => changed(client, organizationId, account, "orders", body);
+
+/** Mark an open order as done, on the day of the body. */
+export const completeOrder = (
+  client: QueryClient,
+  organizationId: string,
+  {
+    account,
+    orderId,
+    body,
+  }: { account: string; orderId: string; body: Record<string, unknown> },
+) =>
+  changed(client, organizationId, account, `orders/${orderId}/complete`, body);
+
+/** Cancel an open order. It takes no body. */
+export const cancelOrder = (
+  client: QueryClient,
+  organizationId: string,
+  { account, orderId }: { account: string; orderId: string },
+) => changed(client, organizationId, account, `orders/${orderId}/cancel`);
