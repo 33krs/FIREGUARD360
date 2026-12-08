@@ -19,6 +19,7 @@ demás.
 - [Comprobaciones de calidad](#comprobaciones-de-calidad)
 - [Seguridad](#seguridad)
 - [Contribuir](#contribuir)
+- [Licencia](#licencia)
 
 ## Qué incluye
 
@@ -1327,6 +1328,10 @@ Indique los pasos para reproducirla y la versión o el commit afectado.
 
 ## Contribuir
 
+Por ahora el proyecto no acepta contribuciones externas: el código es de uso
+reservado (ver [Licencia](#licencia)). Quienes ya trabajan en el repositorio
+siguen estas normas:
+
 1. Instale las dependencias con `corepack pnpm install --frozen-lockfile`; eso
    instala también los hooks de Git (Husky).
 2. Haga cambios pequeños y enfocados, con sus pruebas y su documentación en el
@@ -1340,3 +1345,13 @@ Indique los pasos para reproducirla y la versión o el commit afectado.
 5. Antes de abrir la pull request, ejecute las comprobaciones de
    [Comprobaciones de calidad](#comprobaciones-de-calidad). El CI de GitHub
    Actions las repite en cada pull request y en `main`.
+
+## Licencia
+
+Copyright © 2026 33krs. Todos los derechos reservados.
+
+El código se publica para que pueda leerse. No se concede ninguna licencia para
+usarlo, copiarlo, modificarlo, distribuirlo ni venderlo, en todo o en parte, sin
+la autorización previa y por escrito de quien tiene los derechos. Los Términos
+de servicio de GitHub permiten ver el repositorio y hacer un fork dentro de
+GitHub, y nada más. El texto completo está en [LICENSE](LICENSE).
