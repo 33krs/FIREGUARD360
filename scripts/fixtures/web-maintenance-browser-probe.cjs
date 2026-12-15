@@ -333,7 +333,10 @@ const FAR_AHEAD = "2099-01-01";
     await button("Guardar").click();
     await at(plans);
     await notice(SAVED);
-    await none(row("Prueba hidrostática").getByText("Archivado"));
+    // The list is read again after the save, so it goes away, not at once.
+    await row("Prueba hidrostática")
+      .getByText("Archivado")
+      .waitFor({ state: "detached" });
     assert.equal((await plansOf())[0].active, true);
 
     // --- What another organization has is not found from this one.
