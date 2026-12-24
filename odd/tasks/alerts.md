@@ -22,11 +22,12 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, sections "Semana 12" and tests, u
   - S6.6 "**Bandeja:** pantalla \"Avisos\" en la web con lo que sigue vigente. Si se devuelve el activo o se hace la mantención, el aviso desaparece. No habría marca de leído."
   - S6.7 "**Fuera de alcance:** push móvil (fase 3), SMS, preferencias por usuario y umbrales configurables."
   - S6.8 No `pg-boss` (L2): the job repeats the loop that sends the invitations.
-- S7. Assumptions, not asked. Franjas of S6.3: 30 is 30 to 16 days left, 15 is 15 to 8, 7 is 7 to 0; overdue starts the day after, as in the due list ("today is not late"). An asset first seen with 5 days left raises the 7-day alert only. Retired and deleted assets raise nothing. The inspection alert lasts while the corrective order that the inspection opened is open. A loan overdue raises one alert for its committed day.
+- S7. Assumptions, not asked. Franjas of S6.3: 30 is 30 to 16 days left, 15 is 15 to 8, 7 is 7 to 0; overdue starts the day after, as in the due list ("today is not late"). An asset first seen with 5 days left raises the 7-day alert only. Retired and deleted assets raise nothing. The inbox shows an inspection alert while the corrective order that the inspection opened is open. A loan overdue raises one alert for its committed day.
+- S8 (L9). The email also tells critical failures already resolved: asked "¿Querés que el correo avise también las fallas críticas que ya se resolvieron?", the user answered "si". So a failed inspection raises its alert while its order is open, or when it was made since the last run (since yesterday on an organization's first run). Retired and deleted assets still raise nothing (S7).
 
 ## Tasks
 
-- T1 (S1, S2, S3, S6.1-S6.4, S6.8, S7). API: module `alertas`, migration, detection rules, daily job; tests, README. Route: inline. Status: done. Commits `b401f56` (rules), `db362a6` (engine). Risk: item 2 (a database function reads across organizations), item 4 (several instances run the job).
+- T1 (S1, S2, S3, S6.1-S6.4, S6.8, S7, S8). API: module `alertas`, migration, detection rules, daily job; tests, README. Route: inline. Status: done, including S8 in `12260c6`. Commits `b401f56` (rules), `db362a6` (engine). Risk: item 2 (a database function reads across organizations), item 4 (several instances run the job).
 - T2 (S4, S6.5). API: summary email per material manager, with retries; tests, README. Route: inline. Status: pending.
 - T3 (S4, S6.6). API route and web inbox "Avisos"; tests, Chromium probe (E-03), README. Route: inline. Status: pending.
 
@@ -41,3 +42,5 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, sections "Semana 12" and tests, u
 - L7 (2026-12-24). Native review of `4a08279..293d3ae` (risk high, four lenses, consent granted by the user): approved and acknowledged, no finding opened a correction. Advisory R3-001 (no test for a late loan or a failed inspection on a retired or deleted asset) was taken up: test added in `9297684`, seen failing with the filter removed and passing restored (integration 60/60).
 - L8 (2026-12-24). Left for later from that review: R4-001, the failure log carries only the error code or name, hard to diagnose; R2-001, the job reuses the loop named `startSendLoop` in `organizaciones`, better under a neutral name in `common`.
 - Next step: T2, after the open question of L6.
+- L9 (2026-12-24). Question of L6 asked: "¿Querés que el correo avise también las fallas críticas que ya se resolvieron?" User: "si". S8 added, T1 reopened for it.
+- L10 (2026-12-24). S8 done in `12260c6`. RED: the run raised 1 of the 3 expected failures, and the scope test refused `findFirst`. GREEN: unit 758 pass, 1 skipped; integration 60/60; lint, format, typecheck and architecture pass. Risk: none (one organization-scoped read added).
