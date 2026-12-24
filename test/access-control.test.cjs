@@ -227,6 +227,8 @@ test("a declared permission requires a member whose role grants it", async (t) =
         $executeRaw: async (_strings, id) => named.push(id),
         session: { update: async () => ({}) },
         account: offering(),
+        alert: offering(),
+        alertRun: offering(),
         asset: offering(),
         assetPhoto: offering(),
         assignment: offering(),

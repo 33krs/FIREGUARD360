@@ -65,6 +65,14 @@ module.exports = {
       { path: `${MODULES}(identidad|organizaciones|inventario|reportes)/` },
       { path: `${MODULES}movimientos/` },
     ),
+    // alertas reads what the others keep to warn about it; no module uses it.
+    rule(
+      "alertas-above-the-others",
+      {
+        path: `${MODULES}(identidad|organizaciones|mantenciones|inventario|reportes|movimientos|auditoria|importacion)/`,
+      },
+      { path: `${MODULES}alertas/` },
+    ),
     // importacion creates assets and assignments from a file, with the rules of
     // the modules it builds on; no module uses it.
     rule(
