@@ -108,6 +108,20 @@ export const signatureText = ({ role, name }: Signature) =>
     ? `Firmada por ${name} (${roleLabel(role)})`
     : `Firmada por una cuenta con el rol ${roleLabel(role)}`;
 
+/**
+ * What is said once an inspection was recorded: how it ended, and what that
+ * did. A critical failure opens an order whatever state the asset was in; one
+ * that is not critical stays in the results and opens nothing.
+ */
+export function inspectionSaid({ outcome, results }: Inspection): string {
+  const said = `Se registró la inspección: ${outcome === "APROBADA" ? "aprobada" : "reprobada"}.`;
+  if (outcome === "REPROBADA")
+    return `${said} Se abrió una orden correctiva y el activo queda en mantención.`;
+  return results.some(({ answer }) => answer === "NO_CUMPLE")
+    ? `${said} Hay ítems que no cumplen, pero ninguno es crítico: no se abrió ninguna orden.`
+    : said;
+}
+
 const isAnswer = (value: string): value is Answer => ANSWERS.includes(value);
 
 /**

@@ -953,8 +953,9 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
 - Personas, las que reciben material: `personas`, `personas/nueva` y
   `personas/:personId/editar`.
 - Mantenciones: `mantenciones` (lo pendiente), `mantenciones/ordenes`,
-  `mantenciones/planes`, `mantenciones/planes/nuevo` y
-  `mantenciones/planes/:planId/editar`.
+  `mantenciones/planes`, `mantenciones/planes/nuevo`,
+  `mantenciones/planes/:planId/editar`, `mantenciones/pautas` y
+  `mantenciones/pautas/:categoryId`.
 
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin
@@ -1110,9 +1111,9 @@ la API nueva rechaza.
 «Mantenciones», en el menú del inventario, abre `mantenciones`, con tres pantallas
 que se alternan arriba: «Pendientes», «Órdenes» y «Planes». Todos los roles que
 pueden leer las ven; solo `Administrador` y `EncargadoMaterial` (permiso
-`maintenance:manage`) ven «Nuevo plan», «Editar» y los botones que cambian
-órdenes, y con otro rol las direcciones de los formularios muestran «Sin
-permiso». La API comprueba el rol de nuevo al guardar.
+`maintenance:manage`) ven «Nuevo plan», «Editar», los botones que cambian
+órdenes y una cuarta pantalla, «Pautas», y con otro rol las direcciones de los
+formularios muestran «Sin permiso». La API comprueba el rol de nuevo al guardar.
 
 «Pendientes» tiene las «Órdenes abiertas» y, debajo, lo que vence: en «Vencidas»
 y «Por vencer», cada activo de cada plan activo con el día en que vence y cuándo
@@ -1163,6 +1164,37 @@ Enviar el mismo formulario dos veces abre dos órdenes: la API no tiene un
 confirmarlo y pide revisar las órdenes antes de enviarla otra vez. Una prueba lee
 del código de la API los motivos de rechazo, y otra el lector de órdenes, para
 que lo que envían los formularios sea lo que la API lee.
+
+Cada categoría puede tener una pauta de inspección: de 1 a 50 ítems, en el orden
+en que se revisan, cada uno con su texto (hasta 200 caracteres) y si es crítico.
+«Pautas» lista las categorías por grupo y cada una abre su pauta, donde quien
+administra las mantenciones agrega, sube, baja y quita ítems y los marca como
+críticos; guardar la reemplaza completa y suma una versión, y no cambia ninguna
+inspección ya hecha, porque cada una guarda su propia copia de los ítems. Una
+categoría sin pauta lo dice, y su pauta se crea ahí mismo.
+
+La ficha de un activo tiene además la sección «Inspecciones». Quien puede firmar
+una inspección (`inspection:record`: `Administrador`, `EncargadoMaterial` y
+`Operador`) ve «Inspeccionar» mientras el activo no esté de baja. El formulario
+muestra los ítems de la pauta de su categoría; cada uno se responde «Cumple»,
+«No cumple» o «No aplica», sin que nada venga elegido, y «No cumple» exige una
+nota. Antes de enviar, la web dice qué ítem falta y lleva el foco a él. Una
+inspección se envía una sola vez bajo su propio `operationId`: si no llega
+respuesta y se envía lo mismo otra vez, la API no la registra dos veces. Si la
+pauta cambió mientras se completaba, la API lo rechaza, la web carga la nueva y
+las respuestas empiezan de cero; si la categoría ya no tiene pauta, lo dice.
+
+Si un ítem crítico no cumple, la inspección queda reprobada y, en la misma
+operación, el activo pasa a «En mantención» y se abre una orden correctiva que
+nombra los ítems fallidos; la web lo dice al terminar y vuelve a leer el activo y
+sus órdenes. Un ítem que no es crítico y no cumple queda en los resultados y no
+abre nada, y también lo dice. El historial de cada activo lista sus inspecciones,
+de la más reciente a la más antigua y con «Cargar más» cada 50, y cada una
+despliega su resultado, quién la firmó y qué se encontró ítem por ítem. La firma
+es la cuenta, el rol que tenía y la hora del servidor; el nombre es el de la
+persona vinculada a la cuenta, y si no la hay se dice solo el rol. La firma
+manuscrita en pantalla queda para la fase 3. Quien solo lee ve el historial y
+nada para cambiar.
 
 ### Códigos QR
 
