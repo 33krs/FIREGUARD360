@@ -1006,6 +1006,7 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
   `mantenciones/planes`, `mantenciones/planes/nuevo`,
   `mantenciones/planes/:planId/editar`, `mantenciones/pautas` y
   `mantenciones/pautas/:categoryId`.
+- Avisos: `avisos` (lo que sigue vigente).
 
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin
