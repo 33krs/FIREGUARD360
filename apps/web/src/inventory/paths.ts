@@ -32,5 +32,6 @@ export function inventoryPaths(organizationId: string) {
     newPlanFor: (assetId: string) => `${plans}/nuevo?activo=${assetId}`,
     editPlan: (id: string) => `${plans}/${id}/editar`,
     orders: `${maintenance}/ordenes`,
+    ordersOf: (assetId: string) => `${maintenance}/ordenes?activo=${assetId}`,
   };
 }
