@@ -70,8 +70,8 @@ async function organization() {
       },
     });
   /** A loan committed for a day, returned or not. */
-  const lend = async (dueOn, { returned = false } = {}) => {
-    const assetId = await asset();
+  const lend = async (dueOn, { returned = false, fields = {} } = {}) => {
+    const assetId = await asset(fields);
     const opened = await movement(assetId, {
       kind: "ASIGNACION",
       personId: person.id,
@@ -99,8 +99,8 @@ async function organization() {
     return loan.id;
   };
   /** A failed inspection, its corrective order left in the status given. */
-  const inspect = async (inspectedAt, status = "ABIERTA") => {
-    const assetId = await asset();
+  const inspect = async (inspectedAt, status = "ABIERTA", fields = {}) => {
+    const assetId = await asset(fields);
     const order = await db.workOrder.create({
       data: { ...owned, assetId, kind: "CORRECTIVA", reason: "torn" },
     });
@@ -138,6 +138,17 @@ async function exclusions(appDb) {
   await o.lend(date(0));
   await o.inspect(new Date(`${day(-1)}T15:00:00Z`), "REALIZADA");
   await o.inspect(new Date(`${day(-1)}T15:00:00Z`), "ANULADA");
+  // Nothing about a retired or deleted asset warns: not its loan nor its
+  // failure.
+  const retired = {
+    state: "DE_BAJA",
+    decommissionedOn: date(-30),
+    decommissionReason: "worn out",
+  };
+  for (const fields of [retired, { deletedAt: new Date() }]) {
+    await o.lend(date(-5), { fields });
+    await o.inspect(new Date(`${day(-1)}T15:00:00Z`), "ABIERTA", fields);
+  }
   // 23:30 of two days before in Santiago, already the next day in UTC.
   const open = await o.inspect(new Date(`${day(-1)}T02:30:00Z`));
 
