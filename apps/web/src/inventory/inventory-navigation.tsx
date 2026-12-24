@@ -13,6 +13,7 @@ export function InventoryNavigation({
     section === "categorias" ||
     section === "lugares" ||
     section === "personas" ||
+    section === "avisos" ||
     section === "mantenciones";
   const links = [
     { to: paths.assets, label: "Activos", current: !other },
@@ -28,6 +29,7 @@ export function InventoryNavigation({
       label: "Mantenciones",
       current: section === "mantenciones",
     },
+    { to: paths.alerts, label: "Avisos", current: section === "avisos" },
   ];
   return (
     <nav aria-label="Inventario">
