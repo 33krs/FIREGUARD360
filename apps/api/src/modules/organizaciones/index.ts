@@ -51,3 +51,6 @@ export { createConfiguredOutboxCipher } from "./infraestructura/outbox-encryptio
 export { createConfiguredSmtpMailer } from "./infraestructura/smtp-mailer";
 // The loop that sends invitations also runs the daily alerts job.
 export { startSendLoop } from "./aplicacion/invitation-sender";
+// What the alerts send their summary with.
+export { retryDelayMs } from "./aplicacion/invitation-delivery";
+export type { MailMessage, MailSender } from "./infraestructura/smtp-mailer";
