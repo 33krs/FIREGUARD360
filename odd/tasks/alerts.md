@@ -1,0 +1,41 @@
+# Alerts and notifications
+
+Objective: the daily alerts job, one summary email per material manager and an in-app inbox (week 12 of the plan).
+Branch: `feat/alerts-api` from `main` (`4a08279`); later tasks on branches from it. Delivery strategy: `ask-on-risk`.
+Test runner: `corepack pnpm test` (unit), `corepack pnpm test:integration` (Postgres and the S3 server in containers; `--browser` adds the Chromium probes).
+
+## Specs
+
+Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, sections "Semana 12" and tests, unless marked otherwise.
+
+- S1. "Job diario programado a las 07:00 hora de Santiago."
+- S2. "Detección proactiva de: mantenciones por vencer (30, 15 y 7 días), mantenciones vencidas, activos con fecha de vencimiento próxima (30, 15 y 7 días) o cumplida, y activos en préstamo no devueltos en la fecha comprometida."
+- S3. "Deduplicación de alertas mediante tupla `(activo_id, tipo, fecha)` (`U-06`, `I-09`)."
+- S4. "Despacho consolidado: un único correo resumen diario por encargado de material, además de visualización en la bandeja interna de la PWA."
+- S5. Tests: "U-04: Cálculo de alertas horarias con timezone America/Santiago e inyección de reloj." "U-06: Deduplicación de alertas diarias." "I-09: Ejecución de tarea programada de alertas y despacho de consolidado." "E-03: Ejecución de mantención periódica fallida y verificación de notificación en dashboard."
+- S6. Approved design (L2, L3), proposed in Spanish to the user:
+  - S6.1 What raises an alert: "Mantención por vencer o vencida" and "Activo por vencer o vencido": "30, 15 y 7 días antes, y al vencer". "Préstamo no devuelto": "Al pasar la fecha comprometida". "Inspección con falla crítica": "Al día siguiente por correo (la pide la prueba `E-03`)".
+  - S6.2 "**Job diario:** a las 07:00 de Santiago. Si el servidor estaba apagado a esa hora, corre al levantar, una sola vez por organización y por día."
+  - S6.3 "**Sin duplicados:** cada etapa avisa una vez. Los \"30 días\" son una franja (de 30 a 16), así un día perdido no se come el aviso."
+  - S6.4 "**Ajuste al plan:** el plan deduplica por `(activo, tipo, fecha)`. Eso fusiona dos planes del mismo activo que vencen el mismo día, así que agrego el plan a la clave."
+  - S6.5 "**Correo:** un resumen diario por encargado de material, **solo si hay algo nuevo**. Si la organización no tiene encargado, va al administrador."
+  - S6.6 "**Bandeja:** pantalla \"Avisos\" en la web con lo que sigue vigente. Si se devuelve el activo o se hace la mantención, el aviso desaparece. No habría marca de leído."
+  - S6.7 "**Fuera de alcance:** push móvil (fase 3), SMS, preferencias por usuario y umbrales configurables."
+  - S6.8 No `pg-boss` (L2): the job repeats the loop that sends the invitations.
+- S7. Assumptions, not asked. Franjas of S6.3: 30 is 30 to 16 days left, 15 is 15 to 8, 7 is 7 to 0; overdue starts the day after, as in the due list ("today is not late"). An asset first seen with 5 days left raises the 7-day alert only. Retired and deleted assets raise nothing. The inspection alert lasts while the corrective order that the inspection opened is open. A loan overdue raises one alert for its committed day.
+
+## Tasks
+
+- T1 (S1, S2, S3, S6.1-S6.4, S6.8, S7). API: module `alertas`, migration, detection rules, daily job; tests, README. Route: inline. Status: done. Commits `b401f56` (rules), `db362a6` (engine). Risk: item 2 (a database function reads across organizations), item 4 (several instances run the job).
+- T2 (S4, S6.5). API: summary email per material manager, with retries; tests, README. Route: inline. Status: pending.
+- T3 (S4, S6.6). API route and web inbox "Avisos"; tests, Chromium probe (E-03), README. Route: inline. Status: pending.
+
+## Log
+
+- L1 (2026-12-24). User: "vamos con el diseño de la semana 12".
+- L2 (2026-12-24). Design proposed (S6) with one question, `pg-boss` against a loop of our own; user: "vamos con tu recomendación".
+- L3 (2026-12-24). User: "si, apruebo el diseño y arrancamos". Risk items expected: 2 (a database function reads across organizations), 4 (two instances may run the job at once), 1 none (new tables only).
+- L4 (2026-12-24). T1 evidence. RED: the rule and job tests failed before the module existed, and again for the stop and failure-report changes (3 of 4 job tests). GREEN: unit 759 tests, 758 pass, 1 skipped; integration 60/60 (local containers, without `--browser`: T1 changes no web code); lint, format, typecheck and architecture pass.
+- L5 (2026-12-24). Independent verification of T1: no blockers, S4, S6.5 and S6.6 pending T2/T3. It found five guarantees no test covered (returned loans, closed orders, once a day for a new cause, `main.ts` starting the job, the inspection's Santiago day); its probe was added as `scripts/fixtures/alerts-boundaries-probe.cjs`. Two advisories fixed: a stop starts no further organization, and each failed organization is logged by id. Not changed: the API's role can list every organization id through `organizations_due_for_alerts`, as it already can through the accounts it reads.
+- L6 (2026-12-24). Open question for T2, not yet asked: a failed critical inspection whose corrective order is closed before the next 07:00 run raises no alert, so no email would follow (S7). The user has not confirmed it.
+- Next step: native review of T1, then T2.
