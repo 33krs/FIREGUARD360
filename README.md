@@ -1,12 +1,78 @@
 # FIREGUARD 360
 
+Plataforma web para gestionar el inventario y el mantenimiento del material
+crítico de cuerpos de bomberos y entidades similares: qué hay, dónde está, quién
+lo tiene y cuándo toca revisarlo. Cada organización trabaja aislada de las
+demás.
+
+> **Estado:** en desarrollo, previo al piloto. Todavía no hay una versión
+> publicada ni un despliegue de referencia.
+
+## Contenido
+
+- [Qué incluye](#qué-incluye)
+- [Tecnologías](#tecnologías)
+- [Estructura del repositorio](#estructura-del-repositorio)
+- [Cómo empezar](#cómo-empezar)
+- [Servicios locales](#servicios-locales), con la API y su configuración
+- [Web](#web)
+- [Comprobaciones de calidad](#comprobaciones-de-calidad)
+- [Seguridad](#seguridad)
+- [Contribuir](#contribuir)
+- [Licencia](#licencia)
+
+## Qué incluye
+
+- **Inventario** de activos, con categorías, lugares, personas y fotografías, y
+  su baja con motivo.
+- **Códigos QR**: cada activo tiene el suyo. Se imprimen en etiquetas y se
+  escanean con la cámara para abrir el activo.
+- **Movimientos**: un activo se asigna a una persona, se devuelve y se traslada.
+- **Importación desde Excel** del inventario.
+- **Mantenciones e inspecciones**: planes, órdenes de trabajo y pautas de
+  inspección por categoría.
+- **Cuentas y organizaciones**, con roles, invitaciones, sesiones y auditoría.
+
+## Tecnologías
+
+- **API:** NestJS, Prisma y PostgreSQL 17, con seguridad a nivel de fila (RLS)
+  para aislar a cada organización.
+- **Web:** React 19, Vite, Tailwind CSS y shadcn/ui.
+- **Servicios locales:** Silo (almacenamiento compatible con S3, para las
+  fotografías) y Mailpit (correo), con Docker Compose.
+- **Pruebas:** `node --test`, Testcontainers y Playwright con Chromium.
+- **Monorepo** con pnpm, sobre Node.js 24.
+
+## Estructura del repositorio
+
+- `apps/api`: la API, dividida en los módulos `auditoria`, `identidad`,
+  `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
+  `reportes`.
+- `apps/web`: la web.
+- `packages/shared`: reglas puras compartidas, como la validación del RUT.
+- `scripts`: la verificación de arquitectura, las pruebas de integración y las
+  sondas de navegador.
+- `test`: las pruebas unitarias.
+- `odd`: el seguimiento de cada funcionalidad (especificaciones, tareas y
+  bitácora).
+
+## Cómo empezar
+
+Requisitos: Node.js 24, Corepack, Docker y Docker Compose.
+
+1. Levante PostgreSQL, Silo y Mailpit siguiendo
+   [Servicios locales](#servicios-locales), que también explica las migraciones
+   y el usuario de la API.
+2. Arranque la API y la web como indica [En desarrollo](#en-desarrollo).
+3. Compruebe sus cambios con [Comprobaciones de calidad](#comprobaciones-de-calidad).
+
 ## Servicios locales
 
 Requisitos: Node.js 24, Corepack, Docker y Docker Compose.
 
-Definí las variables `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`,
-`MINIO_ROOT_USER` y `MINIO_ROOT_PASSWORD` en tu entorno local antes de iniciar
-los servicios. Usá credenciales distintas y robustas; no las guardes en Git.
+Defina las variables `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`,
+`MINIO_ROOT_USER` y `MINIO_ROOT_PASSWORD` en su entorno local antes de iniciar
+los servicios. Use credenciales distintas y robustas; no las guarde en Git.
 El archivo `.env` está excluido del repositorio y puede usarse localmente.
 
 ```sh
@@ -16,7 +82,7 @@ docker compose ps
 
 PostgreSQL usa el puerto 5432; Silo, compatible con S3, usa 9000 y 9001;
 Mailpit usa 1025 y 8025. Los puertos se publican solo en `127.0.0.1`.
-Si alguno está ocupado, liberalo antes de iniciar los servicios.
+Si alguno está ocupado, libérelo antes de iniciar los servicios.
 
 Los comandos de Prisma que se conectan a PostgreSQL requieren `DATABASE_URL`
 en el entorno. No incluya contraseñas ni URLs reales en archivos versionados;
@@ -1161,7 +1227,7 @@ de Caddy llegará con el despliegue del piloto.
 
 ## Comprobaciones de calidad
 
-Ejecutá `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
+Ejecute `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `corepack pnpm format:check`, `corepack pnpm typecheck`,
 `corepack pnpm architecture`, `corepack pnpm test`,
 `corepack pnpm --filter @fireguard/web build` y `corepack pnpm audit`. `lint`,
@@ -1273,3 +1339,50 @@ compatible.
 La sustitución `cross-spawn` fija 7.1.2 para mitigar GHSA-ghv9-86vm-4v8m y
 GHSA-w3gc-668g-rf8f, que solo afectan a Windows. Está dentro del rango que
 declaran sus dependientes.
+La sustitución `prisma>mysql2` fija 3.25.0 para mitigar GHSA-f763-mv98-7rv9.
+`prisma` declara 3.24.4 exacta, por lo que también queda fuera del rango: debe
+retirarse cuando publique una versión corregida. El proyecto usa PostgreSQL y no
+abre conexiones MySQL.
+
+## Seguridad
+
+Cada organización solo ve sus datos: la API los lee y escribe dentro de una
+transacción que declara cuál es, y PostgreSQL limita con seguridad a nivel de
+fila todo lo que lee y escribe (el detalle está en
+[Comprobaciones de calidad](#comprobaciones-de-calidad)). Las credenciales no se
+versionan: se entregan por el entorno y el archivo `.env` está excluido del
+repositorio.
+
+Si encuentra una vulnerabilidad, no abra un issue público: repórtela en privado
+desde la pestaña **Security** del repositorio, con «Report a vulnerability».
+Indique los pasos para reproducirla y la versión o el commit afectado.
+
+## Contribuir
+
+Por ahora el proyecto no acepta contribuciones externas: el código es de uso
+reservado (ver [Licencia](#licencia)). Quienes ya trabajan en el repositorio
+siguen estas normas:
+
+1. Instale las dependencias con `corepack pnpm install --frozen-lockfile`; eso
+   instala también los hooks de Git (Husky).
+2. Haga cambios pequeños y enfocados, con sus pruebas y su documentación en el
+   mismo cambio. Una pull request debería poder revisarse en menos de una hora;
+   como referencia, hasta unas 400 líneas modificadas.
+3. Escriba los commits con
+   [Conventional Commits](https://www.conventionalcommits.org/), por ejemplo
+   `feat(web): …`; commitlint los valida en cada commit.
+4. Escriba el código, los comentarios y los mensajes de commit en inglés. El
+   README y los textos de la interfaz van en español.
+5. Antes de abrir la pull request, ejecute las comprobaciones de
+   [Comprobaciones de calidad](#comprobaciones-de-calidad). El CI de GitHub
+   Actions las repite en cada pull request y en `main`.
+
+## Licencia
+
+Copyright © 2026 33krs. Todos los derechos reservados.
+
+El código se publica para que pueda leerse. No se concede ninguna licencia para
+usarlo, copiarlo, modificarlo, distribuirlo ni venderlo, en todo o en parte, sin
+la autorización previa y por escrito de quien tiene los derechos. Los Términos
+de servicio de GitHub permiten ver el repositorio y hacer un fork dentro de
+GitHub, y nada más. El texto completo está en [LICENSE](LICENSE).
