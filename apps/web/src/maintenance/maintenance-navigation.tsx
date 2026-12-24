@@ -5,8 +5,11 @@ import type { inventoryPaths } from "../inventory/paths.ts";
 /** The screens of maintenance, under the section of the inventory's menu. */
 export function MaintenanceNavigation({
   paths,
+  canMaintain,
 }: {
   paths: ReturnType<typeof inventoryPaths>;
+  /** The checklists are kept by whoever manages maintenance only. */
+  canMaintain: boolean;
 }) {
   // `/organizaciones/:organizationId/mantenciones/<screen>`.
   const screen = useLocation().pathname.split("/")[4];
@@ -18,6 +21,15 @@ export function MaintenanceNavigation({
     },
     { to: paths.orders, label: "Órdenes", current: screen === "ordenes" },
     { to: paths.plans, label: "Planes", current: screen === "planes" },
+    ...(canMaintain
+      ? [
+          {
+            to: paths.checklists,
+            label: "Pautas",
+            current: screen === "pautas",
+          },
+        ]
+      : []),
   ];
   return (
     <nav aria-label="Mantenciones">
