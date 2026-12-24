@@ -959,7 +959,7 @@ causa avisa una sola vez por etapa. Los activos eliminados o dados de baja no
 avisan. Las alertas todavía no se ven en la web, y no hay rutas para leerlas.
 
 Con la configuración SMTP completa (la de las invitaciones), cada corrida que
-deja avisos nuevos envía un solo correo por persona con todos ellos: a los
+deja avisos nuevos envía un solo correo por persona y organización con todos ellos: a los
 encargados de material con cuenta y, si no hay ninguno, a los administradores.
 Quien deja la organización no recibe nada. Un envío fallido se reintenta con
 esperas crecientes, desde un minuto hasta una hora, durante dos días. Cada
