@@ -6,6 +6,8 @@ export function inventoryPaths(organizationId: string) {
   const categories = `${assets}/categorias`;
   const places = `${assets}/lugares`;
   const people = `${assets}/personas`;
+  const maintenance = `${assets}/mantenciones`;
+  const plans = `${maintenance}/planes`;
   return {
     assets,
     newAsset: `${assets}/activos/nuevo`,
@@ -23,5 +25,12 @@ export function inventoryPaths(organizationId: string) {
     person: (id: string) => `${people}/${id}`,
     newPerson: `${people}/nueva`,
     editPerson: (id: string) => `${people}/${id}/editar`,
+    maintenance,
+    plans,
+    newPlan: `${plans}/nuevo`,
+    /** A plan of this asset alone, rather than of a category. */
+    newPlanFor: (assetId: string) => `${plans}/nuevo?activo=${assetId}`,
+    editPlan: (id: string) => `${plans}/${id}/editar`,
+    orders: `${maintenance}/ordenes`,
   };
 }

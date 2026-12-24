@@ -69,7 +69,7 @@ async function refused(client: QueryClient, status: number, body: unknown) {
 }
 
 /** The body of a successful answer; anything else is an `ApiError`. */
-async function call(
+export async function call(
   client: QueryClient,
   path: string,
   init: RequestInit,
@@ -109,12 +109,12 @@ async function madeFile(
 }
 
 /** What a query is given: its client, and the signal that it is not wanted. */
-interface Asking {
+export interface Asking {
   client: QueryClient;
   signal: AbortSignal;
 }
 
-async function get<Data>(
+export async function get<Data>(
   { client, signal }: Asking,
   path: string,
   read: (body: unknown) => Data | undefined,
