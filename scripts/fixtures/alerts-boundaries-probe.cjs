@@ -136,8 +136,8 @@ async function exclusions(appDb) {
   const o = await organization();
   await o.lend(date(-5), { returned: true });
   await o.lend(date(0));
-  await o.inspect(new Date(`${day(-1)}T15:00:00Z`), "REALIZADA");
-  await o.inspect(new Date(`${day(-1)}T15:00:00Z`), "ANULADA");
+  await o.inspect(new Date(`${day(-2)}T15:00:00Z`), "REALIZADA");
+  await o.inspect(new Date(`${day(-2)}T15:00:00Z`), "ANULADA");
   // Nothing about a retired or deleted asset warns: not its loan nor its
   // failure.
   const retired = {
@@ -162,6 +162,32 @@ async function exclusions(appDb) {
     ]),
     [["INSPECCION", open, day(-2)]],
   );
+}
+
+/**
+ * A critical failure resolved before the run is still told, once (S8): made
+ * since the last run, or since yesterday on the first one.
+ */
+async function resolvedFailures(appDb) {
+  const o = await organization();
+  const at = (offset) => new Date(`${day(offset)}T15:00:00Z`);
+  const told = async () =>
+    (await db.alert.findMany({ where: { organizationId: o.id } }))
+      .map(({ subjectId }) => subjectId)
+      .sort();
+
+  const done = await o.inspect(at(-1), "REALIZADA");
+  const annulled = await o.inspect(at(-1), "ANULADA");
+  await o.inspect(at(-2), "REALIZADA");
+  // Still open, however old.
+  const open = await o.inspect(at(-10));
+  assert.equal(await raiseAlerts(appDb, o.id, TODAY), 3);
+  assert.deepEqual(await told(), [done, annulled, open].sort());
+
+  // Resolved after that run, with the server off for some days.
+  const later = await o.inspect(at(2), "REALIZADA");
+  assert.equal(await raiseAlerts(appDb, o.id, day(5)), 1);
+  assert.deepEqual(await told(), [done, annulled, open, later].sort());
 }
 
 /** A cause that appears after the run of a day waits for the next one. */
@@ -227,6 +253,7 @@ async function mainRunsTheJob() {
   const appDb = createDatabaseClient(process.env.APP_DATABASE_URL);
   try {
     await exclusions(appDb);
+    await resolvedFailures(appDb);
     await oncePerDay(appDb);
     await mainRunsTheJob();
     console.log("PASS alerts boundaries");

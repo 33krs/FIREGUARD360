@@ -171,7 +171,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   const narrow = {
     // The daily job only adds them.
     alert: ["createMany", "findMany"],
-    alertRun: ["createMany"],
+    alertRun: ["createMany", "findFirst"],
     asset: inventory,
     // An assignment is added and closed; the log of movements only grows.
     assignment: inventory,

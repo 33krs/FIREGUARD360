@@ -21,6 +21,22 @@ export async function organizationsDue(
   return rows.map(({ organizationId }) => organizationId);
 }
 
+/**
+ * The first day whose failed inspections have not all been told: the day of the
+ * last run before today, or yesterday when there is none.
+ */
+async function lastRunBefore(
+  tx: OrganizationTransaction,
+  today: string,
+): Promise<Date> {
+  const last = await tx.alertRun.findFirst({
+    where: { day: { lt: asDate(today) } },
+    orderBy: { day: "desc" },
+    select: { day: true },
+  });
+  return last?.day ?? new Date(asDate(today).getTime() - 86_400_000);
+}
+
 /** What the organization of the transaction has that could raise an alert. */
 async function sourcesIn(
   tx: OrganizationTransaction,
@@ -40,12 +56,18 @@ async function sourcesIn(
     where: { kind: "CORRECTIVA", status: "ABIERTA" },
     select: { id: true },
   });
-  const inspections = open.length
-    ? await tx.inspection.findMany({
-        where: { correctiveOrderId: { in: open.map(({ id }) => id) } },
-        select: { id: true, assetId: true, inspectedAt: true },
-      })
-    : [];
+  // A critical failure is told while its order is open, and also once when it
+  // was resolved before a run could see it.
+  const inspections = await tx.inspection.findMany({
+    where: {
+      outcome: "REPROBADA",
+      OR: [
+        { correctiveOrderId: { in: open.map(({ id }) => id) } },
+        { inspectedAt: { gte: await lastRunBefore(tx, today) } },
+      ],
+    },
+    select: { id: true, assetId: true, inspectedAt: true },
+  });
   return {
     maintenance: await dueIn(tx, today),
     expiries: assets.flatMap(({ id, expiryDate }) =>

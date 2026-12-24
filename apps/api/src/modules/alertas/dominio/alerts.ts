@@ -27,7 +27,10 @@ export interface AlertSources {
   expiries: readonly { assetId: string; expiresOn: string }[];
   /** Loans not returned that have a committed day. */
   loans: readonly { assignmentId: string; assetId: string; dueOn: string }[];
-  /** Inspections that failed and whose corrective order is still open. */
+  /**
+   * Inspections that failed: with the corrective order still open, or made
+   * since the last run.
+   */
   failures: readonly {
     inspectionId: string;
     assetId: string;

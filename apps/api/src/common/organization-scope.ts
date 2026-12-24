@@ -301,7 +301,7 @@ const DELEGATES = {
   invitationOutbox: ["create", "update", "updateMany"],
   // The daily job only adds: an alert is never changed nor removed.
   alert: ["createMany", "findMany"],
-  alertRun: ["createMany"],
+  alertRun: ["createMany", "findFirst"],
   asset: KEPT,
   // An assignment is added and closed, and never removed.
   assignment: KEPT,

@@ -944,16 +944,18 @@ alcanza. Varias instancias a la vez no repiten nada.
 Si una organización falla, se registra con su identificador y se reintenta cada
 minuto; las demás siguen.
 
-| Qué avisa                        | Cuándo                                                             |
-| -------------------------------- | ------------------------------------------------------------------ |
-| Mantención por vencer            | 30 a 16, 15 a 8 y 7 a 0 días antes                                 |
-| Activo por vencer (`expiryDate`) | las mismas franjas                                                 |
-| Mantención o activo vencido      | desde el día siguiente a la fecha                                  |
-| Préstamo no devuelto             | desde el día siguiente a la fecha comprometida                     |
-| Inspección con falla crítica     | en la corrida siguiente, mientras su orden correctiva siga abierta |
+| Qué avisa                        | Cuándo                                                              |
+| -------------------------------- | ------------------------------------------------------------------- |
+| Mantención por vencer            | 30 a 16, 15 a 8 y 7 a 0 días antes                                  |
+| Activo por vencer (`expiryDate`) | las mismas franjas                                                  |
+| Mantención o activo vencido      | desde el día siguiente a la fecha                                   |
+| Préstamo no devuelto             | desde el día siguiente a la fecha comprometida                      |
+| Inspección con falla crítica     | en la corrida siguiente, aunque su orden correctiva ya esté cerrada |
 
-Cada causa avisa una sola vez por etapa. Los activos eliminados o dados de baja
-no avisan. Las alertas todavía no se envían por correo ni se ven en la web, y no
+Una falla resuelta antes de la corrida se avisa si la inspección es posterior a
+la corrida anterior (en la primera corrida de una organización, desde ayer). Cada
+causa avisa una sola vez por etapa. Los activos eliminados o dados de baja no
+avisan. Las alertas todavía no se envían por correo ni se ven en la web, y no
 hay rutas para leerlas.
 
 La migración `9l_alerts` crea las tablas `Alert` y `AlertRun` con su seguridad a
