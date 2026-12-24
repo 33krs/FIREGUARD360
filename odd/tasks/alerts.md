@@ -24,11 +24,12 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, sections "Semana 12" and tests, u
   - S6.8 No `pg-boss` (L2): the job repeats the loop that sends the invitations.
 - S7. Assumptions, not asked. Franjas of S6.3: 30 is 30 to 16 days left, 15 is 15 to 8, 7 is 7 to 0; overdue starts the day after, as in the due list ("today is not late"). An asset first seen with 5 days left raises the 7-day alert only. Retired and deleted assets raise nothing. The inbox shows an inspection alert while the corrective order that the inspection opened is open. A loan overdue raises one alert for its committed day.
 - S8 (L9). The email also tells critical failures already resolved: asked "¿Querés que el correo avise también las fallas críticas que ya se resolvieron?", the user answered "si". So a failed inspection raises its alert while its order is open, or when it was made since the last run (since yesterday on an organization's first run). Retired and deleted assets still raise nothing (S7).
+- S9. Assumptions for S4 and S6.5, not asked. Every material manager with an account gets the summary; with none, every administrator does. Recipients are fixed when the run raises the alerts, and a removed member gets nothing. A failed send is retried with growing waits for two days, then given up. A section of the email lists at most 50 alerts and counts the rest. Without SMTP settings nothing is sent.
 
 ## Tasks
 
 - T1 (S1, S2, S3, S6.1-S6.4, S6.8, S7, S8). API: module `alertas`, migration, detection rules, daily job; tests, README. Route: inline. Status: done, including S8 in `12260c6`. Commits `b401f56` (rules), `db362a6` (engine). Risk: item 2 (a database function reads across organizations), item 4 (several instances run the job).
-- T2 (S4, S6.5). API: summary email per material manager, with retries; tests, README. Route: inline. Status: pending.
+- T2 (S4, S6.5, S9). API: summary email per material manager, with retries; tests, README. Route: inline. Status: implemented in `0c65677` and `c5de29b` on `feat/alerts-email`; independent verification and review pending. Risk: item 2 (a new function claims emails across organizations; recipients), item 4 (several senders).
 - T3 (S4, S6.6). API route and web inbox "Avisos"; tests, Chromium probe (E-03), README. Route: inline. Status: pending.
 
 ## Log
@@ -44,3 +45,4 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, sections "Semana 12" and tests, u
 - Next step: T2, after the open question of L6.
 - L9 (2026-12-24). Question of L6 asked: "¿Querés que el correo avise también las fallas críticas que ya se resolvieron?" User: "si". S8 added, T1 reopened for it.
 - L10 (2026-12-24). S8 done in `12260c6`. RED: the run raised 1 of the 3 expected failures, and the scope test refused `findFirst`. GREEN: unit 758 pass, 1 skipped; integration 60/60; lint, format, typecheck and architecture pass. Risk: none (one organization-scoped read added).
+- L11 (2026-12-24). T2 evidence. RED: the email text and scope tests failed before the code existed; the probe could not load without the modules. GREEN: unit 761 pass, 1 skipped; integration 61/61; lint, format, typecheck and architecture pass.
