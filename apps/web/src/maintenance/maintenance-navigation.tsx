@@ -16,6 +16,7 @@ export function MaintenanceNavigation({
       label: "Pendientes",
       current: screen === undefined,
     },
+    { to: paths.orders, label: "Órdenes", current: screen === "ordenes" },
     { to: paths.plans, label: "Planes", current: screen === "planes" },
   ];
   return (

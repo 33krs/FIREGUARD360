@@ -449,6 +449,11 @@ test(
           "web-maintenance-browser-probe.cjs",
           { limit: 180000 },
         ],
+        [
+          "Web orders browser",
+          "web-orders-browser-probe.cjs",
+          { limit: 180000 },
+        ],
       ])
         await check(title, () =>
           runProbe(title, path.join(__dirname, "../scripts/fixtures", file), {

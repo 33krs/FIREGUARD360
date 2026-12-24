@@ -9,27 +9,32 @@ export interface ControlProps {
   "aria-invalid": true | undefined;
 }
 
-/** A labelled field of a form. There is one form on a screen. */
+/**
+ * A labelled field of a form. Its `name` is its identifier, so there is one
+ * form on a screen unless each one gives its fields an `id` of its own.
+ */
 export function Field({
   name,
+  id = name,
   label,
   hint,
   error,
   children,
 }: {
   name: string;
+  id?: string;
   label: string;
   hint?: string;
   error?: string;
   children: (control: ControlProps) => ReactNode;
 }) {
-  const hintId = hint ? `${name}-hint` : undefined;
-  const errorId = error ? `${name}-error` : undefined;
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={name}>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       {children({
-        id: name,
+        id,
         name,
         "aria-describedby":
           [hintId, errorId].filter(Boolean).join(" ") || undefined,
