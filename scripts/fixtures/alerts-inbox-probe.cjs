@@ -195,6 +195,24 @@ const date = (offset) => new Date(`${day(offset)}T00:00:00Z`);
       expiring: alert("VENCIMIENTO", "DIAS_15", expiring, expiring.id, day(10)),
     };
 
+    // The day is the one of Santiago, not of the server's clock in UTC.
+    const { listStandingAlerts } = load("modules/alertas/aplicacion/inbox.js");
+    const restricted = createDatabaseClient(process.env.APP_DATABASE_URL);
+    try {
+      const zone = await organization();
+      await zone.asset("TZ-1", {
+        expiryDate: new Date("2031-03-10T00:00:00Z"),
+      });
+      const stages = async (at) =>
+        (await listStandingAlerts(restricted, zone.id, () => new Date(at))).map(
+          ({ stage }) => stage,
+        );
+      assert.deepEqual(await stages("2031-03-11T01:00:00Z"), ["DIAS_7"]);
+      assert.deepEqual(await stages("2031-03-11T04:00:00Z"), ["VENCIDO"]);
+    } finally {
+      await restricted.$disconnect();
+    }
+
     await withApp(async (call) => {
       const read = (who, organizationId = ours.id) =>
         call("GET", `/organizations/${organizationId}/alerts`, {
@@ -220,6 +238,23 @@ const date = (offset) => new Date(`${day(offset)}T00:00:00Z`);
       ];
       for (const who of Object.values(members))
         assert.deepEqual(await listed(who), all);
+      // A member of both reads the one asked for, and nothing once removed.
+      const both = await newMember(db, ours.id, "Consulta");
+      await db.user.create({
+        data: {
+          organizationId: theirs.id,
+          accountId: both.id,
+          role: "Consulta",
+        },
+      });
+      assert.deepEqual(await listed(both), all);
+      const there = await (await read(both, theirs.id)).json();
+      assert.deepEqual(
+        there.alerts.map(({ assetCode }) => assetCode),
+        ["Z-1"],
+      );
+      await db.user.deleteMany({ where: { accountId: both.id } });
+      assert.equal((await read(both)).status, 404);
       const elsewhere = await read(stranger, theirs.id);
       assert.deepEqual(
         (await elsewhere.json()).alerts.map(({ assetCode }) => assetCode),
