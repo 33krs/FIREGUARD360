@@ -1312,6 +1312,10 @@ compatible.
 La sustitución `cross-spawn` fija 7.1.2 para mitigar GHSA-ghv9-86vm-4v8m y
 GHSA-w3gc-668g-rf8f, que solo afectan a Windows. Está dentro del rango que
 declaran sus dependientes.
+La sustitución `prisma>mysql2` fija 3.25.0 para mitigar GHSA-f763-mv98-7rv9.
+`prisma` declara 3.24.4 exacta, por lo que también queda fuera del rango: debe
+retirarse cuando publique una versión corregida. El proyecto usa PostgreSQL y no
+abre conexiones MySQL.
 
 ## Seguridad
 
