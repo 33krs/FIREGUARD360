@@ -228,6 +228,7 @@ test("a declared permission requires a member whose role grants it", async (t) =
         session: { update: async () => ({}) },
         account: offering(),
         alert: offering(),
+        alertEmail: offering(),
         alertRun: offering(),
         asset: offering(),
         assetPhoto: offering(),

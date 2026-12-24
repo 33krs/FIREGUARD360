@@ -260,6 +260,7 @@ async function mainRunsTheJob() {
     process.exitCode = 0;
   } finally {
     // The server's run covers every organization of the shared database.
+    await db.alertEmail.deleteMany({});
     await db.alert.deleteMany({});
     await db.alertRun.deleteMany({});
     await appDb.$disconnect();

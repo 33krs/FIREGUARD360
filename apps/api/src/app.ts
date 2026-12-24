@@ -7,7 +7,7 @@ import {
   Module,
 } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
-import { AlertsJobModule } from "./modules/alertas";
+import { AlertEmailModule, AlertsJobModule } from "./modules/alertas";
 import { AccessGuard, PublicRoute, LoginModule } from "./modules/identidad";
 import {
   InvitationAcceptanceModule,
@@ -97,16 +97,13 @@ function canIssueInvitations(): boolean {
   }
 }
 
-/** Sending queued invitations also needs complete SMTP settings. */
-function canSendInvitations(): boolean {
+/** Sending email also needs complete SMTP settings. */
+function canSendMail(disabled: string): boolean {
   try {
     createConfiguredSmtpMailer(process.env);
     return true;
   } catch (error) {
-    Logger.warn(
-      `Invitation sending disabled: ${(error as Error).message}`,
-      "AppModule",
-    );
+    Logger.warn(`${disabled}: ${(error as Error).message}`, "AppModule");
     return false;
   }
 }
@@ -126,15 +123,21 @@ function canStorePhotos(): boolean {
 /** Issuing and, with SMTP, sending invitations. */
 function invitationModules() {
   if (!canIssueInvitations()) return [];
-  return canSendInvitations()
+  return canSendMail("Invitation sending disabled")
     ? [InvitationModule, InvitationSenderModule]
     : [InvitationModule];
 }
 
 /**
- * Scheduled jobs run only when asked for: the server does, and a test that
- * only needs the routes does not.
+ * The daily alerts and, with SMTP, their summary email. Scheduled jobs run only
+ * when asked for: the server does, and a test of the routes does not.
  */
+function alertModules() {
+  return canSendMail("Alert email disabled")
+    ? [AlertsJobModule, AlertEmailModule]
+    : [AlertsJobModule];
+}
+
 export async function createApp({ scheduledJobs = false } = {}) {
   const proxies = readLoginProxies();
   const modules = proxies
@@ -154,7 +157,7 @@ export async function createApp({ scheduledJobs = false } = {}) {
         ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),
-        ...(scheduledJobs ? [AlertsJobModule] : []),
+        ...(scheduledJobs ? alertModules() : []),
       ]
     : [];
   const app = await NestFactory.create<INestApplication & ExpressSettings>(
