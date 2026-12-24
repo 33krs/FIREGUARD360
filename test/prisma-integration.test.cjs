@@ -65,6 +65,11 @@ const PROBES = [
   ["Alerts job", "alerts-probe.cjs"],
   ["Alerts boundaries", "alerts-boundaries-probe.cjs"],
   ["Alerts email", "alerts-email-probe.cjs", { limit: 180000 }],
+  [
+    "Alerts email boundaries",
+    "alerts-email-boundaries-probe.cjs",
+    { limit: 180000 },
+  ],
   ["Inspections database", "inspection-database-probe.cjs"],
   ["Inspections", "inspection-probe.cjs", { limit: 180000 }],
   ["Inventory import", "import-probe.cjs", { limit: 120000 }],
