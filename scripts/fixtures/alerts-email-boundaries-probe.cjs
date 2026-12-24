@@ -472,6 +472,27 @@ async function withoutSmtp() {
   }
 }
 
+/** SMTP alone loads nothing: without a usable public URL the server starts. */
+async function withoutPublicUrl() {
+  await clear();
+  for (const url of [undefined, "http://not-secure.example.test/"]) {
+    smtpEnvironment(1);
+    if (url) process.env.APP_PUBLIC_URL = url;
+    else delete process.env.APP_PUBLIC_URL;
+    const app = await createApp({ scheduledJobs: true });
+    await app.listen(0, "127.0.0.1");
+    try {
+      const { port } = app.getHttpServer().address();
+      const health = await globalThis.fetch(
+        `http://127.0.0.1:${port}/api/v1/salud`,
+      );
+      assert.equal(health.status, 200);
+    } finally {
+      await app.close();
+    }
+  }
+}
+
 /** Closing while a send is in progress waits for it and records it. */
 async function stopDuringASend(appDb) {
   await clear();
@@ -520,6 +541,7 @@ async function stopDuringASend(appDb) {
       claims,
       appRole,
       withoutSmtp,
+      withoutPublicUrl,
       stopDuringASend,
     ]) {
       if (only && !only.includes(check.name)) continue;

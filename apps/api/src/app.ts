@@ -130,7 +130,9 @@ function invitationModules() {
 
 /**
  * The daily alerts and, with SMTP, their summary email. Scheduled jobs run only
- * when asked for: the server does, and a test of the routes does not.
+ * when asked for: the server does, and a test of the routes does not. Loaded,
+ * like every module, only with login enabled, which already requires a valid
+ * APP_PUBLIC_URL: the email's link needs no check of its own.
  */
 function alertModules() {
   return canSendMail("Alert email disabled")
