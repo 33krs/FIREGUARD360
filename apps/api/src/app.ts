@@ -7,6 +7,7 @@ import {
   Module,
 } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
+import { AlertsJobModule } from "./modules/alertas";
 import { AccessGuard, PublicRoute, LoginModule } from "./modules/identidad";
 import {
   InvitationAcceptanceModule,
@@ -130,7 +131,11 @@ function invitationModules() {
     : [InvitationModule];
 }
 
-export async function createApp() {
+/**
+ * Scheduled jobs run only when asked for: the server does, and a test that
+ * only needs the routes does not.
+ */
+export async function createApp({ scheduledJobs = false } = {}) {
   const proxies = readLoginProxies();
   const modules = proxies
     ? [
@@ -149,6 +154,7 @@ export async function createApp() {
         ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),
+        ...(scheduledJobs ? [AlertsJobModule] : []),
       ]
     : [];
   const app = await NestFactory.create<INestApplication & ExpressSettings>(

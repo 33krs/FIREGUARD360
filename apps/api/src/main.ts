@@ -23,7 +23,7 @@ function stopOnSignals(app: INestApplication): void {
 }
 
 async function bootstrap(): Promise<void> {
-  const app = await createApp();
+  const app = await createApp({ scheduledJobs: true });
   // Before listening, which starts the sender.
   stopOnSignals(app);
   const port = Number(process.env.PORT ?? 3000);

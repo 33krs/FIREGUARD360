@@ -85,6 +85,8 @@ model Organization {
   workOrders       WorkOrder[]
   checklists       Checklist[]
   inspections      Inspection[]
+  alerts           Alert[]
+  alertRuns        AlertRun[]
 }
 
 model Invitation {
@@ -160,6 +162,7 @@ model Asset {
   maintenancePlans   MaintenancePlan[]
   workOrders         WorkOrder[]
   inspections        Inspection[]
+  alerts             Alert[]
   state              AssetState
   brand              String?
   model              String?
@@ -472,4 +475,52 @@ model AuditEvent {
   createdAt      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
 
   @@index([organizationId, createdAt])
+}
+
+enum AlertKind {
+  MANTENCION
+  VENCIMIENTO
+  PRESTAMO
+  INSPECCION
+}
+
+enum AlertStage {
+  DIAS_30
+  DIAS_15
+  DIAS_7
+  VENCIDO
+  INMEDIATA
+}
+
+/// Something a material manager was warned about. Added by the daily job and
+/// never changed: whether it still applies is worked out when it is read.
+model Alert {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assetId        String       @db.Uuid
+  asset          Asset        @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  kind           AlertKind
+  stage          AlertStage
+  /// The plan, the loan or the inspection it is about; the asset for its expiry.
+  subjectId      String       @db.Uuid
+  /// The day it falls due, or the day of the inspection.
+  referenceOn    DateTime     @db.Date
+  /// The day of the run that raised it, in America/Santiago.
+  raisedOn       DateTime     @db.Date
+  createdAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, assetId, kind, subjectId, referenceOn, stage], map: "Alert_cause_key")
+  @@index([organizationId, raisedOn])
+}
+
+/// The days whose alerts were already raised for an organization.
+model AlertRun {
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  day            DateTime     @db.Date
+  createdAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@id([organizationId, day])
 }

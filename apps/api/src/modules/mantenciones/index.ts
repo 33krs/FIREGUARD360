@@ -7,3 +7,6 @@ export {
   hasWorkOrders,
   openOrderForNewAsset,
 } from "./aplicacion/state";
+// What the alerts read of maintenance.
+export { dueIn } from "./aplicacion/due";
+export { calendarDayIn } from "./dominio/dates";

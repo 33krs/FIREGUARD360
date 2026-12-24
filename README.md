@@ -31,6 +31,8 @@ demás.
 - **Importación desde Excel** del inventario.
 - **Mantenciones e inspecciones**: planes, órdenes de trabajo y pautas de
   inspección por categoría.
+- **Alertas**: cada día el servidor registra lo que vence, lo atrasado y las
+  fallas críticas. Todavía no se envían ni se muestran.
 - **Cuentas y organizaciones**, con roles, invitaciones, sesiones y auditoría.
 
 ## Tecnologías
@@ -931,6 +933,37 @@ Un archivo de 1.000 filas tarda varios segundos, con la organización bloqueada.
 Mientras tanto, los demás cambios de esa organización (activos, movimientos,
 categorías, lugares, personas, miembros e invitaciones) esperan su turno, hasta
 60 segundos, en vez de fallar.
+
+### Alertas
+
+El servidor, con el inicio de sesión configurado, registra una vez al día las
+alertas de cada organización desde las 07:00 de Santiago. Si a esa hora estaba
+apagado, las registra al levantar ese mismo día; un día que no estuvo encendido
+no se recupera, pero los avisos por vencer son franjas y el siguiente los
+alcanza. Varias instancias a la vez no repiten nada.
+Si una organización falla, se registra con su identificador y se reintenta cada
+minuto; las demás siguen.
+
+| Qué avisa                        | Cuándo                                                              |
+| -------------------------------- | ------------------------------------------------------------------- |
+| Mantención por vencer            | 30 a 16, 15 a 8 y 7 a 0 días antes                                  |
+| Activo por vencer (`expiryDate`) | las mismas franjas                                                  |
+| Mantención o activo vencido      | desde el día siguiente a la fecha                                   |
+| Préstamo no devuelto             | desde el día siguiente a la fecha comprometida                      |
+| Inspección con falla crítica     | en la corrida siguiente, aunque su orden correctiva ya esté cerrada |
+
+Una falla resuelta antes de la corrida se avisa si la inspección es posterior a
+la corrida anterior (en la primera corrida de una organización, desde ayer). Cada
+causa avisa una sola vez por etapa. Los activos eliminados o dados de baja no
+avisan. Las alertas todavía no se envían por correo ni se ven en la web, y no
+hay rutas para leerlas.
+
+La migración `9l_alerts` crea las tablas `Alert` y `AlertRun` con su seguridad a
+nivel de fila, y la función `organizations_due_for_alerts`, que solo responde qué
+organizaciones faltan en el día. No cambia datos existentes. Se aplica completa o
+no cambia nada; si falla, corrija la causa, márquela como revertida con
+`corepack pnpm --filter @fireguard/api exec prisma migrate resolve --rolled-back
+9l_alerts` y vuelva a migrar.
 
 ## Web
 

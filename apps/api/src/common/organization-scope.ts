@@ -11,6 +11,16 @@ const MODELS = {
     compound: [],
     owned: false,
   },
+  Alert: {
+    fields: Prisma.AlertScalarFieldEnum,
+    compound: ["organizationId_id"],
+    owned: true,
+  },
+  AlertRun: {
+    fields: Prisma.AlertRunScalarFieldEnum,
+    compound: ["organizationId_day"],
+    owned: true,
+  },
   Assignment: {
     fields: Prisma.AssignmentScalarFieldEnum,
     compound: ["organizationId_openedById", "organizationId_closedById"],
@@ -289,6 +299,9 @@ const DELEGATES = {
     "findUniqueOrThrow",
   ],
   invitationOutbox: ["create", "update", "updateMany"],
+  // The daily job only adds: an alert is never changed nor removed.
+  alert: ["createMany", "findMany"],
+  alertRun: ["createMany", "findFirst"],
   asset: KEPT,
   // An assignment is added and closed, and never removed.
   assignment: KEPT,

@@ -84,6 +84,8 @@ test("an organization scope limits every query and rejects the rest", async (t) 
       return this === tx;
     },
     account: delegate("Account"),
+    alert: delegate("Alert"),
+    alertRun: delegate("AlertRun"),
     asset: delegate("Asset"),
     assetPhoto: delegate("AssetPhoto"),
     assignment: delegate("Assignment"),
@@ -144,6 +146,8 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   assert.equal(Object.isFrozen(scope), true);
   const models = [
     "account",
+    "alert",
+    "alertRun",
     "asset",
     "assetPhoto",
     "assignment",
@@ -165,6 +169,9 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   // column, and the inventory ones, whose rows are never removed.
   const inventory = ["create", "findFirst", "findMany", "update"];
   const narrow = {
+    // The daily job only adds them.
+    alert: ["createMany", "findMany"],
+    alertRun: ["createMany", "findFirst"],
     asset: inventory,
     // An assignment is added and closed; the log of movements only grows.
     assignment: inventory,

@@ -49,3 +49,5 @@ export { PlaceModule } from "./http/place-module";
 export { SessionModule } from "./http/session-module";
 export { createConfiguredOutboxCipher } from "./infraestructura/outbox-encryption";
 export { createConfiguredSmtpMailer } from "./infraestructura/smtp-mailer";
+// The loop that sends invitations also runs the daily alerts job.
+export { startSendLoop } from "./aplicacion/invitation-sender";
