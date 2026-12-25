@@ -9,6 +9,11 @@ const runtime = (file) => require(`${process.env.RUNTIME_DIR}/${file}`);
 const { createDatabaseClient } = runtime("common/database.js");
 const { hashPassword } = runtime("modules/identidad");
 const { login } = runtime("modules/identidad/aplicacion/login-service.js");
+const organizations = (file) =>
+  runtime(`modules/organizaciones/aplicacion/${file}.js`);
+const { createOrganization } = organizations("organization-provisioning");
+const { removeMember } = organizations("members");
+const { acceptInvitationAsNewAccount } = organizations("invitation-acceptance");
 
 const PASSWORD = "erase-me-password-1";
 const ERASED = "Persona eliminada";
@@ -205,6 +210,49 @@ function erase(email, confirmation) {
     outcome = erase(email, "yes");
     assert.equal(outcome.status, 1, outcome.output);
     assert.match(outcome.output, /Nothing keeps that email/);
+    assert.equal(await everything(), before);
+
+    // Someone who joined through an invitation, acted and was then removed.
+    const app = createDatabaseClient(process.env.APP_DATABASE_URL);
+    try {
+      const former = address("former");
+      let link;
+      const organizationId = await createOrganization(
+        db,
+        {
+          encrypt: (value) => {
+            link = value;
+            return "sealed";
+          },
+        },
+        { name: `Erase D ${run}`, email: former },
+        async () => {},
+      );
+      await acceptInvitationAsNewAccount(app, link, PASSWORD);
+      assert.equal(typeof (await login(app, former, PASSWORD)), "string");
+      const founder = await newAccount(address("remover"));
+      await db.user.create({
+        data: { organizationId, accountId: founder.id, role: "Administrador" },
+      });
+      const member = await db.user.findFirstOrThrow({
+        where: { organizationId, account: { emailCanonical: former } },
+      });
+      await removeMember(app, {
+        organizationId,
+        memberId: member.id,
+        removedByAccountId: founder.id,
+      });
+      outcome = erase(former, "yes");
+      assert.equal(outcome.status, 0, outcome.output);
+      assert.deepEqual(await holding(former), []);
+    } finally {
+      await app.$disconnect();
+    }
+
+    // Leaving at the confirmation is not a yes.
+    before = await everything();
+    outcome = erase(other, "\u0004");
+    assert.equal(outcome.status, 1, outcome.output);
     assert.equal(await everything(), before);
 
     // Someone invited who never accepted has no account, only the email.

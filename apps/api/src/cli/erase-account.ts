@@ -3,6 +3,7 @@ import { createDatabaseClient } from "../common/database";
 import { normalizeEmail } from "../common/email";
 import {
   AccountStillBelongs,
+  ErasureUnconfirmed,
   NothingToErase,
   eraseAccount,
 } from "../modules/organizaciones";
@@ -15,6 +16,20 @@ function fail(message: string): void {
 
 /** Only what is safe to print. */
 function describe(error: unknown): string {
+  if (error instanceof ErasureUnconfirmed) {
+    // Running it again cannot show them, if it was committed after all.
+    const { accountId, invitationIds } = error.erased;
+    const ids = [
+      ...(accountId ? [`account ${accountId}`] : []),
+      ...(invitationIds.length
+        ? [`invitations ${invitationIds.join(", ")}`]
+        : []),
+    ];
+    const keep = ids.length
+      ? `, and keep these identifiers: ${ids.join("; ")}`
+      : "";
+    return `Could not confirm the erasure (${errorKind(error.reason)}). Run the command again to find out${keep}.`;
+  }
   if (error instanceof AccountStillBelongs)
     return `${error.message}. Remove its membership first.`;
   if (error instanceof NothingToErase)

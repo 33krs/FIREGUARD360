@@ -39,6 +39,7 @@ export {
 } from "./aplicacion/invitation-outbox";
 export {
   AccountStillBelongs,
+  ErasureUnconfirmed,
   NothingToErase,
   eraseAccount,
 } from "./aplicacion/account-erasure";

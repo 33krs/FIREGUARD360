@@ -19,6 +19,22 @@ export class NothingToErase extends Error {
   }
 }
 
+/** What was erased: its identifiers find the email again in a restored backup. */
+export interface Erasure {
+  accountId: string | null;
+  invitationIds: string[];
+}
+
+/** The erasure was sent to be committed and nothing confirmed it either way. */
+export class ErasureUnconfirmed extends Error {
+  constructor(
+    readonly erased: Erasure,
+    readonly reason: unknown,
+  ) {
+    super("Commit unconfirmed");
+  }
+}
+
 interface KeptInvitation {
   id: string;
   organizationId: string;
@@ -33,12 +49,14 @@ interface KeptInvitation {
  * uses the account. Only a server operator may call this, connected as the owner
  * of the tables: it reaches every organization.
  */
-export function eraseAccount(
+export async function eraseAccount(
   db: PrismaClient,
   email: string,
-): Promise<{ accountId: string | null; invitationIds: string[] }> {
+): Promise<Erasure> {
   const emailCanonical = normalizeEmail(email);
-  return db.$transaction(
+  // Set once the work is done: a later failure no longer proves a rollback.
+  let erased: Erasure | undefined;
+  const transaction = db.$transaction(
     async (tx) => {
       // The order logging in takes its locks (attempts, then account), the
       // bootstrap (organization, then account) and accepting (invitation, then
@@ -99,9 +117,16 @@ export function eraseAccount(
         data: { emailCanonical: ERASED_NAME },
       });
       if (account) await tx.account.delete({ where: { id: account.id } });
-      return { accountId: account?.id ?? null, invitationIds };
+      erased = { accountId: account?.id ?? null, invitationIds };
+      return erased;
     },
     // Read committed: what is read after a lock sees what its holder committed.
     { isolationLevel: "ReadCommitted", ...WAIT_LIMITS },
   );
+  try {
+    return await transaction;
+  } catch (error) {
+    if (erased) throw new ErasureUnconfirmed(erased, error);
+    throw error;
+  }
 }
