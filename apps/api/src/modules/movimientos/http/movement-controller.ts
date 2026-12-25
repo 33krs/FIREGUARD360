@@ -8,11 +8,14 @@ import {
   Header,
   Headers,
   Inject,
+  Logger,
   NotFoundException,
   Param,
   Post,
   Req,
   Res,
+  ServiceUnavailableException,
+  StreamableFile,
 } from "@nestjs/common";
 import type { PrismaClient } from "../../../generated/prisma/client";
 import {
@@ -32,6 +35,11 @@ import {
   PersonNotFound,
   PlaceNotFound,
 } from "../../organizaciones";
+import { PersonSheetFailed, type PersonSheetRenderer } from "../../reportes";
+import {
+  createAdmission,
+  createKeyedAdmission,
+} from "../../../common/concurrency-gate";
 import {
   assertTrustedOrigin,
   readJsonObject,
@@ -45,15 +53,23 @@ import {
   OperationReused,
   recordMovement,
 } from "../aplicacion/movements";
+import { makePersonSheet } from "../aplicacion/person-sheet";
+
+export const PERSON_SHEET_RENDERER = "PERSON_SHEET_RENDERER";
+
+/** Each sheet is built in a thread of its own, which takes memory. */
+const SHEETS_AT_ONCE = 3;
+const RETRY_SECONDS = 5;
 
 interface OrganizationRequest {
   [SESSION_ACCOUNT]?: string;
   [REQUEST_ORGANIZATION]?: string;
 }
 
-/** The one thing of the answer that is set here, so Express types are not required. */
+/** What is set on the answer here, so Express types are not required. */
 interface Answer {
   status(code: number): unknown;
+  setHeader(name: string, value: string): unknown;
 }
 
 function refusal(error: unknown): unknown {
@@ -151,7 +167,15 @@ export class MovementController {
 
 @Controller("api/v1/organizations/:organizationId/people/:personId/holdings")
 export class HoldingController {
-  constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
+  private readonly making = createAdmission(SHEETS_AT_ONCE);
+  // One for each organization, so that none keeps the others waiting.
+  private readonly makingFor = createKeyedAdmission(1);
+
+  constructor(
+    @Inject("LOGIN_DATABASE") private readonly db: PrismaClient,
+    @Inject(PERSON_SHEET_RENDERER)
+    private readonly renderer: PersonSheetRenderer,
+  ) {}
 
   /** What the person holds now. */
   @Get()
@@ -169,6 +193,54 @@ export class HoldingController {
       };
     } catch (error) {
       throw refusal(error);
+    }
+  }
+
+  /** A PDF of what the person holds now, to be signed. */
+  @Get("sheet")
+  @RequirePermission("inventory:manage")
+  @Header("Cache-Control", "no-store")
+  async sheet(
+    @Param("personId") personIdentifier: string,
+    @Req() request: OrganizationRequest,
+    @Res({ passthrough: true }) response: Answer,
+  ) {
+    const organizationId = organization(request);
+    const personId = identifier(personIdentifier);
+    const leaveOwn = this.makingFor.enter(organizationId);
+    const leave = leaveOwn && this.making.enter();
+    if (!leave) {
+      leaveOwn?.();
+      response.setHeader("Retry-After", String(RETRY_SECONDS));
+      throw new ServiceUnavailableException(
+        "A sheet is already being made; try again shortly",
+      );
+    }
+    try {
+      const document = await makePersonSheet(
+        this.db,
+        this.renderer,
+        organizationId,
+        personId,
+      );
+      return new StreamableFile(document, {
+        type: "application/pdf",
+        disposition: 'attachment; filename="hoja-de-cargo.pdf"',
+        length: document.length,
+      });
+    } catch (error) {
+      if (error instanceof PersonSheetFailed) {
+        // The library's own words: nothing of the person is in them.
+        Logger.error(
+          `Person sheet failed: ${String(error.cause).slice(0, 200)}`,
+          "HoldingController",
+        );
+        throw new ServiceUnavailableException();
+      }
+      throw refusal(error);
+    } finally {
+      leave();
+      leaveOwn?.();
     }
   }
 }

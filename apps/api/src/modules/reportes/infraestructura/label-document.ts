@@ -1,10 +1,8 @@
 // A4 sheets of QR labels with pdfmake, to be cut along dashed guides.
-import path from "node:path";
-import pdfmake from "pdfmake";
-import fonts from "pdfmake/fonts/Roboto";
 import PDFDocument from "pdfmake/js/PDFDocument";
 import qr from "pdfmake/js/qrEnc";
 import type { Label, LabelSize } from "../dominio/label-sheet";
+import { fonts, pdfmake } from "./pdf";
 
 const CM = 72 / 2.54;
 const A4 = { width: 595.28, height: 841.89 };
@@ -28,16 +26,6 @@ const GRIDS: Record<
 
 /** The white a reader needs around a QR, in modules. */
 const QUIET_MODULES = 4;
-
-const fontDirectory =
-  path.resolve(path.dirname(fonts.Roboto.normal)) + path.sep;
-pdfmake.setFonts(fonts);
-// The document is made of what it is given: it reads its fonts and no more.
-pdfmake.setUrlAccessPolicy(() => false);
-// Resolved first: a path may start in that directory and climb out of it.
-pdfmake.setLocalAccessPolicy((file) =>
-  path.resolve(file).startsWith(fontDirectory),
-);
 
 /** Far more than a QR has modules, so that each comes out a whole number. */
 const ENLARGED = 17_700;

@@ -964,6 +964,19 @@ empieza con `=` no se ejecuta como fórmula. Una fecha anterior al 1 de marzo de
 | 404       | Organización inexistente o ajena.                      |
 | 503       | Ya se está generando otra (con `Retry-After`).         |
 
+### Hoja de cargo
+
+`GET /api/v1/organizations/{id}/people/{personId}/holdings/sheet` responde
+`hoja-de-cargo.pdf`: la persona, su RUT, los activos que tiene ahora con la fecha
+desde la que los tiene y la de devolución, y las líneas para firmar. Exige el
+permiso `inventory:manage`, no cambia nada y no queda en la auditoría.
+
+| Respuesta | Causa                                                                      |
+| --------- | -------------------------------------------------------------------------- |
+| 403       | Sin sesión, o sin permiso para administrar inventario.                     |
+| 404       | Persona u organización inexistente o ajena.                                |
+| 503       | Ya se está generando otra de la organización o hay tres en curso, o falló. |
+
 ### Alertas
 
 El servidor, con el inicio de sesión configurado, registra una vez al día las
