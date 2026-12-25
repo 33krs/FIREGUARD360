@@ -77,6 +77,7 @@ const PROBES = [
   ["Inspections", "inspection-probe.cjs", { limit: 180000 }],
   ["Inventory import", "import-probe.cjs", { limit: 120000 }],
   ["Session route", "session-route-probe.cjs"],
+  ["Access log", "access-log-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
   ["Row-level security", "row-level-security-probe.cjs"],
   ["Invitation page", "invitation-page-probe.cjs"],

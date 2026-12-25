@@ -11,4 +11,5 @@ export {
   roleGrants,
 } from "./http/access";
 export { LoginModule } from "./http/login-module";
+export { AccessLogJobModule } from "./http/access-log-job-module";
 export { hashPassword, verifyPassword } from "./infraestructura/password";

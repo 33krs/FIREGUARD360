@@ -171,6 +171,24 @@ admite 10 solicitudes por minuto por dirección de cliente y bloquea durante 15
 minutos un correo tras 5 fallos consecutivos; en ambos casos responde 429. El
 contador por dirección se guarda en memoria, en cada instancia.
 
+La API anota en la tabla `AccessEvent` cada ingreso (`login`), cada salida
+(`logout`) y cada bloqueo por intentos fallidos (`lockout`), con la fecha y el
+identificador de la cuenta. No guarda correos, direcciones IP ni datos del
+dispositivo; el bloqueo de un correo sin cuenta queda sin identificador. Una
+sesión que vence sola no cuenta como salida, ni aceptar una invitación con la
+contraseña como ingreso. El servidor borra los registros de más de 12 meses al
+iniciar y una vez al día; los de una cuenta eliminada se conservan hasta cumplir
+ese plazo. No hay pantalla ni ruta para leerlos, y la API solo puede agregarlos.
+El operador los consulta en la base, con el usuario dueño:
+
+```sql
+SELECT e."createdAt", e."kind", a."emailCanonical"
+FROM "AccessEvent" e
+LEFT JOIN "Account" a ON a."id" = e."accountId"
+ORDER BY e."createdAt" DESC
+LIMIT 100;
+```
+
 De forma predeterminada no se confía en ningún proxy: la dirección del cliente
 es la de la conexión. Detrás de un proxy inverso, `TRUSTED_PROXIES` debe listar
 sus direcciones o subredes separadas por comas (por ejemplo, `127.0.0.1` o

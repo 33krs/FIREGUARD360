@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { normalizeEmail } from "../../../common/email";
 import { isLocked, nextFailure } from "../dominio/login-lockout";
 import { verifyPassword } from "../infraestructura/password";
+import { recordAccess } from "./access-log";
 import { createSession } from "./session-service";
 
 const DUMMY_HASH =
@@ -70,6 +71,9 @@ async function withPassword(
       >`SELECT clock_timestamp() AS now`;
       const next = nextFailure(state, failedAt.getTime());
       await tx.$executeRaw`UPDATE "LoginAttempt" SET "failures" = ${next.failures}, "blockedUntil" = ${next.blockedUntil === null ? null : new Date(next.blockedUntil)} WHERE "identityHash" = ${identityHash}`;
+      // Only the failure that locks: locked ones were refused above.
+      if (next.blockedUntil !== null)
+        await recordAccess(tx, "lockout", account?.id ?? null);
       return null;
     }
     const result = await onValid(tx, account.id);
@@ -84,7 +88,11 @@ export function login(
   email: string,
   password: string,
 ): Promise<string | null | "rate_limited"> {
-  return withPassword(db, email, password, createSession);
+  return withPassword(db, email, password, async (tx, accountId) => {
+    const token = await createSession(tx, accountId);
+    await recordAccess(tx, "login", accountId);
+    return token;
+  });
 }
 
 /** Like login, but only identifies the account: no session is created. */

@@ -12,7 +12,12 @@ import {
   AlertsJobModule,
   AlertsModule,
 } from "./modules/alertas";
-import { AccessGuard, PublicRoute, LoginModule } from "./modules/identidad";
+import {
+  AccessGuard,
+  AccessLogJobModule,
+  PublicRoute,
+  LoginModule,
+} from "./modules/identidad";
 import {
   InvitationAcceptanceModule,
   InvitationModule,
@@ -166,7 +171,7 @@ export async function createApp({ scheduledJobs = false } = {}) {
         ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),
-        ...(scheduledJobs ? alertModules() : []),
+        ...(scheduledJobs ? [AccessLogJobModule, ...alertModules()] : []),
       ]
     : [];
   const app = await NestFactory.create<INestApplication & ExpressSettings>(

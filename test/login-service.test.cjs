@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
-function load(verify, create) {
+function load(verify, create, record = async () => {}) {
   const source = fs.readFileSync(
     "apps/api/src/modules/identidad/aplicacion/login-service.ts",
     "utf8",
@@ -17,6 +17,7 @@ function load(verify, create) {
     "../../../common/email": { normalizeEmail: (v) => v.trim().toLowerCase() },
     "../infraestructura/password": { verifyPassword: verify },
     "./session-service": { createSession: create },
+    "./access-log": { recordAccess: record },
     "../dominio/login-lockout": {
       isLocked: () => false,
       nextFailure: () => ({ failures: 1, blockedUntil: null }),
@@ -31,6 +32,7 @@ test("login returns a session only for a valid password and uses neutral failure
   let account = { id: "account", passwordHash: "stored" };
   const calls = [];
   let issued = 0;
+  const recorded = [];
   const tx = {
     $executeRaw: async () => 1,
     $queryRaw: async (query, email) => {
@@ -53,6 +55,11 @@ test("login returns a session only for a valid password and uses neutral failure
       assert.equal(client, tx);
       return `token:${id}`;
     },
+    // In the same transaction, and only for who entered.
+    async (client, kind, accountId) => {
+      assert.equal(client, tx);
+      recorded.push([kind, accountId]);
+    },
   );
   assert.equal(
     await login(db, "  A@EXAMPLE.TEST ", "correct"),
@@ -66,4 +73,5 @@ test("login returns a session only for a valid password and uses neutral failure
   account = { id: "account", passwordHash: null };
   assert.equal(await login(db, "a@example.test", "wrong"), null);
   assert.equal(issued, 1);
+  assert.deepEqual(recorded, [["login", "account"]]);
 });

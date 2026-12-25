@@ -549,3 +549,19 @@ model AlertEmail {
   @@unique([organizationId, userId, day])
   @@index([sentAt, nextAttemptAt])
 }
+
+enum AccessKind {
+  login
+  logout
+  lockout
+}
+
+/// Only added to, and deleted after 12 months. The API cannot read it.
+model AccessEvent {
+  id        String     @id @default(uuid()) @db.Uuid
+  accountId String?    @db.Uuid
+  kind      AccessKind
+  createdAt DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@index([createdAt])
+}
