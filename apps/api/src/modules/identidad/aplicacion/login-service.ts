@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { normalizeEmail } from "../../../common/email";
 import { isLocked, nextFailure } from "../dominio/login-lockout";
 import { verifyPassword } from "../infraestructura/password";
-import { recordAccess } from "./access-log";
+import { recordAccess, recordAccessAfter } from "./access-log";
 import { createSession } from "./session-service";
 
 const DUMMY_HASH =
@@ -36,7 +36,9 @@ async function withPassword(
 ): Promise<string | null | "rate_limited"> {
   const canonicalEmail = normalizeEmail(email);
   const identityHash = identityOf(canonicalEmail);
-  return db.$transaction(async (tx) => {
+  // Set by the failure that locks, to record it once the lock is committed.
+  let locked: { accountId: string | null } | undefined;
+  const result = await db.$transaction(async (tx) => {
     // Creates and locks the row in one statement: erasing an account deletes it,
     // which could happen between two.
     const attempts = await tx.$queryRaw<
@@ -73,13 +75,15 @@ async function withPassword(
       await tx.$executeRaw`UPDATE "LoginAttempt" SET "failures" = ${next.failures}, "blockedUntil" = ${next.blockedUntil === null ? null : new Date(next.blockedUntil)} WHERE "identityHash" = ${identityHash}`;
       // Only the failure that locks: locked ones were refused above.
       if (next.blockedUntil !== null)
-        await recordAccess(tx, "lockout", account?.id ?? null);
+        locked = { accountId: account?.id ?? null };
       return null;
     }
     const result = await onValid(tx, account.id);
     await tx.$executeRaw`UPDATE "LoginAttempt" SET "failures" = 0, "blockedUntil" = NULL WHERE "identityHash" = ${identityHash}`;
     return result;
   });
+  if (locked) await recordAccessAfter(db, "lockout", locked.accountId);
+  return result;
 }
 
 /** Internal only; HTTP callers must translate the rate-limited result to 429. */

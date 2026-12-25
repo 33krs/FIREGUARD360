@@ -179,6 +179,8 @@ sesión que vence sola no cuenta como salida, ni aceptar una invitación con la
 contraseña como ingreso. El servidor borra los registros de más de 12 meses al
 iniciar y una vez al día; los de una cuenta eliminada se conservan hasta cumplir
 ese plazo. No hay pantalla ni ruta para leerlos, y la API solo puede agregarlos.
+Si un ingreso no se puede anotar, se rechaza; una salida o un bloqueo se aplican
+igual, y el servidor avisa en su registro que no quedaron anotados.
 El operador los consulta en la base, con el usuario dueño:
 
 ```sql

@@ -5,7 +5,7 @@ import {
   digestSessionToken,
   issueSessionToken,
 } from "../dominio/session-token";
-import { recordAccess } from "./access-log";
+import { recordAccessAfter } from "./access-log";
 
 /** Caller must first authenticate the account; never expose this directly. */
 export async function createSession(
@@ -56,15 +56,13 @@ export async function authenticateSession(
  * have the canonical form.
  */
 export async function revokeSession(
-  db: Pick<PrismaClient, "$transaction">,
+  db: Pick<PrismaClient, "$queryRaw" | "accessEvent">,
   token: string,
 ): Promise<void> {
   const tokenHash = digestSessionToken(token);
-  await db.$transaction(async (tx) => {
-    const [session] = await tx.$queryRaw<{ accountId: string }[]>`
-      DELETE FROM "Session" WHERE "tokenHash" = ${tokenHash}
-      RETURNING "accountId"
-    `;
-    if (session) await recordAccess(tx, "logout", session.accountId);
-  });
+  const [session] = await db.$queryRaw<{ accountId: string }[]>`
+    DELETE FROM "Session" WHERE "tokenHash" = ${tokenHash}
+    RETURNING "accountId"
+  `;
+  if (session) await recordAccessAfter(db, "logout", session.accountId);
 }
