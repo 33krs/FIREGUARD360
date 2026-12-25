@@ -90,7 +90,7 @@ export function PeoplePage() {
                   </div>
                   <div className="flex items-center gap-3">
                     {!active && <Badge variant="outline">Inactiva</Badge>}
-                    {canManage && (
+                    {canManage && rut !== null && (
                       <Link
                         to={paths.editPerson(id)}
                         className="inline-flex min-h-10 items-center underline underline-offset-4"

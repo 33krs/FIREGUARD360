@@ -138,7 +138,7 @@ export function DecommissionForm({
       <Field
         name="decommissionReason"
         label="Motivo"
-        hint="Hasta 500 caracteres."
+        hint="Hasta 500 caracteres. No escriba nombres ni RUT: no se puede borrar."
         error={wrong.decommissionReason}
       >
         {(control) => <Textarea {...control} />}

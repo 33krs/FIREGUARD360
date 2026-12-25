@@ -369,6 +369,38 @@ const BAD_RUT =
     await heading("Sin permiso");
     assert.equal(await people(), 4);
 
+    // --- Only an administrator erases a person's data, after a question, and
+    // not while their account names them.
+    const erasing = "Eliminar datos personales";
+    await signOut();
+    await ui.signIn(admin);
+    await ui.inside(station.name);
+    await open(`${list}/${ana.id}`);
+    await says(
+      "Para eliminar sus datos, primero quite el vínculo con su cuenta, desde Editar.",
+    );
+    await none(button(erasing));
+    await open(`${list}/${luis.id}`);
+    await button(erasing).click();
+    await button("Cancelar").click();
+    assert.equal((await personNamed("Luis Díaz")).rut, "9999999-3");
+    await button(erasing).click();
+    await button("Sí, eliminar los datos").click();
+    await says("Sus datos personales fueron eliminados.");
+    await heading("Persona eliminada");
+    await says("Sin RUT");
+    await none(button(erasing), link("Editar"));
+    await fits();
+    assert.equal(
+      (await db.person.findUniqueOrThrow({ where: { id: luis.id } })).rut,
+      null,
+    );
+    await open(`${list}/${luis.id}/editar`);
+    await heading("Persona no encontrada");
+    await open(list);
+    await says("Persona eliminada");
+    await none(link("Editar Persona eliminada"));
+
     await ui.keepsNothing();
     assert.deepEqual(web.problems, []);
     console.log("PASS the people of an organization in Chromium");

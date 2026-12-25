@@ -405,6 +405,29 @@ export function deleteProblem(error: unknown): string {
   }
 }
 
+export function erasureProblem(error: unknown): string {
+  const not = "No se eliminaron los datos";
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  if (!isRefused(error))
+    return `No se pudo confirmar que se eliminaron los datos. ${serverProblem(error)} Antes de intentarlo de nuevo, revise la ficha de la persona.`;
+  switch (statusOf(error)) {
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return `${not}: la persona no existe.`;
+    case 409:
+      return error instanceof ApiError &&
+        error.reason === "That person is linked to a member"
+        ? `${not}: la persona está vinculada a una cuenta.`
+        : `${not}: la persona todavía tiene material asignado.`;
+    default:
+      return `No se pudieron eliminar los datos. ${serverProblem(error)}`;
+  }
+}
+
 /** The reasons of a photo's refusal that call for different words. */
 const PHOTOS_FULL_REASON = "An asset can have at most 5 photos";
 const FILE_TOO_LARGE_REASON = "The file is larger than 10 MB";

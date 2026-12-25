@@ -165,7 +165,7 @@ export function SendForm(props: FormProps) {
         <Field
           name="reason"
           label="Motivo"
-          hint="Qué falla o qué se va a hacer. Hasta 500 caracteres."
+          hint="Qué falla o qué se va a hacer. Hasta 500 caracteres. No escriba nombres ni RUT."
           error={errors.reason}
         >
           {(control) => <Textarea {...control} autoFocus />}

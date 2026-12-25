@@ -84,7 +84,7 @@ function Items({
             <Field
               name={`note-${index}`}
               label={`Nota del ítem ${index + 1}`}
-              hint="Obligatoria si no cumple. Hasta 500 caracteres."
+              hint="Obligatoria si no cumple. Hasta 500 caracteres. No escriba nombres ni RUT: no se puede borrar."
               error={errors[`note-${index}`]}
             >
               {(control) => <Textarea {...control} />}

@@ -3,12 +3,14 @@ import { Link, useParams } from "react-router";
 import { Badge } from "#components/ui/badge";
 import { LinkButton } from "../../components/link-button.tsx";
 import { useOrganization } from "../../organizations/organization-layout.tsx";
+import { canErasePeople } from "../../organizations/organizations.ts";
 import { formatDay } from "../assets/asset.ts";
 import { dayOf } from "../assets/asset-decommission.ts";
 import { holdingsQuery, peopleQuery } from "../inventory-store.ts";
 import { LoadProblem, Pending } from "../load-state.tsx";
 import { isNotFound } from "../messages.ts";
 import { BackLink, PageHeading, Unavailable } from "../page.tsx";
+import { PersonErasure } from "./person-erasure.tsx";
 import { PersonSheet } from "./person-sheet.tsx";
 import { rutLabel } from "./person.ts";
 
@@ -40,7 +42,7 @@ export function PersonPage() {
   return (
     <>
       <PageHeading title={person.name}>
-        {canManage && (
+        {canManage && person.rut !== null && (
           <LinkButton to={paths.editPerson(person.id)}>Editar</LinkButton>
         )}
       </PageHeading>
@@ -101,6 +103,16 @@ export function PersonPage() {
           />
         )}
       </section>
+      {person.rut === null ? (
+        <p className="text-sm text-muted-foreground">
+          Sus datos personales fueron eliminados.
+        </p>
+      ) : (
+        canErasePeople(organization.role) &&
+        holdings.data && (
+          <PersonErasure person={person} held={holdings.data.length} />
+        )
+      )}
       <BackLink to={paths.people}>Volver a Personas</BackLink>
     </>
   );
