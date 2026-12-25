@@ -24,7 +24,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - T1 (S1, S2, S8). Erase a person's data: API, database and web. Route: inline. Status: done; `b6ba5f2` (API), `64a7532` (web), `9b96e14` (race probe), `b6d3773` (review fix). Risk: items 1 (irreversible erasure, migration) and 2 (new route).
 - T2 (S3, S9). Operator command to erase an account. Route: inline. Status: done; `342809a`, `abfc64f` (verification fixes), `d50beb6`, `78c54ff` (review follow-up). Risk: items 1 (irreversible deletion), 2 (credentials and sessions) and 4 (overlaps logins and acceptances).
 - T3 (S4, S10). Access log. Route: inline. Status: done; `5751e35`, `4862e59` (verification follow-up), and the review fix in L17. Risk: items 1 (migration) and 2 (login and logout).
-- T4 (S5). Installable web. Status: pending.
+- T4 (S5). Installable web. Status: done; `b8a71d0`.
 - T5 (S6). Deployment and backups. Status: pending.
 - T6 (S7). Manual test protocol. Status: pending.
 
@@ -47,3 +47,5 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L15 (2026-12-25). Independent verification of T3 (`beb0aa3..df4235f`): S4 and S10 met, S3 and S9 not broken, no blockers; the verifier also ran the whole suite without the browser, 72 of 72. Fixed two advisories in `4862e59`: the API could date a record ahead, past its purge (seen failing first), and the purge did not use its index. Its boundary checks are kept as a probe. Accepted: a failed purge waits for the next day; while a record cannot be added, nobody logs in or out. After `4862e59`: 804 unit tests pass, 1 skipped, and the access log, boundaries, login service and account erasure probes pass.
 - L16 (2026-12-25). Pending: the whole suite with the browser on this branch. A run was lost because the machine slept 20 seconds after it started, and was then stopped for low memory.
 - L17 (2026-12-25). Native review of T3 (`beb0aa3..0af9047`; risk, resilience and reliability): granted, approved, acknowledged, four warnings and one suggestion. Fixed, seen failing first: a log that could not be written left an email unlocked and a session open, which L15 had accepted; now only a login needs its record. A failed purge says its database code and is tested. After the fix: 804 unit tests pass, 1 skipped, and the access log, boundaries, login, session, acceptance and account erasure probes pass.
+- L18 (2026-12-25). T4 on `feat/web-install`, inline, test seen failing first. Manifest, own placeholder icon (no brigade logo yet), links in the page, no service worker. The project's Chromium reports no installability error on the built web, and `no-manifest` without the link. 806 unit tests pass, 1 skipped. Installing on real phones is M-02 (T6). Risk: none.
+- L19 (2026-12-25). `a97d616` (lockout and logout, Risk: item 2) has had no independent verification; it goes with T5's. Native assessment of `0af9047..8718f30`: medium, under budget, not reviewed.
