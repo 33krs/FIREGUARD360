@@ -26,7 +26,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, section "Semana 13" and tests, un
 
 ## Tasks
 
-- T1 (S2, S6.1, S7). API and web: current value of an asset and of the inventory. Route: inline. Status: in progress.
+- T1 (S2, S6.1, S7). API and web: current value of an asset and of the inventory. Route: inline. Status: done (`745b52a`, `86d699d`, `b32148e`); native review pending. Risk: item 2 (new routes read an organization's data).
 - T2 (S1, S6.2, S6.3, S6.6, S6.7). Excel export and the date filters. Route: inline. Status: pending. Risk expected: item 5 (dependency).
 - T3 (S3, S6.4, S6.5, S6.7). PDF of what a person holds. Route: inline. Status: pending.
 - T4 (S4, S6.4, S6.5, S6.7). PDF of an asset's history. Route: inline. Status: pending.
@@ -37,3 +37,5 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, section "Semana 13" and tests, un
 - L2 (2026-12-24). Design proposed (S6), asking "¿Aprobás este diseño, con las descargas solo para Encargado de Material y Administrador?"; user: "apruebo el diseño".
 - L3 (2026-12-25). T1 evidence. RED seen for the eight unit tests (modules missing); the HTTP and Chromium probes were not seen failing before the code. GREEN: lint, format, types, architecture, 773 unit tests (1 skipped). Integration: every check outside the browser passed in each full run, and the 18 browser screens passed together in one run (29 of 29 tests). No single run of the whole suite passed on this machine: another project was creating Docker networks, and Chromium drops its requests when the network changes (`ERR_NETWORK_CHANGED`, recorded in one full run). CI has to confirm the whole suite.
 - L4 (2026-12-25). CI failed on `main` after the alerts merge because the browser probes ran in UTC. Fixed apart, on `fix/browser-probes-santiago-time` (`f12a5c7`).
+- L5 (2026-12-25). Independent verification of T1: no blockers, no leak between organizations. Four advisories fixed in `b32148e`, three with a test seen failing first: half pesos rounded down, the old value shown after an edit, amounts that are not whole. The fourth, a load error shown for a retired asset, has no test. The verifier's boundaries probe was added. Then: 775 unit tests (1 skipped), 65 of 65 integration tests without the browser, and the inventory, asset end and valuation screens.
+- L6 (2026-12-25). User: "si, sube y abre PR", for `fix/browser-probes-santiago-time`: PR #125.
