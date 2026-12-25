@@ -135,6 +135,14 @@ alguien escribió una a mano, la migración no se detiene, pero esa fila queda s
 día ni motivo y ya no puede cambiar. Una versión anterior de la API, mientras
 tanto, responde 500 si se edita un activo `DE_BAJA`.
 
+La migración `9n_person_erasure` permite eliminar los datos personales de una
+persona. Se aplica completa o no cambia nada; si falla, corrija la causa,
+márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
+migrate resolve --rolled-back 9n_person_erasure` y vuelva a migrar. Una vez
+eliminada una persona, no vuelva a una versión anterior: la web anterior rechaza
+la lista completa de personas cuando una no tiene RUT, y esa fila no se puede
+cambiar.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
