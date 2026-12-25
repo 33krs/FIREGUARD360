@@ -369,6 +369,9 @@ opcionales y se combinan:
 - `containerId`: lo que está dentro de ese carro.
 - `state`: `OPERATIVO`, `EN_MANTENCION` o `DE_BAJA`. Sin este parámetro la lista
   no incluye los activos `DE_BAJA`.
+- `acquiredFrom` y `acquiredTo`: adquiridos entre esos días (`AAAA-MM-DD`),
+  ambos incluidos. Puede enviarse uno solo. Un activo sin esa fecha no aparece.
+- `expiresFrom` y `expiresTo`: lo mismo con la fecha de vencimiento.
 - `cursor`: el `nextCursor` de la página anterior.
 
 Una consulta que no cumple estas reglas responde 400 y no lista nada.
@@ -937,6 +940,30 @@ Mientras tanto, los demás cambios de esa organización (activos, movimientos,
 categorías, lugares, personas, miembros e invitaciones) esperan su turno, hasta
 60 segundos, en vez de fallar.
 
+### Exportación del inventario a Excel
+
+`GET /api/v1/organizations/{id}/exports/inventory` responde `inventario.xlsx` con
+todos los activos que `GET assets` lista para los mismos parámetros, sin
+`cursor`: no solo la primera página. Exige el permiso `inventory:manage`, no
+cambia nada y no queda en la auditoría.
+
+Las columnas son las de la plantilla de importación, más `valor_actual_clp`, que
+dice «Sin datos» cuando falta alguno para calcularlo y queda vacío en un activo
+`DE_BAJA`. Para volver a importar el archivo hay que quitar esa columna, que la
+importación no acepta. Los textos se guardan como texto, así que un nombre que
+empieza con `=` no se ejecuta como fórmula. Una fecha anterior al 1 de marzo de
+1900, que Excel no tiene bien, va escrita como `DD/MM/AAAA`.
+
+`write-excel-file` lleva un parche en `patches/`: sin él, un texto como
+`constructor` deja el archivo ilegible.
+
+| Respuesta | Causa                                                  |
+| --------- | ------------------------------------------------------ |
+| 400       | Parámetros que la lista no acepta, o `cursor`.         |
+| 403       | Sin sesión, o sin permiso para administrar inventario. |
+| 404       | Organización inexistente o ajena.                      |
+| 503       | Ya se está generando otra (con `Retry-After`).         |
+
 ### Alertas
 
 El servidor, con el inicio de sesión configurado, registra una vez al día las
@@ -1028,13 +1055,19 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin
 distinguir mayúsculas ni tildes, y se filtra por categoría, lugar (que incluye
-los lugares que contiene) y estado; sin filtro de estado no aparecen los
-activos `DE_BAJA`. Lo que se pide queda en la dirección, por ejemplo
+los lugares que contiene), estado y rangos de fecha de adquisición y de
+vencimiento; sin filtro de estado no aparecen los activos `DE_BAJA`. Lo que se pide queda en la dirección, por ejemplo
 `?buscar=pitón&categoria=…&lugar=…&estado=de-baja` (`operativo`,
-`en-mantencion` o `de-baja`), así que puede guardarse, compartirse y volver
+`en-mantencion` o `de-baja`), más `adquirido-desde`, `adquirido-hasta`,
+`vence-desde` y `vence-hasta` (`AAAA-MM-DD`), así que puede guardarse, compartirse y volver
 atrás. Lo que la dirección diga y no pueda pedirse, como un identificador
 inválido o un estado desconocido, se ignora; una búsqueda de más de 100
-caracteres o de más de 8 palabras distintas se avisa y no se envía.
+caracteres o de más de 8 palabras distintas, o un rango de fechas al revés, se
+avisa y no se envía.
+
+«Exportar a Excel» genera `inventario.xlsx` con todos los activos de la lista que
+se está viendo, con sus filtros y no solo los que se muestran. Aparece solo para
+quien administra el inventario.
 
 La lista de personas muestra a todas, también a las inactivas, que llevan la
 marca «Inactiva», y las busca por nombre o por RUT mientras se escribe, sin

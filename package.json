@@ -23,6 +23,9 @@
       "eslint>minimatch": "11.0.10",
       "@eslint/config-array>minimatch": "11.0.10",
       "@typescript-eslint/typescript-estree>minimatch": "11.0.10"
+    },
+    "patchedDependencies": {
+      "write-excel-file@4.1.1": "patches/write-excel-file@4.1.1.patch"
     }
   },
   "engines": {

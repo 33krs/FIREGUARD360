@@ -1,0 +1,25 @@
+diff --git a/commonjs/xlsx/initializeSharedStrings.js b/commonjs/xlsx/initializeSharedStrings.js
+index 19b4014611ec63eddd834948f9fdbcd975a358db..574356a983590360b79e200c19851637ea7ae7b2 100644
+--- a/commonjs/xlsx/initializeSharedStrings.js
++++ b/commonjs/xlsx/initializeSharedStrings.js
+@@ -6,7 +6,7 @@ Object.defineProperty(exports, "__esModule", {
+ exports["default"] = initializeSharedStrings;
+ function initializeSharedStrings() {
+   var sharedStrings = [];
+-  var sharedStringIdByString = {};
++  var sharedStringIdByString = Object.create(null);
+   return {
+     getSharedStrings: function getSharedStrings() {
+       return sharedStrings;
+diff --git a/modules/xlsx/initializeSharedStrings.js b/modules/xlsx/initializeSharedStrings.js
+index 89ac339866da7f62e733b9823fcf061d17e47d42..43e05ea09288a8c31e8c31554021900fa16e3331 100644
+--- a/modules/xlsx/initializeSharedStrings.js
++++ b/modules/xlsx/initializeSharedStrings.js
+@@ -1,6 +1,6 @@
+ export default function initializeSharedStrings() {
+   var sharedStrings = [];
+-  var sharedStringIdByString = {};
++  var sharedStringIdByString = Object.create(null);
+   return {
+     getSharedStrings: function getSharedStrings() {
+       return sharedStrings;

@@ -33,6 +33,10 @@ test("web: the address says what the list is asked for", async () => {
     categoryId: "",
     placeId: "",
     state: "",
+    acquiredFrom: "",
+    acquiredTo: "",
+    expiresFrom: "",
+    expiresTo: "",
   });
   assert.deepEqual(readFilters(params("")), NO_FILTERS);
   assert.deepEqual(
@@ -41,7 +45,13 @@ test("web: the address says what the list is asked for", async () => {
         `buscar=piton&categoria=${CATEGORY}&lugar=${PLACE}&estado=de-baja`,
       ),
     ),
-    { search: "piton", categoryId: CATEGORY, placeId: PLACE, state: "DE_BAJA" },
+    {
+      ...NO_FILTERS,
+      search: "piton",
+      categoryId: CATEGORY,
+      placeId: PLACE,
+      state: "DE_BAJA",
+    },
   );
   for (const [state, token] of [
     ["operativo", "OPERATIVO"],
@@ -80,6 +90,11 @@ test("web: what the address says that cannot be asked for is left out", async ()
     "buscar=%20%20",
     "q=piton",
     "state=de-baja",
+    "adquirido-desde=2026-02-30",
+    "adquirido-hasta=01-02-2026",
+    "vence-desde=",
+    "vence-hasta=0999-01-01",
+    "expiresTo=2026-01-01",
   ])
     assert.deepEqual(readFilters(params(wrong)), NO_FILTERS, wrong);
 });
@@ -88,6 +103,7 @@ test("web: filters go back to the address as short as they can be", async () => 
   const { addressOf, readFilters, NO_FILTERS } = await list();
   assert.equal(addressOf(NO_FILTERS).toString(), "");
   const some = {
+    ...NO_FILTERS,
     search: "ñandú & co",
     categoryId: CATEGORY,
     placeId: PLACE,
@@ -117,6 +133,8 @@ test("web: whether the list is filtered", async () => {
     { categoryId: CATEGORY },
     { placeId: PLACE },
     { state: "DE_BAJA" },
+    { acquiredFrom: "2026-01-01" },
+    { expiresTo: "2026-01-01" },
   ])
     assert.equal(hasFilters({ ...NO_FILTERS, ...some }), true);
 });
@@ -128,6 +146,7 @@ test("web: the API is asked for the filters and the page", async () => {
   const params = new URLSearchParams(
     listQuery(
       {
+        ...NO_FILTERS,
         search: "ñandú & co",
         categoryId: CATEGORY,
         placeId: PLACE,
@@ -181,6 +200,51 @@ test("web: a page is a list of assets and where the next one begins", async () =
     { assets: [ASSET], nextCursor: null },
   ])
     assert.equal(readAssetPage(body), undefined, JSON.stringify(body));
+});
+
+const DATES = {
+  acquiredFrom: "2020-02-29",
+  acquiredTo: "2021-01-01",
+  expiresFrom: "2026-01-01",
+  expiresTo: "2026-12-31",
+};
+
+test("web: the dates of a list are in the address and in what is asked", async () => {
+  const { addressOf, listQuery, readFilters, NO_FILTERS } = await list();
+  const filters = { ...NO_FILTERS, ...DATES };
+  const address = addressOf(filters);
+  assert.equal(
+    address.toString(),
+    "adquirido-desde=2020-02-29&adquirido-hasta=2021-01-01&vence-desde=2026-01-01&vence-hasta=2026-12-31",
+  );
+  assert.deepEqual(readFilters(address), filters);
+  assert.deepEqual(
+    Object.fromEntries(new URLSearchParams(listQuery(filters))),
+    DATES,
+  );
+});
+
+test("web: dates that end before they begin are said before asking", async () => {
+  const { filterProblems, NO_FILTERS } = await list();
+  const problem = "La fecha «desde» no puede ser posterior a la fecha «hasta».";
+  const of = (some) => filterProblems({ ...NO_FILTERS, ...some });
+  assert.deepEqual(of({}), {});
+  assert.deepEqual(of({ search: "a b c d e f g h i" }), {
+    search: "Use hasta 8 palabras distintas.",
+  });
+  assert.deepEqual(of(DATES), {});
+  assert.deepEqual(
+    of({ expiresFrom: "2026-01-01", expiresTo: "2026-01-01" }),
+    {},
+  );
+  assert.deepEqual(of({ expiresTo: "2026-01-01" }), {});
+  assert.deepEqual(
+    of({ acquiredFrom: "2026-01-02", acquiredTo: "2026-01-01" }),
+    { acquired: problem },
+  );
+  assert.deepEqual(of({ expiresFrom: "2026-01-02", expiresTo: "2026-01-01" }), {
+    expires: problem,
+  });
 });
 
 test("web: a search the API would refuse is said before asking", async () => {

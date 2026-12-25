@@ -10,9 +10,14 @@ const console = require("node:console");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const { createRequire } = require("node:module");
 const { URL, URLSearchParams } = require("node:url");
 const { accounts, onPage, startWeb } = require("./web-harness.cjs");
 const root = process.env.RUNTIME_DIR;
+const { readSheet } = createRequire(path.join(root, "package.json"))(
+  "read-excel-file/node",
+);
 const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const { seedStartingCategories } = require(
   path.join(root, "modules/inventario/aplicacion/starting-categories.js"),
@@ -26,6 +31,7 @@ const { assetSearchKey } = require(
 
 const NONE = "Ningún activo coincide con la búsqueda.";
 const WORDS = "Use hasta 8 palabras distintas.";
+const REVERSED = "La fecha «desde» no puede ser posterior a la fecha «hasta».";
 const FIRST = "Se muestran 50 activos; hay más.";
 
 (async () => {
@@ -87,7 +93,11 @@ const FIRST = "Se muestran 50 activos; hay más.";
     const OLDER = { createdAt: new Date(Date.UTC(2019, 0, 1)) };
     await db.asset.createMany({
       data: [
-        asset("PIT-1", "Pitón de 52 mm", shelf, nozzle, OLDER),
+        asset("PIT-1", "Pitón de 52 mm", shelf, nozzle, {
+          ...OLDER,
+          acquisitionDate: new Date("2015-03-10T00:00:00.000Z"),
+          expiryDate: new Date("2031-05-20T00:00:00.000Z"),
+        }),
         asset("MAN-1", "Manguera de 25 mm", machines, hose, {
           ...OLDER,
           state: "EN_MANTENCION",
@@ -237,6 +247,72 @@ const FIRST = "Se muestran 50 activos; hay más.";
     assert.equal(await label("Buscar").inputValue(), "");
     assert.equal(await chosen("Categoría"), "Todas las categorías");
     await none(link("Quitar filtros"));
+
+    // --- Ranges of dates, both days included; what cannot be asked is said.
+    await label("Vence desde").fill("2031-05-20");
+    await label("Vence hasta").fill("2031-05-20");
+    await label("Adquirido hasta").fill("2015-03-10");
+    await submit();
+    await at(
+      `${home}?adquirido-hasta=2015-03-10&vence-desde=2031-05-20&vence-hasta=2031-05-20`,
+    );
+    await says("1 activo.");
+    assert.deepEqual(await codes(), ["PIT-1"]);
+    let before = listed.length;
+    await label("Vence hasta").fill("2031-05-19");
+    await submit();
+    await says(REVERSED);
+    await takesFocus(label("Vence desde"));
+    assert.equal(listed.length, before);
+    await open(`${home}?vence-desde=2031-05-20&vence-hasta=2031-05-19`);
+    await says(REVERSED);
+    assert.equal(listed.length, before);
+    await none(page.getByRole("table"), button("Exportar a Excel"));
+    // A date typed only in part is not taken for no date.
+    await open();
+    await says(FIRST);
+    before = listed.length;
+    await label("Vence desde").click();
+    await page.keyboard.type("05");
+    await submit();
+    await says("Escriba una fecha completa.");
+    assert.equal(listed.length, before);
+
+    // --- The whole list as a workbook, not only the page shown.
+    const save = async () => {
+      await button("Exportar a Excel").click();
+      await says("El archivo está listo, con todos los activos de esta lista.");
+      const [saved] = await Promise.all([
+        page.waitForEvent("download"),
+        link("Descargar inventario.xlsx").click(),
+      ]);
+      assert.equal(saved.suggestedFilename(), "inventario.xlsx");
+      const [, ...cells] = await readSheet(fs.readFileSync(await saved.path()));
+      return cells.map(([code]) => code);
+    };
+    await open();
+    await says(FIRST);
+    assert.equal((await save()).length, 122);
+    await fits();
+    // Another search takes the file of the one before away.
+    await choose("Categoría", "Pitón");
+    await submit();
+    await says("1 activo.");
+    await none(link("Descargar inventario.xlsx"));
+    assert.deepEqual(await save(), ["PIT-1"]);
+    await page.route(/\/exports\/inventory/, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          statusCode: 503,
+          message: "An export is already being made; try again shortly",
+        }),
+      }),
+    );
+    await button("Exportar a Excel").click();
+    await alerts(/^No se generó el archivo: se está generando otro\./);
+    await page.unroute(/\/exports\/inventory/);
 
     // --- A search the API would refuse is said, not asked, and fixing it works.
     await open();

@@ -1,7 +1,7 @@
 // The search and the filters of the list. What they ask for is in the address, so
 // that a list can be shared, kept and gone back to; this form only proposes the
 // next address.
-import { useRef, useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import {
@@ -17,16 +17,42 @@ import { ASSET_STATES } from "./asset.ts";
 import {
   addressOf,
   hasFilters,
-  searchProblem,
+  filterProblems,
   type AssetFilters,
+  type DayName,
+  type FilterProblems,
   type StateFilter,
 } from "./asset-list.ts";
 
 const GONE = "Ya no existe";
+const INCOMPLETE = "Escriba una fecha completa.";
+
+/** The two ends of each range; a range that is wrong is said at its start. */
+const DAY_FIELDS: {
+  name: DayName;
+  label: string;
+  field: "acquiredFrom" | "acquiredTo" | "expiresFrom" | "expiresTo";
+  problem?: "acquired" | "expires";
+}[] = [
+  {
+    name: "adquirido-desde",
+    label: "Adquirido desde",
+    field: "acquiredFrom",
+    problem: "acquired",
+  },
+  { name: "adquirido-hasta", label: "Adquirido hasta", field: "acquiredTo" },
+  {
+    name: "vence-desde",
+    label: "Vence desde",
+    field: "expiresFrom",
+    problem: "expires",
+  },
+  { name: "vence-hasta", label: "Vence hasta", field: "expiresTo" },
+];
 
 export function AssetFilterForm({
   filters,
-  problem,
+  problems,
   categories,
   places,
   clear,
@@ -34,17 +60,18 @@ export function AssetFilterForm({
 }: {
   /** What the address asks for now. */
   filters: AssetFilters;
-  /** What is wrong with the search of the address. */
-  problem?: string;
+  /** What is wrong with what the address asks for. */
+  problems: FilterProblems;
   categories: Category[];
   places: Place[];
   /** The list without filters. */
   clear: string;
   onSearch: (filters: AssetFilters) => void;
 }) {
-  const search = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState(filters);
-  const [wrong, setWrong] = useState<string>();
+  const [wrong, setWrong] = useState<FilterProblems>();
+  const [incomplete, setIncomplete] = useState<ReadonlySet<string>>(new Set());
   // Going back, forward or to another list puts what it asked for in the fields.
   const address = addressOf(filters).toString();
   const [shown, setShown] = useState(address);
@@ -52,21 +79,36 @@ export function AssetFilterForm({
     setShown(address);
     setDraft(filters);
     setWrong(undefined);
+    setIncomplete(new Set());
   }
+
+  // The first field at fault takes the focus, which reads its message out.
+  useEffect(() => {
+    if (wrong)
+      form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  }, [wrong]);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const found = searchProblem(draft.search);
-    setWrong(found);
-    if (found) search.current?.focus();
-    else onSearch(draft);
+    // A date typed only in part reads as empty; the browser knows better.
+    const partial = Array.from(event.currentTarget.querySelectorAll("input"))
+      .filter((input) => input.validity.badInput)
+      .map((input) => input.name);
+    const found = filterProblems(draft);
+    const fine = !partial.length && !Object.keys(found).length;
+    setIncomplete(new Set(partial));
+    setWrong(fine ? undefined : found);
+    if (fine) onSearch(draft);
   }
 
   const change = (field: Partial<AssetFilters>) =>
     setDraft((typed) => ({ ...typed, ...field }));
 
+  const said = wrong ?? problems;
+
   return (
     <form
+      ref={form}
       role="search"
       aria-label="Buscar activos"
       className="flex flex-col gap-4"
@@ -77,12 +119,11 @@ export function AssetFilterForm({
         name="buscar"
         label="Buscar"
         hint="Por código, nombre o número de serie. Se ignoran mayúsculas y tildes."
-        error={wrong ?? problem}
+        error={said.search}
       >
         {(control) => (
           <Input
             {...control}
-            ref={search}
             type="search"
             value={draft.search}
             onChange={(event) => change({ search: event.target.value })}
@@ -164,6 +205,28 @@ export function AssetFilterForm({
             </Select>
           )}
         </Field>
+      </div>
+      <div className="grid grid-cols-2 items-start gap-4 lg:grid-cols-4">
+        {DAY_FIELDS.map(({ name, label, field, problem }) => (
+          <Field
+            key={name}
+            name={name}
+            label={label}
+            error={incomplete.has(name) ? INCOMPLETE : problem && said[problem]}
+          >
+            {(control) => (
+              <Input
+                {...control}
+                type="date"
+                min="1000-01-01"
+                max="9999-12-31"
+                value={draft[field]}
+                onChange={(event) => change({ [field]: event.target.value })}
+                className="h-10"
+              />
+            )}
+          </Field>
+        ))}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="h-10">

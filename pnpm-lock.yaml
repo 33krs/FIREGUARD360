@@ -13,6 +13,11 @@ overrides:
   "@eslint/config-array>minimatch": 11.0.10
   "@typescript-eslint/typescript-estree>minimatch": 11.0.10
 
+patchedDependencies:
+  write-excel-file@4.1.1:
+    hash: 1bb4be85241d8a2c79a8d075cfa4ce5719f0920eac8fcf6424525b1d3145eb2b
+    path: patches/write-excel-file@4.1.1.patch
+
 importers:
   .:
     devDependencies:
@@ -108,7 +113,7 @@ importers:
         version: 0.35.6(@types/node@24.19.2)
       write-excel-file:
         specifier: 4.1.1
-        version: 4.1.1
+        version: 4.1.1(patch_hash=1bb4be85241d8a2c79a8d075cfa4ce5719f0920eac8fcf6424525b1d3145eb2b)
     devDependencies:
       "@standard-schema/spec":
         specifier: 1.1.0
@@ -8778,7 +8783,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  write-excel-file@4.1.1:
+  write-excel-file@4.1.1(patch_hash=1bb4be85241d8a2c79a8d075cfa4ce5719f0920eac8fcf6424525b1d3145eb2b):
     dependencies:
       fflate: 0.8.3
 

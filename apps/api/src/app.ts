@@ -31,7 +31,7 @@ import {
   PhotoModule,
   readObjectStorageSettings,
 } from "./modules/inventario";
-import { ImportModule } from "./modules/importacion";
+import { ExportModule, ImportModule } from "./modules/importacion";
 import { MaintenanceModule } from "./modules/mantenciones";
 import { MovementModule } from "./modules/movimientos";
 import { LabelModule, ValuationModule } from "./modules/reportes";
@@ -162,6 +162,7 @@ export async function createApp({ scheduledJobs = false } = {}) {
         AlertsModule,
         LabelModule,
         ValuationModule,
+        ExportModule,
         ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),

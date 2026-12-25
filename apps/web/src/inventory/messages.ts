@@ -704,3 +704,24 @@ export function templateProblem(error: unknown): string {
       return `${not}. ${serverProblem(error)}`;
   }
 }
+
+const EXPORT_BUSY_REASON = "An export is already being made; try again shortly";
+
+/** What is said when the inventory was asked for as a file and did not come. */
+export function exportProblem(error: unknown): string {
+  const not = "No se generó el archivo";
+  if (error instanceof NotSent) return notSent(not, error);
+  switch (statusOf(error)) {
+    case 400:
+      return `${not}: el servidor no aceptó los filtros.`;
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return `${not}: ${ORGANIZATION_GONE}`;
+    case 503:
+      if (error instanceof ApiError && error.reason === EXPORT_BUSY_REASON)
+        return `${not}: se está generando otro. Espere unos segundos e inténtelo de nuevo.`;
+      break;
+  }
+  return `${not}. ${serverProblem(error)}`;
+}
