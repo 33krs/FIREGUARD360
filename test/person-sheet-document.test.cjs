@@ -138,6 +138,36 @@ test("person sheet: the longest code and name are whole and stay on the page", a
   }
 });
 
+test("person sheet: a long one-word name keeps both signatures on the page", async () => {
+  const [page] = readSheet(
+    await renderer().render({
+      ...sheet([held(1)]),
+      person: { name: "m".repeat(40), rut: "12345678-5" },
+    }),
+  );
+  for (const { x, text } of page.texts)
+    assert.ok(x > 30 && x < A4.width - 30, `x ${x}: ${text}`);
+  const signing = page.texts.filter(({ text }) => /^m+$/.test(text));
+  // Broken into lines within its half of the page, under its own line to sign.
+  assert.ok(signing.length > 1, `${signing.length} lines`);
+});
+
+test("person sheet: the page to be signed says how much it is signed for", async () => {
+  for (const count of [1, 30, 66]) {
+    const pages = readSheet(
+      await renderer().render(
+        sheet(Array.from({ length: count }, (_, at) => held(at + 1))),
+      ),
+    );
+    const signed = said([pages.at(-1)]);
+    assert.ok(signed.includes(spaceless("Firma de Ana Pérez")), signed);
+    assert.ok(
+      signed.includes(spaceless(`Total de activos: ${count}`)),
+      `${count}: ${signed}`,
+    );
+  }
+});
+
 test("person sheet: one that takes too long is given up", async () => {
   await assert.rejects(renderer({ timeLimit: 1 }).render(sheet([])), failed);
 });

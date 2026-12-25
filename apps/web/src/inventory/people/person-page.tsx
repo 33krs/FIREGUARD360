@@ -95,8 +95,8 @@ export function PersonPage() {
         )}
         {canManage && !!holdings.data?.length && (
           <PersonSheet
-            // A sheet made before what they hold changed is not offered.
-            key={`${person.id}:${holdings.data.map(({ assetId }) => assetId).join()}`}
+            // A sheet made before anything it says changed is not offered.
+            key={JSON.stringify([person, holdings.data])}
             personId={person.id}
           />
         )}

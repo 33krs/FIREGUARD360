@@ -418,6 +418,14 @@ const shown = (day) => day.split("-").reverse().join("-");
       .join("");
     assert.ok(printed.includes("M-1"), printed);
     await fits();
+    // A sheet made before what it says changed elsewhere is not offered.
+    const rename = (name) =>
+      db.asset.update({ where: { id: hose.id }, data: { name } });
+    await rename("Renombrada");
+    await ui.comeBack();
+    await page.getByText("Renombrada").waitFor();
+    await none(link("Descargar hoja-de-cargo.pdf"));
+    await rename(hose.name);
     await roleIs(operator, "Operador");
     await page.reload();
     await ui.heading("Ana Pérez");

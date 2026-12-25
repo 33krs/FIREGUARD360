@@ -33,7 +33,8 @@ function held(assets: PersonSheet["assets"]) {
 }
 
 const signature = (who: string) => ({
-  width: "*",
+  // Fixed, so that a word longer than the column is broken.
+  width: 250,
   stack: [
     "______________________________",
     { text: `Firma ${who}`, margin: [0, 4, 0, 0] },
@@ -61,13 +62,21 @@ export function drawPersonSheet(sheet: PersonSheet): Promise<Buffer> {
         `RUT: ${rut(sheet.person.rut)}`,
         { text: `Fecha: ${written(sheet.day)}`, margin: [0, 0, 0, 12] },
         held(sheet.assets),
-        // Kept together: a line to sign is nothing without what says whose.
+        // Kept together: a line to sign is nothing without what says whose, and
+        // it may fall on a page of its own, which says what is signed for.
         {
           unbreakable: true,
-          margin: [0, 48, 0, 0],
-          columns: [
-            signature(`de ${name}`),
-            signature("del Encargado de Material"),
+          margin: [0, 12, 0, 0],
+          stack: [
+            `Total de activos: ${sheet.assets.length}`,
+            {
+              margin: [0, 48, 0, 0],
+              columnGap: 15,
+              columns: [
+                signature(`de ${name}`),
+                signature("del Encargado de Material"),
+              ],
+            },
           ],
         },
       ],
