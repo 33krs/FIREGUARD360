@@ -148,7 +148,7 @@ export function AssetPage() {
           <LinkButton to={paths.editAsset(id)}>Editar</LinkButton>
         )}
       </PageHeading>
-      <LoadProblem queries={[...queries, value]} />
+      <LoadProblem queries={retired ? queries : [...queries, value]} />
       {retired && <p>Este activo está dado de baja y ya no se puede editar.</p>}
       <dl className="grid gap-3 sm:grid-cols-2">
         {details(

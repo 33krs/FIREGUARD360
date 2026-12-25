@@ -72,3 +72,24 @@ test("the value is the one of the shared rule, in whole pesos", async () => {
           ),
         );
 });
+
+test("half a peso always rounds up, in the shared rule too", async () => {
+  const { calculateStraightLineBookValue } =
+    await import("../packages/shared/src/index.ts");
+  // 129.990 × 7/12 = 75.827,5 and 45.990 × 7/12 = 26.827,5.
+  for (const [cost, value] of [
+    [129_990, 75_828],
+    [45_990, 26_828],
+  ]) {
+    assert.equal(worth("2026-06-15", { cost, residualValue: 0 }), value);
+    assert.equal(
+      calculateStraightLineBookValue({
+        acquisitionCostClp: cost,
+        residualValueClp: 0,
+        elapsedMonths: 5,
+        usefulLifeMonths: 12,
+      }),
+      value - 0.5,
+    );
+  }
+});

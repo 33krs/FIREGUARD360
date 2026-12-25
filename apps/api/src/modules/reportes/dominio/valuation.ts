@@ -45,8 +45,9 @@ export function currentValue(
 ): number | null {
   if (cost === null || usefulLifeMonths === null || acquisitionDate === null)
     return null;
-  const left = 1 - elapsedMonths(acquisitionDate, today) / usefulLifeMonths;
-  return Math.round(Math.max(residualValue, cost * left));
+  const left = usefulLifeMonths - elapsedMonths(acquisitionDate, today);
+  // Divided last: a fraction in between would round some half pesos down.
+  return Math.round(Math.max(residualValue, (cost * left) / usefulLifeMonths));
 }
 
 /** Adds the values as shown, so that it is the sum of what a list says. */

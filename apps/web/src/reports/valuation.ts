@@ -19,18 +19,19 @@ export interface AssetValue {
 const valuationIn = (body: unknown) =>
   isRecord(body) && isRecord(body.valuation) ? body.valuation : undefined;
 
+const isWhole = (value: unknown): value is number =>
+  Number.isSafeInteger(value);
+
 export function readInventoryValue(body: unknown): InventoryValue | undefined {
   const { total, valued, withoutData } = valuationIn(body) ?? {};
-  return typeof total === "number" &&
-    typeof valued === "number" &&
-    typeof withoutData === "number"
+  return isWhole(total) && isWhole(valued) && isWhole(withoutData)
     ? { total, valued, withoutData }
     : undefined;
 }
 
 export function readAssetValue(body: unknown): AssetValue | undefined {
   const { currentValue } = valuationIn(body) ?? {};
-  return currentValue === null || typeof currentValue === "number"
+  return currentValue === null || isWhole(currentValue)
     ? { currentValue }
     : undefined;
 }

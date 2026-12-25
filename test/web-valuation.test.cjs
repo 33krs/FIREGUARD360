@@ -2,6 +2,12 @@
 // worded, and where the screen lives.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { createRequire } = require("node:module");
+const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
+const { QueryClient, QueryObserver } = createRequire(
+  path.join(__dirname, "../apps/web/package.json"),
+)("@tanstack/react-query");
 const valuation = () => import("../apps/web/src/reports/valuation.ts");
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -22,6 +28,12 @@ test("an answer is read only when it is a valuation", async () => {
     currentValue: null,
   });
   assert.equal(readAssetValue({ valuation: {} }), undefined);
+  // The amounts are whole pesos; formatting any other throws.
+  assert.equal(readAssetValue({ valuation: { currentValue: 1.5 } }), undefined);
+  assert.equal(
+    readInventoryValue({ valuation: { ...total, total: 1.5 } }),
+    undefined,
+  );
 });
 
 test("what has no value says so, and the total says what it leaves out", async () => {
@@ -57,4 +69,22 @@ test("the reports are a screen of the organization, read under its inventory", a
     assetValueQuery(ORG, "a"),
   ])
     assert.deepEqual(queryKey.slice(0, 2), inventoryKey(ORG));
+});
+
+test("a value no screen shows is forgotten, so an edit never shows the old one", async () => {
+  const { assetValueQuery, inventoryValueQuery } =
+    await import("../apps/web/src/reports/valuation-store.ts");
+  const client = new QueryClient();
+  for (const query of [inventoryValueQuery(ORG), assetValueQuery(ORG, "a")]) {
+    const leave = new QueryObserver(client, {
+      ...query,
+      queryFn: () => "old",
+    }).subscribe(() => {});
+    await delay(20);
+    assert.equal(client.getQueryData(query.queryKey), "old");
+    leave();
+    await delay(20);
+    assert.equal(client.getQueryData(query.queryKey), undefined);
+  }
+  client.clear();
 });
