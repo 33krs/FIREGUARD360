@@ -309,7 +309,7 @@ test("web: a failed save of a person is explained next to the form", async () =>
 });
 
 test("web: the reasons it reads are the ones the API gives", () => {
-  // The web tells two conflicts apart by their reason, so a reason reworded in
+  // The web tells conflicts apart by their reason, so a reason reworded in
   // the API would turn one message into the other without any test noticing.
   const service = fs.readFileSync(
     path.join(
@@ -321,6 +321,9 @@ test("web: the reasons it reads are the ones the API gives", () => {
   for (const reason of [
     "A person with that RUT already exists",
     "That member is already linked to another person",
+    "That person was erased",
+    "That person is linked to a member",
+    "That person still holds assets",
   ])
     assert.ok(service.includes(`"${reason}"`), reason);
 });
@@ -357,4 +360,14 @@ test("web: a refused or unconfirmed erasure says what happened", async () => {
   assert.match(said(403), /^No se eliminaron los datos: /);
   assert.match(said(404), /no existe/);
   assert.match(erasureProblem(new Error("x")), /No se pudo confirmar/);
+});
+
+test("web: saving a person erased meanwhile says so, not that the RUT is taken", async () => {
+  const { saveProblem } = await messages();
+  const { ApiError } = await http();
+  const error = new ApiError(409, "That person was erased");
+  assert.deepEqual(saveProblem(error, "people", true), {
+    message:
+      "No se guardó: los datos personales de esta persona fueron eliminados.",
+  });
 });

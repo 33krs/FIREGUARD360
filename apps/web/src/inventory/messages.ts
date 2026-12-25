@@ -45,6 +45,13 @@ const MEMBER_LINKED: SaveProblem = {
   message: "Esa cuenta ya está vinculada a otra persona.",
 };
 
+/** The conflict of saving a person whose data was erased meanwhile. */
+const ERASED_REASON = "That person was erased";
+const ERASED: SaveProblem = {
+  message:
+    "No se guardó: los datos personales de esta persona fueron eliminados.",
+};
+
 /** The one other conflict: its reason is how the API tells them apart. */
 const CYCLE_REASON = "A place cannot be moved inside itself";
 const CYCLE: SaveProblem = {
@@ -214,6 +221,12 @@ export function saveProblem(
         error.reason === MEMBER_LINKED_REASON
       )
         return MEMBER_LINKED;
+      if (
+        collection === "people" &&
+        error instanceof ApiError &&
+        error.reason === ERASED_REASON
+      )
+        return ERASED;
       if (
         collection === "assets" &&
         error instanceof ApiError &&
