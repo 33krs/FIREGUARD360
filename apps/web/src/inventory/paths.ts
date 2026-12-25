@@ -11,6 +11,7 @@ export function inventoryPaths(organizationId: string) {
   return {
     assets,
     alerts: `${assets}/avisos`,
+    reports: `${assets}/reportes`,
     newAsset: `${assets}/activos/nuevo`,
     importAssets: `${assets}/activos/importar`,
     asset: (id: string) => `${assets}/activos/${id}`,

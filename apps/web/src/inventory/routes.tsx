@@ -3,6 +3,7 @@ import { AlertsPage } from "../alerts/alerts-page.tsx";
 import { maintenanceRoutes } from "../maintenance/routes.tsx";
 import { EditAssetPage, NewAssetPage } from "./assets/asset-editor-pages.tsx";
 import { AssetPage } from "./assets/asset-page.tsx";
+import { ReportsPage } from "../reports/reports-page.tsx";
 import { AssetsPage } from "./assets/assets-page.tsx";
 import { CategoriesPage } from "./categories/categories-page.tsx";
 import {
@@ -26,6 +27,7 @@ export const inventoryRoutes: RouteObject[] = [
   { path: "personas", Component: PeoplePage },
   { path: "personas/:personId", Component: PersonPage },
   { path: "avisos", Component: AlertsPage },
+  { path: "reportes", Component: ReportsPage },
   ...maintenanceRoutes,
   {
     Component: ManagersOnly,

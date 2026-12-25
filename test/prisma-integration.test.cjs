@@ -474,6 +474,11 @@ test(
           "web-alerts-browser-probe.cjs",
           { limit: 180000 },
         ],
+        [
+          "Web valuation browser",
+          "web-valuation-browser-probe.cjs",
+          { limit: 180000 },
+        ],
       ])
         await check(title, () =>
           runProbe(title, path.join(__dirname, "../scripts/fixtures", file), {
