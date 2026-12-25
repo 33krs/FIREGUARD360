@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
+const { setImmediate: tick } = require("node:timers/promises");
 
 /** Run a source file with only the given modules and globals. */
 function load(file, modules, globals = {}) {
@@ -109,7 +110,7 @@ test("the command shows the identifiers of an unconfirmed erasure", async () => 
     },
     { process },
   );
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(process.exitCode, 1);
   assert.equal(
     written.err,
