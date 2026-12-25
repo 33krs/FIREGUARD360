@@ -7,7 +7,11 @@ import {
   Module,
 } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
-import { AlertEmailModule, AlertsJobModule } from "./modules/alertas";
+import {
+  AlertEmailModule,
+  AlertsJobModule,
+  AlertsModule,
+} from "./modules/alertas";
 import { AccessGuard, PublicRoute, LoginModule } from "./modules/identidad";
 import {
   InvitationAcceptanceModule,
@@ -155,6 +159,7 @@ export async function createApp({ scheduledJobs = false } = {}) {
         AssetModule,
         MovementModule,
         MaintenanceModule,
+        AlertsModule,
         LabelModule,
         ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),

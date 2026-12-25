@@ -10,6 +10,7 @@ export function inventoryPaths(organizationId: string) {
   const plans = `${maintenance}/planes`;
   return {
     assets,
+    alerts: `${assets}/avisos`,
     newAsset: `${assets}/activos/nuevo`,
     importAssets: `${assets}/activos/importar`,
     asset: (id: string) => `${assets}/activos/${id}`,

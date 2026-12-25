@@ -33,7 +33,7 @@ demás.
   inspección por categoría.
 - **Alertas**: cada día el servidor registra lo que vence, lo atrasado y las
   fallas críticas, y envía un resumen por correo al encargado de material.
-  Todavía no se muestran en la web.
+  La web las muestra en «Avisos».
 - **Cuentas y organizaciones**, con roles, invitaciones, sesiones y auditoría.
 
 ## Tecnologías
@@ -956,11 +956,17 @@ minuto; las demás siguen.
 Una falla resuelta antes de la corrida se avisa si la inspección es posterior a
 la corrida anterior (en la primera corrida de una organización, desde ayer). Cada
 causa avisa una sola vez por etapa. Los activos eliminados o dados de baja no
-avisan. Las alertas todavía no se ven en la web, y no hay rutas para leerlas.
+avisan.
+
+La web muestra en «Avisos», a cualquier integrante, lo que sigue vigente hoy:
+`GET /api/v1/organizations/{id}/alerts` lo calcula al consultarlo, con las reglas
+de arriba, así que un aviso desaparece al devolver el activo, hacer la
+mantención, cambiar la fecha de vencimiento o cerrar la orden correctiva. Una
+falla ya resuelta no aparece ahí, solo en el correo. No hay marca de leído.
 
 Con la configuración SMTP completa (la de las invitaciones), cada corrida que
-deja avisos nuevos envía un solo correo por persona y organización con todos ellos: a los
-encargados de material con cuenta y, si no hay ninguno, a los administradores.
+deja avisos nuevos envía un solo correo por persona y organización con todos ellos: a
+los encargados de material con cuenta y, si no hay ninguno, a los administradores.
 Quien deja la organización no recibe nada. Un envío fallido se reintenta con
 esperas crecientes, desde un minuto hasta una hora, durante dos días. Cada
 sección del correo lista hasta 50 avisos y cuenta el resto. Sin SMTP la API
@@ -971,7 +977,8 @@ nivel de fila, y la función `organizations_due_for_alerts`, que solo responde q
 organizaciones faltan en el día. La migración `9m_alert_emails` crea la tabla
 `AlertEmail` y la función `claim_due_alert_email`, que toma un envío pendiente y
 responde solo su organización. Ninguna cambia datos existentes. Cada una se
-aplica completa o no cambia nada; si falla, corrija la causa, márquela como revertida con
+aplica completa o no cambia nada; si falla, corrija la causa, márquela como
+revertida con
 `corepack pnpm --filter @fireguard/api exec prisma migrate resolve --rolled-back
 9l_alerts` (o `9m_alert_emails`) y vuelva a migrar.
 
@@ -999,6 +1006,7 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
   `mantenciones/planes`, `mantenciones/planes/nuevo`,
   `mantenciones/planes/:planId/editar`, `mantenciones/pautas` y
   `mantenciones/pautas/:categoryId`.
+- Avisos: `avisos` (lo que sigue vigente).
 
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin

@@ -28,6 +28,7 @@ const SESSION_ONLY = [
 ];
 // A list, not a map: two controllers sharing a name cannot hide one another.
 const PERMISSIONS = [
+  "AlertsController.list: read",
   "AssetController.create: inventory:manage",
   "AssetController.decommission: inventory:manage",
   "AssetController.list: read",

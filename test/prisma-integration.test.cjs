@@ -83,6 +83,7 @@ const PROBES = [
   ["Organization creation", "organization-creation-probe.cjs"],
   // Waits out the shutdown limit.
   ["Shutdown", "shutdown-probe.cjs", { limit: 120000 }],
+  ["Alerts inbox", "alerts-inbox-probe.cjs"],
 ];
 
 /** Group, name and key of the starting list, as the query below joins them. */
@@ -465,6 +466,11 @@ test(
         [
           "Web inspections browser",
           "web-inspections-browser-probe.cjs",
+          { limit: 180000 },
+        ],
+        [
+          "Web alerts browser",
+          "web-alerts-browser-probe.cjs",
           { limit: 180000 },
         ],
       ])
