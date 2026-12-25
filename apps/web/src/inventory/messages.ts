@@ -725,3 +725,22 @@ export function exportProblem(error: unknown): string {
   }
   return `${not}. ${serverProblem(error)}`;
 }
+
+const SHEET_BUSY_REASON = "A sheet is already being made; try again shortly";
+
+/** What is said when a person's sheet was asked for and did not come. */
+export function personSheetProblem(error: unknown): string {
+  const not = "No se generó la hoja de cargo";
+  if (error instanceof NotSent) return notSent(not, error);
+  switch (statusOf(error)) {
+    case 403:
+      return `${not}: ${FORBIDDEN}`;
+    case 404:
+      return `${not}: la persona ya no está disponible.`;
+    case 503:
+      if (error instanceof ApiError && error.reason === SHEET_BUSY_REASON)
+        return `${not}: se está generando otra. Espere unos segundos e inténtelo de nuevo.`;
+      break;
+  }
+  return `${not}. ${serverProblem(error)}`;
+}

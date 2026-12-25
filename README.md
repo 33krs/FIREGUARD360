@@ -1082,6 +1082,9 @@ avisa y no se envía.
 se está viendo, con sus filtros y no solo los que se muestran. Aparece solo para
 quien administra el inventario.
 
+En la página de una persona con material asignado, quien administra el
+inventario tiene «Hoja de cargo (PDF)», para imprimirla y firmarla.
+
 La lista de personas muestra a todas, también a las inactivas, que llevan la
 marca «Inactiva», y las busca por nombre o por RUT mientras se escribe, sin
 distinguir mayúsculas ni tildes y con el RUT escrito con o sin puntos. Una

@@ -490,6 +490,9 @@ export async function removePhoto(
 /** A sheet of 500 labels takes seconds; the API gives up at a minute. */
 const LABELS_MS = 90_000;
 
+/** How long any other document may take: more than a read. */
+const DOCUMENT_MS = 90_000;
+
 /**
  * The PDF with the labels of the selection. Nothing changes on the server; it
  * is a POST because the document carries the QR tokens.
@@ -532,8 +535,21 @@ export async function fetchTemplate(
   );
 }
 
-/** How long an export may take: a large inventory needs more than a read. */
-const EXPORT_MS = 90_000;
+/** The sheet of what a person holds now, to be signed. */
+export async function fetchPersonSheet(
+  client: QueryClient,
+  organizationId: string,
+  { account, personId }: { account: string; personId: string },
+): Promise<Blob> {
+  await confirmAccount(client, account);
+  return madeFile(
+    client,
+    `${address(organizationId, "people", personId)}/holdings/sheet`,
+    {},
+    "application/pdf",
+    DOCUMENT_MS,
+  );
+}
 
 /** The workbook with every asset of the filters, not only a page of them. */
 export async function fetchInventory(
@@ -547,7 +563,7 @@ export async function fetchInventory(
     `${address(organizationId, "exports", "inventory")}${listQuery(filters)}`,
     {},
     XLSX_TYPE,
-    EXPORT_MS,
+    DOCUMENT_MS,
   );
 }
 
