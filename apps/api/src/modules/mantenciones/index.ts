@@ -7,6 +7,9 @@ export {
   hasWorkOrders,
   openOrderForNewAsset,
 } from "./aplicacion/state";
+// What the history of an asset tells of its maintenance.
+export { inspectionsOfAsset } from "./aplicacion/inspections";
+export { ordersOfAsset } from "./aplicacion/orders";
 // What the alerts read of maintenance.
 export { dueIn } from "./aplicacion/due";
 export { calendarDayIn } from "./dominio/dates";

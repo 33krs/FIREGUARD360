@@ -14,3 +14,14 @@ pdfmake.setLocalAccessPolicy((file) =>
 );
 
 export { fonts, pdfmake };
+
+/** The margin of the pages that are read and not stuck on things. */
+export const MARGIN = 40;
+
+export const written = (day: string) => day.split("-").reverse().join("/");
+
+export const pageNumbers = (page: number, pages: number) => ({
+  text: `Página ${page} de ${pages}`,
+  alignment: "center",
+  fontSize: 8,
+});

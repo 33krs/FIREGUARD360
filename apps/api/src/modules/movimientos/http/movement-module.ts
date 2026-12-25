@@ -1,20 +1,28 @@
 import { Module } from "@nestjs/common";
 import { LoginModule } from "../../identidad";
-import { createPersonSheetRenderer } from "../../reportes";
 import {
-  HoldingController,
-  MovementController,
+  createAssetHistoryRenderer,
+  createPersonSheetRenderer,
+} from "../../reportes";
+import {
+  ASSET_HISTORY_RENDERER,
+  DocumentController,
   PERSON_SHEET_RENDERER,
-} from "./movement-controller";
+} from "./document-controller";
+import { HoldingController, MovementController } from "./movement-controller";
 
 /** Loaded with login, like every route inside an organization. */
 @Module({
   imports: [LoginModule],
-  controllers: [MovementController, HoldingController],
+  controllers: [MovementController, HoldingController, DocumentController],
   providers: [
     {
       provide: PERSON_SHEET_RENDERER,
       useFactory: () => createPersonSheetRenderer(),
+    },
+    {
+      provide: ASSET_HISTORY_RENDERER,
+      useFactory: () => createAssetHistoryRenderer(),
     },
   ],
 })

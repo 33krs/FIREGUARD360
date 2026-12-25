@@ -94,12 +94,6 @@ function movements() {
     "../../../common/json-request": jsonRequest,
     "../../../common/organization-scope": { canonicalOrganizationId },
     "../aplicacion/movements": module,
-    "../aplicacion/person-sheet": {},
-    "../../reportes": { PersonSheetFailed: class extends Error {} },
-    "../../../common/concurrency-gate": {
-      createAdmission: () => ({}),
-      createKeyedAdmission: () => ({}),
-    },
   });
   return {
     controller: new loaded.MovementController({}),

@@ -100,6 +100,8 @@ export const readAsset = (body: unknown) =>
 
 export const NO_DATA = "Sin dato";
 
+export const ASSET_HISTORY_FILE = "historial-del-activo.pdf";
+
 /** Turned around as text: a `Date` would move it with the time zone. */
 export const formatDay = (day: string | null) =>
   day ? day.split("-").reverse().join("-") : NO_DATA;

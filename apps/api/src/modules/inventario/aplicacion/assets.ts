@@ -13,6 +13,7 @@ import {
   assertPlaceExists,
   assertStillManagesInventory,
   lockOrganization,
+  placePaths,
 } from "../../organizaciones";
 import { systemClock, type Clock } from "../../../common/clock";
 import {
@@ -721,7 +722,7 @@ export async function listAssetsToExport(
       const categories = named(
         await tx.category.findMany({ select: { id: true, name: true } }),
       );
-      const places = named(
+      const pathOf = placePaths(
         await tx.place.findMany({
           select: { id: true, name: true, parentId: true },
         }),
@@ -746,10 +747,6 @@ export async function listAssetsToExport(
       const people = named(
         await tx.person.findMany({ select: { id: true, rut: true } }),
       );
-      const pathOf = (placeId: string | null): string[] => {
-        const place = placeId ? places.get(placeId) : undefined;
-        return place ? [...pathOf(place.parentId), place.name] : [];
-      };
       return rows.map((row) => ({
         ...toRecord(row),
         category: categories.get(row.categoryId)?.name ?? "",

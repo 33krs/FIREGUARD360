@@ -217,18 +217,18 @@ test("web person sheet: one that did not come says why, under the API's name", a
   const controller = fs.readFileSync(
     path.join(
       __dirname,
-      "../apps/api/src/modules/movimientos/http/movement-controller.ts",
+      "../apps/api/src/modules/movimientos/http/document-controller.ts",
     ),
     "utf8",
   );
-  assert.ok(controller.includes(`filename="${PERSON_SHEET_FILE}"`));
-  const busy = /"(A sheet is already being made[^"]*)"/.exec(controller)[1];
+  assert.ok(controller.includes(`"${PERSON_SHEET_FILE}"`));
+  const busy = /"(A document is already being made[^"]*)"/.exec(controller)[1];
   const not = "No se generó la hoja de cargo";
   assert.equal(
     personSheetProblem(new ApiError(503, busy)),
-    `${not}: se está generando otra. Espere unos segundos e inténtelo de nuevo.`,
+    `${not}: se está generando otro documento. Espere unos segundos e inténtelo de nuevo.`,
   );
-  assert.doesNotMatch(personSheetProblem(new ApiError(503)), /generando otra/);
+  assert.doesNotMatch(personSheetProblem(new ApiError(503)), /generando otro/);
   assert.match(personSheetProblem(new ApiError(403)), /no tiene permiso/);
   assert.equal(
     personSheetProblem(new ApiError(404)),
@@ -236,6 +236,61 @@ test("web person sheet: one that did not come says why, under the API's name", a
   );
   assert.match(personSheetProblem(new ApiError(null)), /No se pudo conectar/);
   assert.equal(personSheetProblem(new NotSent()), `${not}: la sesión cambió.`);
+});
+
+test("web asset history: it is asked for the asset, and taken only as a PDF", async (t) => {
+  const { fetchAssetHistory } = await store();
+  const { ApiError } = await http();
+  const asset = "33333333-3333-4333-8333-333333333333";
+  const replies = [
+    new Response("%PDF the history", {
+      status: 200,
+      headers: { "content-type": "application/pdf" },
+    }),
+    await workbook(),
+  ];
+  const asked = server(t, () => replies.shift());
+  const client = await showingAna();
+  const ask = () => fetchAssetHistory(client, ORG, asAna({ assetId: asset }));
+  assert.equal(await (await ask()).text(), "%PDF the history");
+  assert.equal(
+    asked[0].route,
+    `GET /api/v1/organizations/${ORG}/assets/${asset}/history`,
+  );
+  await assert.rejects(
+    ask(),
+    (error) => error instanceof ApiError && error.status === 200,
+  );
+});
+
+test("web asset history: one that did not come says why, under the API's name", async () => {
+  const { assetHistoryProblem } = await messages();
+  const { ASSET_HISTORY_FILE } =
+    await import("../apps/web/src/inventory/assets/asset.ts");
+  const { ApiError } = await http();
+  const { NotSent } = await session();
+  const controller = fs.readFileSync(
+    path.join(
+      __dirname,
+      "../apps/api/src/modules/movimientos/http/document-controller.ts",
+    ),
+    "utf8",
+  );
+  assert.ok(controller.includes(`"${ASSET_HISTORY_FILE}"`));
+  const busy = /"(A document is already being made[^"]*)"/.exec(controller)[1];
+  const not = "No se generó el historial";
+  assert.equal(
+    assetHistoryProblem(new ApiError(503, busy)),
+    `${not}: se está generando otro documento. Espere unos segundos e inténtelo de nuevo.`,
+  );
+  assert.doesNotMatch(assetHistoryProblem(new ApiError(503)), /generando otro/);
+  assert.match(assetHistoryProblem(new ApiError(403)), /no tiene permiso/);
+  assert.equal(
+    assetHistoryProblem(new ApiError(404)),
+    `${not}: el activo ya no está disponible.`,
+  );
+  assert.match(assetHistoryProblem(new ApiError(null)), /No se pudo conectar/);
+  assert.equal(assetHistoryProblem(new NotSent()), `${not}: la sesión cambió.`);
 });
 
 test("web import: a review and an import send the file alone, in the field file, and may take minutes", async (t) => {

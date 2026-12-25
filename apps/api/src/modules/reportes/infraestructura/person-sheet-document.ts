@@ -1,10 +1,6 @@
 // The sheet of what a person holds, to be printed and signed.
 import type { PersonSheet } from "../dominio/person-sheet";
-import { pdfmake } from "./pdf";
-
-const MARGIN = 40;
-
-const written = (day: string) => day.split("-").reverse().join("/");
+import { MARGIN, pageNumbers, pdfmake, written } from "./pdf";
 
 /** With the dots a RUT is read with. */
 const rut = (stored: string) => stored.replace(/\B(?=(\d{3})+-)/g, ".");
@@ -50,11 +46,7 @@ export function drawPersonSheet(sheet: PersonSheet): Promise<Buffer> {
       pageMargins: MARGIN,
       info: { title: "Hoja de cargo" },
       defaultStyle: { fontSize: 10 },
-      footer: (page: number, pages: number) => ({
-        text: `Página ${page} de ${pages}`,
-        alignment: "center",
-        fontSize: 8,
-      }),
+      footer: pageNumbers,
       content: [
         { text: "Hoja de cargo", fontSize: 18, bold: true },
         { text: sheet.organization, margin: [0, 2, 0, 12] },

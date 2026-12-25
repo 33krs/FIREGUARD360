@@ -18,6 +18,7 @@ export {
 } from "./aplicacion/movement-recorder";
 export { lockOrganization } from "./aplicacion/organization-lock";
 export { readOrganizationName } from "./aplicacion/organization-name";
+export { placePaths } from "./dominio/place-path";
 export {
   PersonNotFound,
   findPeopleByRut,
