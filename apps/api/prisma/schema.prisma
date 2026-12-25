@@ -87,6 +87,7 @@ model Organization {
   inspections      Inspection[]
   alerts           Alert[]
   alertRuns        AlertRun[]
+  alertEmails      AlertEmail[]
 }
 
 model Invitation {
@@ -121,6 +122,7 @@ model User {
   account        Account?     @relation(fields: [accountId], references: [id], onDelete: Restrict)
   role           UserRole     @default(Consulta)
   people         Person[]
+  alertEmails    AlertEmail[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, accountId])
@@ -523,4 +525,25 @@ model AlertRun {
   createdAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
 
   @@id([organizationId, day])
+}
+
+/// The summary of a day's alerts, queued for one member and sent with retries.
+/// It goes with the member: removing them removes it.
+model AlertEmail {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  userId         String       @db.Uuid
+  user           User         @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+  /// The run whose new alerts it tells.
+  day            DateTime     @db.Date
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  claimedAt      DateTime?    @db.Timestamptz(3)
+  sentAt         DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, userId, day])
+  @@index([sentAt, nextAttemptAt])
 }

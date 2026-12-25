@@ -92,11 +92,26 @@ async function sourcesIn(
   };
 }
 
+/** Who hears of new alerts: the material managers, or else the administrators. */
+async function recipientsIn(
+  tx: OrganizationTransaction,
+): Promise<{ id: string }[]> {
+  for (const role of ["EncargadoMaterial", "Administrador"] as const) {
+    const members = await tx.user.findMany({
+      where: { role, accountId: { not: null } },
+      select: { id: true },
+    });
+    if (members.length) return members;
+  }
+  return [];
+}
+
 /**
  * Raise the alerts of an organization for a day, once: the day is claimed in
  * the same transaction, so a failure leaves it to be done again, and a second
  * server waits and finds it done. An alert already raised is not raised again.
- * Answers how many were added.
+ * When some are new, their summary is queued in the same transaction. Answers
+ * how many were added.
  */
 export async function raiseAlerts(
   db: PrismaClient,
@@ -123,6 +138,15 @@ export async function raiseAlerts(
         })),
         skipDuplicates: true,
       });
+      if (added.count > 0)
+        await tx.alertEmail.createMany({
+          data: (await recipientsIn(tx)).map(({ id }) => ({
+            organizationId,
+            userId: id,
+            day: asDate(today),
+          })),
+          skipDuplicates: true,
+        });
       return added.count;
     },
     // Whatever the database defaults to: a second server must wait, not fail.

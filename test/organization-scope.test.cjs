@@ -85,6 +85,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     },
     account: delegate("Account"),
     alert: delegate("Alert"),
+    alertEmail: delegate("AlertEmail"),
     alertRun: delegate("AlertRun"),
     asset: delegate("Asset"),
     assetPhoto: delegate("AssetPhoto"),
@@ -147,6 +148,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   const models = [
     "account",
     "alert",
+    "alertEmail",
     "alertRun",
     "asset",
     "assetPhoto",
@@ -171,6 +173,8 @@ test("an organization scope limits every query and rejects the rest", async (t) 
   const narrow = {
     // The daily job only adds them.
     alert: ["createMany", "findMany"],
+    // Queued by the job, then marked by the sender.
+    alertEmail: ["createMany", "updateMany"],
     alertRun: ["createMany", "findFirst"],
     asset: inventory,
     // An assignment is added and closed; the log of movements only grows.

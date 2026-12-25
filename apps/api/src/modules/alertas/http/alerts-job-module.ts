@@ -1,7 +1,6 @@
 import {
   Inject,
   Injectable,
-  Logger,
   Module,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
@@ -12,15 +11,10 @@ import { LoginModule } from "../../identidad";
 import { startSendLoop } from "../../organizaciones";
 import { runDueOrganizations } from "../aplicacion/job";
 import { organizationsDue, raiseAlerts } from "../aplicacion/raise";
+import { reportFailure } from "./report-failure";
 
 /** How often the job looks whether a run is due. */
 const IDLE_MS = 60_000;
-
-/** The message of a database error can quote stored values, so it is left out. */
-function report(what: string, error: unknown): void {
-  const { code, name } = error as { code?: string; name?: string };
-  Logger.error(`${what}: ${code ?? name}`, "AlertsJob");
-}
 
 @Injectable()
 class AlertsJob implements OnApplicationBootstrap, OnModuleDestroy {
@@ -37,13 +31,14 @@ class AlertsJob implements OnApplicationBootstrap, OnModuleDestroy {
           raise: (organizationId, day) =>
             raiseAlerts(this.db, organizationId, day),
           failed: (organizationId, error) =>
-            report(
+            reportFailure(
+              "AlertsJob",
               `Alerts were not raised for organization ${organizationId}`,
               error,
             ),
           stopping: () => this.stopping,
         }),
-      (error) => report("Alerts were not raised", error),
+      (error) => reportFailure("AlertsJob", "Alerts were not raised", error),
       IDLE_MS,
     );
   }

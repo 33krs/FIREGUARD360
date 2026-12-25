@@ -60,6 +60,10 @@ function claimDueInvitation(db: PrismaClient) {
   }, OPTIONS);
 }
 
+/** How long a failed send waits: a minute, doubling, up to an hour. */
+export const retryDelayMs = (attempts: number): number =>
+  Math.min(60 * 60_000, 60_000 * 2 ** Math.min(attempts, 6));
+
 /** Send one due invitation. False when none is due. */
 export async function deliverInvitation(
   db: PrismaClient,
@@ -105,10 +109,7 @@ export async function deliverInvitation(
             ? reason
             : "sending failed",
     });
-    const delay = Math.min(
-      60 * 60_000,
-      60_000 * 2 ** Math.min(claimed.attempts, 6),
-    );
+    const delay = retryDelayMs(claimed.attempts);
     // Only while the claim is still this one: a slow send may have been retried.
     await record((outbox) =>
       outbox.updateMany({

@@ -32,7 +32,8 @@ demás.
 - **Mantenciones e inspecciones**: planes, órdenes de trabajo y pautas de
   inspección por categoría.
 - **Alertas**: cada día el servidor registra lo que vence, lo atrasado y las
-  fallas críticas. Todavía no se envían ni se muestran.
+  fallas críticas, y envía un resumen por correo al encargado de material.
+  Todavía no se muestran en la web.
 - **Cuentas y organizaciones**, con roles, invitaciones, sesiones y auditoría.
 
 ## Tecnologías
@@ -955,15 +956,24 @@ minuto; las demás siguen.
 Una falla resuelta antes de la corrida se avisa si la inspección es posterior a
 la corrida anterior (en la primera corrida de una organización, desde ayer). Cada
 causa avisa una sola vez por etapa. Los activos eliminados o dados de baja no
-avisan. Las alertas todavía no se envían por correo ni se ven en la web, y no
-hay rutas para leerlas.
+avisan. Las alertas todavía no se ven en la web, y no hay rutas para leerlas.
+
+Con la configuración SMTP completa (la de las invitaciones), cada corrida que
+deja avisos nuevos envía un solo correo por persona y organización con todos ellos: a los
+encargados de material con cuenta y, si no hay ninguno, a los administradores.
+Quien deja la organización no recibe nada. Un envío fallido se reintenta con
+esperas crecientes, desde un minuto hasta una hora, durante dos días. Cada
+sección del correo lista hasta 50 avisos y cuenta el resto. Sin SMTP la API
+registra `Alert email disabled` y los avisos se guardan igual.
 
 La migración `9l_alerts` crea las tablas `Alert` y `AlertRun` con su seguridad a
 nivel de fila, y la función `organizations_due_for_alerts`, que solo responde qué
-organizaciones faltan en el día. No cambia datos existentes. Se aplica completa o
-no cambia nada; si falla, corrija la causa, márquela como revertida con
+organizaciones faltan en el día. La migración `9m_alert_emails` crea la tabla
+`AlertEmail` y la función `claim_due_alert_email`, que toma un envío pendiente y
+responde solo su organización. Ninguna cambia datos existentes. Cada una se
+aplica completa o no cambia nada; si falla, corrija la causa, márquela como revertida con
 `corepack pnpm --filter @fireguard/api exec prisma migrate resolve --rolled-back
-9l_alerts` y vuelva a migrar.
+9l_alerts` (o `9m_alert_emails`) y vuelva a migrar.
 
 ## Web
 

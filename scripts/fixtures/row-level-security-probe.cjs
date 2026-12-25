@@ -374,7 +374,7 @@ async function createRole(name, attributes, memberOf) {
     `SELECT count(*)::int AS public_can
      FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
      WHERE p.pronamespace = 'public'::regnamespace
-       AND p.proname IN ('enter_organization', 'organization_of_invitation_token', 'claim_due_invitation', 'organizations_of_account', 'organizations_due_for_alerts')
+       AND p.proname IN ('enter_organization', 'organization_of_invitation_token', 'claim_due_invitation', 'organizations_of_account', 'organizations_due_for_alerts', 'claim_due_alert_email')
        AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'`,
   );
   assert.equal(public_can, 0, "PUBLIC may execute an organization function");
@@ -385,6 +385,7 @@ async function createRole(name, attributes, memberOf) {
     `SELECT * FROM claim_due_invitation()`,
     `SELECT organizations_of_account('${account.id}')`,
     `SELECT * FROM organizations_due_for_alerts('2026-01-01')`,
+    `SELECT * FROM claim_due_alert_email()`,
   ])
     await assert.rejects(rows(stranger, call), /permission denied/, call);
 
