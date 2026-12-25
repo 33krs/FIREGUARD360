@@ -31,7 +31,8 @@ export function calculateStraightLineBookValue(
   }
 
   const calculatedValue =
-    acquisitionCostClp * (1 - elapsedMonths / usefulLifeMonths);
+    (acquisitionCostClp * (usefulLifeMonths - elapsedMonths)) /
+    usefulLifeMonths;
 
   return Math.max(residualValueClp, calculatedValue);
 }

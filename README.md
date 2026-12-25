@@ -34,6 +34,8 @@ demás.
 - **Alertas**: cada día el servidor registra lo que vence, lo atrasado y las
   fallas críticas, y envía un resumen por correo al encargado de material.
   La web las muestra en «Avisos».
+- **Valorización**: cuánto vale hoy cada activo y el inventario, por depreciación
+  lineal.
 - **Cuentas y organizaciones**, con roles, invitaciones, sesiones y auditoría.
 
 ## Tecnologías
@@ -982,6 +984,20 @@ revertida con
 `corepack pnpm --filter @fireguard/api exec prisma migrate resolve --rolled-back
 9l_alerts` (o `9m_alert_emails`) y vuelva a migrar.
 
+### Valorización
+
+`GET /api/v1/organizations/{id}/valuation` responde el valor actual del
+inventario (`total`), cuántos activos suma (`valued`) y cuántos deja afuera por
+falta de datos (`withoutData`). `GET .../assets/{id}/valuation` responde el de un
+activo (`currentValue`). Los lee cualquier integrante.
+
+El valor es `max(residual, costo × (1 − meses / vida útil))`, en pesos enteros, y
+se calcula al consultarlo con el día de Santiago. Un mes cuenta cuando se cumple
+su día, o el último día de un mes más corto. Sin costo, fecha de adquisición o
+vida útil no hay valor: `currentValue` es `null` y la web dice «Sin datos». Un
+activo adquirido después de hoy vale su costo. Los activos `DE_BAJA` no tienen
+valor ni entran en el total, y los eliminados tampoco.
+
 ## Web
 
 La web (`apps/web`) usa React, Vite, Tailwind CSS y shadcn/ui. Permite ingresar,
@@ -1007,6 +1023,7 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
   `mantenciones/planes/:planId/editar`, `mantenciones/pautas` y
   `mantenciones/pautas/:categoryId`.
 - Avisos: `avisos` (lo que sigue vigente).
+- Reportes: `reportes` (el valor actual del inventario).
 
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin

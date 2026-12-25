@@ -34,7 +34,7 @@ import {
 import { ImportModule } from "./modules/importacion";
 import { MaintenanceModule } from "./modules/mantenciones";
 import { MovementModule } from "./modules/movimientos";
-import { LabelModule } from "./modules/reportes";
+import { LabelModule, ValuationModule } from "./modules/reportes";
 import { readPublicUrl } from "./common/public-url";
 import { readTrustedProxies } from "./common/trusted-proxies";
 
@@ -161,6 +161,7 @@ export async function createApp({ scheduledJobs = false } = {}) {
         MaintenanceModule,
         AlertsModule,
         LabelModule,
+        ValuationModule,
         ImportModule,
         ...(canStorePhotos() ? [PhotoModule] : []),
         ...invitationModules(),

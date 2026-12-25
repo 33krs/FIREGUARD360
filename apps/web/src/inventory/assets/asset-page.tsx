@@ -27,6 +27,8 @@ import {
 } from "./asset.ts";
 import { AssetContents } from "./asset-contents.tsx";
 import { AssetEnd } from "./asset-end.tsx";
+import { formatValue } from "../../reports/valuation.ts";
+import { assetValueQuery } from "../../reports/valuation-store.ts";
 import { AssetInspections } from "../../maintenance/asset-inspections.tsx";
 import { AssetMaintenance } from "../../maintenance/asset-maintenance.tsx";
 import { AssetMovements } from "./asset-movements.tsx";
@@ -38,6 +40,7 @@ function details(
   asset: Asset,
   category: Category | undefined,
   where: ReactNode,
+  value: ReactNode,
 ): [string, ReactNode][] {
   return [
     ["Código", asset.code],
@@ -54,6 +57,10 @@ function details(
     ["Costo", formatAmount(asset.cost)],
     ["Vida útil", formatMonths(asset.usefulLifeMonths)],
     ["Valor residual", formatAmount(asset.residualValue)],
+    // The API works out no value for a retired asset.
+    ...(asset.state === "DE_BAJA"
+      ? []
+      : ([["Valor actual", value]] satisfies [string, ReactNode][])),
     ["Fecha de vencimiento", formatDay(asset.expiryDate)],
     ...(asset.state === "DE_BAJA"
       ? ([
@@ -104,6 +111,10 @@ export function AssetPage() {
     ...assetQuery(organization.id, containerId),
     enabled: containerId !== "",
   });
+  const value = useQuery({
+    ...assetValueQuery(organization.id, asset.data?.id ?? ""),
+    enabled: asset.data !== undefined && asset.data.state !== "DE_BAJA",
+  });
   const queries = [asset, categories, places, ...(containerId ? [cart] : [])];
 
   if (isNotFound(asset.error))
@@ -137,13 +148,18 @@ export function AssetPage() {
           <LinkButton to={paths.editAsset(id)}>Editar</LinkButton>
         )}
       </PageHeading>
-      <LoadProblem queries={queries} />
+      <LoadProblem queries={retired ? queries : [...queries, value]} />
       {retired && <p>Este activo está dado de baja y ya no se puede editar.</p>}
       <dl className="grid gap-3 sm:grid-cols-2">
         {details(
           asset.data,
           category,
           whereIs(asset.data, cart.data, placeNames, paths.asset),
+          value.data
+            ? formatValue(value.data.currentValue)
+            : value.isError
+              ? "No disponible"
+              : "Cargando…",
         ).map(([term, value]) => (
           <div key={term}>
             <dt className="text-sm text-muted-foreground">{term}</dt>

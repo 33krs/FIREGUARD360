@@ -134,15 +134,18 @@ const MARKED = "No se guardó. Revise los campos marcados.";
         .getByRole("row")
         .filter({ has: page.getByRole("link", { name: code, exact: true }) });
     const rows = () => page.locator("tbody tr");
+    /** All but the current value, which changes with the month. */
     const details = () =>
       page
         .locator("main dl > div")
         .evaluateAll((pairs) =>
           Object.fromEntries(
-            pairs.map((pair) => [
-              pair.querySelector("dt").textContent,
-              pair.querySelector("dd").textContent,
-            ]),
+            pairs
+              .map((pair) => [
+                pair.querySelector("dt").textContent,
+                pair.querySelector("dd").textContent,
+              ])
+              .filter(([term]) => term !== "Valor actual"),
           ),
         );
     const values = (...names) =>

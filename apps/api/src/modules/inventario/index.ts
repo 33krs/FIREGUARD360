@@ -16,6 +16,7 @@ export {
   type AssetPlacement,
   type NewAsset,
 } from "./aplicacion/assets";
+export { listAssetValues, readAssetValues } from "./aplicacion/asset-values";
 export { readCategoryKeys } from "./aplicacion/categories";
 export {
   listAssetsForLabels,
