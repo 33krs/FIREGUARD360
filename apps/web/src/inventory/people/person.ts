@@ -8,6 +8,8 @@ import {
   type Typed,
 } from "../form.ts";
 
+export const PERSON_SHEET_FILE = "hoja-de-cargo.pdf";
+
 export interface Person {
   id: string;
   name: string;

@@ -183,6 +183,61 @@ test("web export: a file that did not come says why", async () => {
   assert.equal(exportProblem(new NotSent()), `${not}: la sesión cambió.`);
 });
 
+test("web person sheet: it is asked for the person, and taken only as a PDF", async (t) => {
+  const { fetchPersonSheet } = await store();
+  const { ApiError } = await http();
+  const person = "22222222-2222-4222-8222-222222222222";
+  const replies = [
+    new Response("%PDF the sheet", {
+      status: 200,
+      headers: { "content-type": "application/pdf" },
+    }),
+    await workbook(),
+  ];
+  const asked = server(t, () => replies.shift());
+  const client = await showingAna();
+  const ask = () => fetchPersonSheet(client, ORG, asAna({ personId: person }));
+  assert.equal(await (await ask()).text(), "%PDF the sheet");
+  assert.equal(
+    asked[0].route,
+    `GET /api/v1/organizations/${ORG}/people/${person}/holdings/sheet`,
+  );
+  await assert.rejects(
+    ask(),
+    (error) => error instanceof ApiError && error.status === 200,
+  );
+});
+
+test("web person sheet: one that did not come says why, under the API's name", async () => {
+  const { personSheetProblem } = await messages();
+  const { PERSON_SHEET_FILE } =
+    await import("../apps/web/src/inventory/people/person.ts");
+  const { ApiError } = await http();
+  const { NotSent } = await session();
+  const controller = fs.readFileSync(
+    path.join(
+      __dirname,
+      "../apps/api/src/modules/movimientos/http/movement-controller.ts",
+    ),
+    "utf8",
+  );
+  assert.ok(controller.includes(`filename="${PERSON_SHEET_FILE}"`));
+  const busy = /"(A sheet is already being made[^"]*)"/.exec(controller)[1];
+  const not = "No se generó la hoja de cargo";
+  assert.equal(
+    personSheetProblem(new ApiError(503, busy)),
+    `${not}: se está generando otra. Espere unos segundos e inténtelo de nuevo.`,
+  );
+  assert.doesNotMatch(personSheetProblem(new ApiError(503)), /generando otra/);
+  assert.match(personSheetProblem(new ApiError(403)), /no tiene permiso/);
+  assert.equal(
+    personSheetProblem(new ApiError(404)),
+    `${not}: la persona ya no está disponible.`,
+  );
+  assert.match(personSheetProblem(new ApiError(null)), /No se pudo conectar/);
+  assert.equal(personSheetProblem(new NotSent()), `${not}: la sesión cambió.`);
+});
+
 test("web import: a review and an import send the file alone, in the field file, and may take minutes", async (t) => {
   const { reviewSheet, importSheet } = await store();
   const limits = [];

@@ -12,8 +12,11 @@ process.exitCode = 1;
 const console = require("node:console");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const fs = require("node:fs");
+const { Buffer } = require("node:buffer");
 const { URL } = require("node:url");
 const { accounts, onPage, startWeb } = require("./web-harness.cjs");
+const { readSheet } = require("./pdf-labels.cjs");
 const root = process.env.RUNTIME_DIR;
 const { createDatabaseClient } = require(path.join(root, "common/database.js"));
 const { seedStartingCategories } = require(
@@ -397,6 +400,35 @@ const shown = (day) => day.split("-").reverse().join("-");
     await link("M-1").waitFor();
     await says(`Desde el ${shown(today)}. Debe volver el ${shown(later)}.`);
     await fits();
+    // Who does not manage the inventory is offered no sheet.
+    await none(button("Hoja de cargo (PDF)"));
+    // Who does saves it from the person's page, to be signed.
+    await roleIs(operator, "EncargadoMaterial");
+    await page.reload();
+    await ui.heading("Ana Pérez");
+    await button("Hoja de cargo (PDF)").click();
+    await says("La hoja de cargo está lista.");
+    const [saved] = await Promise.all([
+      page.waitForEvent("download"),
+      link("Descargar hoja-de-cargo.pdf").click(),
+    ]);
+    assert.equal(saved.suggestedFilename(), "hoja-de-cargo.pdf");
+    const printed = readSheet(Buffer.from(fs.readFileSync(await saved.path())))
+      .flatMap(({ texts }) => texts.map(({ text }) => text))
+      .join("");
+    assert.ok(printed.includes("M-1"), printed);
+    await fits();
+    // A sheet made before what it says changed elsewhere is not offered.
+    const rename = (name) =>
+      db.asset.update({ where: { id: hose.id }, data: { name } });
+    await rename("Renombrada");
+    await ui.comeBack();
+    await page.getByText("Renombrada").waitFor();
+    await none(link("Descargar hoja-de-cargo.pdf"));
+    await rename(hose.name);
+    await roleIs(operator, "Operador");
+    await page.reload();
+    await ui.heading("Ana Pérez");
     await link("M-1").click();
     await ui.heading(hose.name);
     await page.goBack();
@@ -405,6 +437,7 @@ const shown = (day) => day.split("-").reverse().join("-");
     await link("Beto Soto").click();
     await ui.heading("Beto Soto");
     await says("No tiene material asignado.");
+    await none(button("Hoja de cargo (PDF)"));
     // An inactive person says so, and keeps their history.
     await page.goto(`${origin}${home}/personas`);
     await link("Carla Díaz").click();

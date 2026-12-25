@@ -9,6 +9,7 @@ import { holdingsQuery, peopleQuery } from "../inventory-store.ts";
 import { LoadProblem, Pending } from "../load-state.tsx";
 import { isNotFound } from "../messages.ts";
 import { BackLink, PageHeading, Unavailable } from "../page.tsx";
+import { PersonSheet } from "./person-sheet.tsx";
 import { rutLabel } from "./person.ts";
 
 /** A person and what they hold now: the assets assigned to them. */
@@ -91,6 +92,13 @@ export function PersonPage() {
           </ul>
         ) : (
           <p>No tiene material asignado.</p>
+        )}
+        {canManage && !!holdings.data?.length && (
+          <PersonSheet
+            // A sheet made before anything it says changed is not offered.
+            key={JSON.stringify([person, holdings.data])}
+            personId={person.id}
+          />
         )}
       </section>
       <BackLink to={paths.people}>Volver a Personas</BackLink>

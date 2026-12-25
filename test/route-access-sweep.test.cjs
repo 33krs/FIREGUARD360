@@ -44,6 +44,7 @@ const PERMISSIONS = [
   "DueController.list: read",
   "ExportController.inventory: inventory:manage",
   "HoldingController.list: read",
+  "HoldingController.sheet: inventory:manage",
   "ImportController.create: inventory:manage",
   "ImportController.review: inventory:manage",
   "ImportController.template: inventory:manage",

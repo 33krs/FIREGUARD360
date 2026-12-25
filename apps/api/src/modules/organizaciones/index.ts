@@ -17,6 +17,7 @@ export {
   assertStillRecordsMovements,
 } from "./aplicacion/movement-recorder";
 export { lockOrganization } from "./aplicacion/organization-lock";
+export { readOrganizationName } from "./aplicacion/organization-name";
 export {
   PersonNotFound,
   findPeopleByRut,
