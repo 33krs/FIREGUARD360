@@ -1,0 +1,36 @@
+# Privacy and pilot launch
+
+Objective: erasure of personal data, access log, installable web, deployment with backups and the manual test protocol (week 14 of the plan).
+Branch: `feat/person-erasure` from `main` (`3296505`); later tasks on branches from it. Delivery strategy: `ask-on-risk`.
+Test runner: `corepack pnpm test` (unit), `corepack pnpm test:integration` (containers; `--browser` adds the Chromium probes).
+
+## Specs
+
+Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
+
+- S1. "Cumplimiento de anonimización: reemplazo de datos personales por `"Persona eliminada"` garantizando la integridad de la bitácora de movimientos (`I-16`). Incluye el nombre y el RUT del registro de personas."
+- S2. Approved design (L2): "El nombre pasa a «Persona eliminada» y el RUT se borra; los movimientos quedan intactos." "Solo la hace un `Administrador`, y no se puede deshacer." "Se rechaza si la persona todavía tiene material a cargo o sigue vinculada a un miembro." "La auditoría registra quién lo hizo y cuándo, sin el nombre ni el RUT." Notes and reasons are free text and are not rewritten; the screens warn of it.
+- S3. Approved design (L2), account erasure: "Hoy, al quitar a un miembro, su correo y su contraseña cifrada quedan guardados para siempre. Sería un comando de operador, solo para cuentas sin organización."
+- S4. Approved design (L2), access log: "Ingresos, salidas y bloqueos, en una tabla aparte que se borra a los 12 meses." The plan: "Pendiente antes del piloto: registrar inicios y cierres de sesión y los bloqueos por intentos fallidos."
+- S5. Approved design (L2): "Faltan el manifiesto y los íconos que necesita la prueba M-02. No incluye uso sin conexión."
+- S6. Approved design (L2): "Docker Compose de producción, Caddy, respaldo diario cifrado fuera del servidor (base y fotos) y restauración probada." Backups are kept 30 days; erasures are repeated after a restore.
+- S7. Approved design (L2): "Guía y planilla para M-01 a M-05. Las ejecutás vos, con teléfonos y bomberos reales."
+- S8. Assumptions for S2, not asked: an erased person is inactive, stays in the registry and on past movements as "Persona eliminada", and cannot be changed again. Erasing twice changes nothing.
+
+## Tasks
+
+- T1 (S1, S2, S8). Erase a person's data: API, database and web. Route: inline. Status: done; `b6ba5f2` (API), `64a7532` (web), and the race probe. Risk: items 1 (irreversible erasure, migration) and 2 (new route).
+- T2 (S3). Operator command to erase an account. Status: pending.
+- T3 (S4). Access log. Status: pending.
+- T4 (S5). Installable web. Status: pending.
+- T5 (S6). Deployment and backups. Status: pending.
+- T6 (S7). Manual test protocol. Status: pending.
+
+## Log
+
+- L1 (2026-12-25). Request: "vamos con el diseño de la semana 14".
+- L2 (2026-12-25). Design proposed in Spanish (tasks T1-T6, rules and limits). User: "si, apruebo el diseño y arrancamos".
+- L3 (2026-12-25). A web search reported Ley 21.719 postponed from 2026-12-01 to 2027-10-15; publication not confirmed. A lawyer should check the scope before the pilot.
+- L4 (2026-12-25). T1 evidence. Seen failing before the code: the HTTP probe (404 for 403) and the three web tests; the browser check was written after the screen. 801 unit tests pass, 1 skipped. The suite was run on the probes of what changed, not whole.
+- L5 (2026-12-25). Independent verification of T1: no blockers. Its race probe is added with a RUT of its own, as probes share the database.
+- L6 (2026-12-25). Left from the verification. For T2: the audit of a person keeps the member id they were linked to, which leads through `member.removed` to the account and its email, until the account is erased. For T5: the only record of an erasure is in the database, so restoring an older backup loses the list to repeat; keep a copy outside it.
