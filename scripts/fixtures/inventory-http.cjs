@@ -59,6 +59,23 @@ async function newMember(db, organizationId, role) {
   return { id: account.id, cookie: `session=${token}` };
 }
 
+/**
+ * Until that many queries wait for a lock: who holds it then knows that their
+ * requests are inside.
+ */
+async function waitingOnLock(db, count) {
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    const [{ found }] = await db.$queryRaw`
+      SELECT count(*)::int AS found FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock'
+    `;
+    if (found >= count) return;
+    assert.ok(Date.now() < deadline, `${found} of ${count} waited`);
+    await sleep(20);
+  }
+}
+
 async function answers(response, status, message) {
   const body = await response.json();
   assert.equal(response.status, status, JSON.stringify(body));
@@ -163,6 +180,7 @@ module.exports = {
   auditOf,
   newMember,
   overlap,
+  waitingOnLock,
   whileLocked,
   withApp,
   withTrigger,

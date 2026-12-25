@@ -10,8 +10,12 @@ const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
-const { setTimeout: sleep } = require("node:timers/promises");
-const { newMember, answers, withApp } = require("./inventory-http.cjs");
+const {
+  newMember,
+  answers,
+  withApp,
+  waitingOnLock,
+} = require("./inventory-http.cjs");
 const { readSheet } = require("./pdf-labels.cjs");
 const root = process.env.RUNTIME_DIR;
 const load = (file) => require(path.join(root, file));
@@ -143,18 +147,6 @@ const spaceless = (text) => text.replace(/\s/g, "");
 
       // --- One at a time for an organization; another is not kept waiting.
       // A lock on what a sheet reads holds the first one inside its request.
-      const waiting = async (count) => {
-        const deadline = Date.now() + 3000;
-        for (;;) {
-          const [{ found }] = await db.$queryRaw`
-            SELECT count(*)::int AS found FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock'
-          `;
-          if (found >= count) return;
-          assert.ok(Date.now() < deadline, `${found} of ${count} waited`);
-          await sleep(20);
-        }
-      };
       const held = [];
       await db.$transaction(
         async (tx) => {
@@ -162,13 +154,13 @@ const spaceless = (text) => text.replace(/\s/g, "");
             'LOCK TABLE "Assignment" IN ACCESS EXCLUSIVE MODE',
           );
           held.push(ask(ana));
-          await waiting(1);
+          await waitingOnLock(db, 1);
           const turned = await ask(beto);
           assert.equal(turned.status, 503);
           assert.equal(turned.headers.get("retry-after"), "5");
           // Admitted, so it reaches the database and waits there too.
           held.push(ask(stranger, outsider, theirs));
-          await waiting(2);
+          await waitingOnLock(db, 2);
         },
         { timeout: 10000 },
       );
