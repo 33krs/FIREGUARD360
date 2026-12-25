@@ -535,6 +535,22 @@ export async function fetchTemplate(
   );
 }
 
+/** Everything recorded of an asset. */
+export async function fetchAssetHistory(
+  client: QueryClient,
+  organizationId: string,
+  { account, assetId }: { account: string; assetId: string },
+): Promise<Blob> {
+  await confirmAccount(client, account);
+  return madeFile(
+    client,
+    `${address(organizationId, "assets", assetId)}/history`,
+    {},
+    "application/pdf",
+    DOCUMENT_MS,
+  );
+}
+
 /** The sheet of what a person holds now, to be signed. */
 export async function fetchPersonSheet(
   client: QueryClient,

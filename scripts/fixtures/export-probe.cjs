@@ -13,7 +13,12 @@ const { randomUUID } = require("node:crypto");
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const { URLSearchParams } = require("node:url");
-const { answers, newMember, withApp } = require("./inventory-http.cjs");
+const {
+  answers,
+  newMember,
+  withApp,
+  waitingOnLock,
+} = require("./inventory-http.cjs");
 const root = process.env.RUNTIME_DIR;
 const load = (file) => require(path.join(root, file));
 const { createDatabaseClient } = load("common/database.js");
@@ -270,11 +275,24 @@ const day = (text) => new Date(`${text}T00:00:00Z`);
           row(`L-${at}`, { cost: 1000n, usefulLifeMonths: 60 }),
         ),
       });
-      const started = Date.now();
-      const [large, turned] = await Promise.all([ask("?q=l-"), ask("?q=l-")]);
+      // A lock on what the export reads holds the first one inside its request.
+      let large;
+      let refused;
+      let started;
+      await db.$transaction(
+        async (tx) => {
+          await tx.$executeRawUnsafe(
+            'LOCK TABLE "Assignment" IN ACCESS EXCLUSIVE MODE',
+          );
+          started = Date.now();
+          large = ask("?q=l-");
+          await waitingOnLock(db, 1);
+          refused = await ask("?q=l-");
+        },
+        { timeout: 10000 },
+      );
+      const done = await large;
       const took = Date.now() - started;
-      const [done, refused] =
-        large.status === 200 ? [large, turned] : [turned, large];
       assert.equal(done.status, 200);
       assert.equal(refused.status, 503);
       assert.equal(refused.headers.get("retry-after"), "5");

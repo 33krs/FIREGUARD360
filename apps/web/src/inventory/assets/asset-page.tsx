@@ -31,6 +31,7 @@ import { formatValue } from "../../reports/valuation.ts";
 import { assetValueQuery } from "../../reports/valuation-store.ts";
 import { AssetInspections } from "../../maintenance/asset-inspections.tsx";
 import { AssetMaintenance } from "../../maintenance/asset-maintenance.tsx";
+import { AssetHistory } from "./asset-history.tsx";
 import { AssetMovements } from "./asset-movements.tsx";
 import { AssetPhotos } from "./asset-photos.tsx";
 import { AssetQr } from "./asset-qr.tsx";
@@ -178,6 +179,15 @@ export function AssetPage() {
       />
       <AssetMaintenance key={`maintenance-${id}`} asset={asset.data} />
       <AssetInspections key={`inspections-${id}`} asset={asset.data} />
+      {canManage && (
+        <AssetHistory
+          key={`history-${id}`}
+          asset={asset.data}
+          category={category?.name}
+          places={places.data}
+          cartCategoryIds={cartCategoryIds(categories.data)}
+        />
+      )}
       <AssetPhotos key={id} asset={asset.data} />
       {holdsOthers(category) && !retired && (
         <AssetContents

@@ -126,6 +126,19 @@ async function labelled(
   });
 }
 
+/** Every order an asset had, newest first, for its history. */
+export async function ordersOfAsset(
+  tx: Pick<OrganizationTransaction, "asset" | "maintenancePlan" | "workOrder">,
+  assetId: string,
+): Promise<OrderView[]> {
+  const rows = await tx.workOrder.findMany({
+    where: { assetId },
+    orderBy: [{ openedAt: "desc" }, { id: "desc" }],
+    select: SELECT,
+  });
+  return labelled(tx, rows);
+}
+
 /** What the audit keeps of an order: what it is for, never its reason. */
 const state = (row: Row, assetState: AssetState) => ({
   assetId: row.assetId,

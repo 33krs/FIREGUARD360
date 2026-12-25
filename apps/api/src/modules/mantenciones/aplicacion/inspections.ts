@@ -139,6 +139,19 @@ async function labelled(
   });
 }
 
+/** Every inspection an asset had, newest first, for its history. */
+export async function inspectionsOfAsset(
+  tx: Pick<OrganizationTransaction, "asset" | "inspection" | "person" | "user">,
+  assetId: string,
+): Promise<InspectionView[]> {
+  const rows = await tx.inspection.findMany({
+    where: { assetId },
+    orderBy: [{ inspectedAt: "desc" }, { id: "desc" }],
+    select: SELECT,
+  });
+  return labelled(tx, rows);
+}
+
 /**
  * Record an inspection: `operationId` (the client's, so that a retry is one
  * inspection), `assetId`, the `version` of the checklist that was read and

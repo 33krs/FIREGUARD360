@@ -964,18 +964,27 @@ empieza con `=` no se ejecuta como fórmula. Una fecha anterior al 1 de marzo de
 | 404       | Organización inexistente o ajena.                      |
 | 503       | Ya se está generando otra (con `Retry-After`).         |
 
-### Hoja de cargo
+### Hoja de cargo e historial de un activo
 
 `GET /api/v1/organizations/{id}/people/{personId}/holdings/sheet` responde
 `hoja-de-cargo.pdf`: la persona, su RUT, los activos que tiene ahora con la fecha
-desde la que los tiene y la de devolución, cuántos son y las líneas para firmar. Exige el
-permiso `inventory:manage`, no cambia nada y no queda en la auditoría.
+desde la que los tiene y la de devolución, cuántos son y las líneas para firmar.
 
-| Respuesta | Causa                                                                                          |
-| --------- | ---------------------------------------------------------------------------------------------- |
-| 403       | Sin sesión, o sin permiso para administrar inventario.                                         |
-| 404       | Persona u organización inexistente o ajena.                                                    |
-| 503       | Ya se está generando otra de la organización o hay tres en curso (con `Retry-After`), o falló. |
+`GET /api/v1/organizations/{id}/assets/{assetId}/history` responde
+`historial-del-activo.pdf`: qué activo es y en qué estado está, y lo más
+reciente primero sus movimientos, sus órdenes de trabajo, sus inspecciones con
+cada ítem y, si está dado de baja, cuándo y por qué. No incluye el vencimiento,
+la ubicación actual, el costo ni las fotografías. Un activo eliminado no tiene
+historial.
+
+Ambos exigen el permiso `inventory:manage`, no cambian nada y no quedan en la
+auditoría. Se genera un documento a la vez por organización y tres en total.
+
+| Respuesta | Causa                                                                                                    |
+| --------- | -------------------------------------------------------------------------------------------------------- |
+| 403       | Sin sesión, o sin permiso para administrar inventario.                                                   |
+| 404       | Persona, activo u organización inexistente o ajena.                                                      |
+| 503       | Ya se está generando otro documento de la organización o hay tres en curso (con `Retry-After`), o falló. |
 
 ### Alertas
 
@@ -1083,7 +1092,8 @@ se está viendo, con sus filtros y no solo los que se muestran. Aparece solo par
 quien administra el inventario.
 
 En la página de una persona con material asignado, quien administra el
-inventario tiene «Hoja de cargo (PDF)», para imprimirla y firmarla.
+inventario tiene «Hoja de cargo (PDF)», para imprimirla y firmarla. La ficha de un
+activo tiene, para los mismos, «Historial completo (PDF)».
 
 La lista de personas muestra a todas, también a las inactivas, que llevan la
 marca «Inactiva», y las busca por nombre o por RUT mientras se escribe, sin

@@ -1,4 +1,4 @@
-import { Worker } from "node:worker_threads";
+import { parentPort, Worker, workerData } from "node:worker_threads";
 
 /**
  * Builds a document in a thread of its own, so that the API keeps answering
@@ -33,5 +33,22 @@ export function renderInThread(
     worker.once("exit", () =>
       fail(new Error("The thread ended without a document")),
     );
+  });
+}
+
+/**
+ * What a thread started by `renderInThread` does: draws what it was given and
+ * posts it back. A rejection ends the thread, which tells the one that started
+ * it. pdfmake rejects with text at times, which Node would bury under a long
+ * preamble.
+ */
+export function answerFromThread<Given>(
+  draw: (given: Given) => Promise<Buffer>,
+): void {
+  if (!parentPort) return;
+  const build = async () =>
+    parentPort?.postMessage(await draw(workerData as Given));
+  void build().catch((reason: unknown) => {
+    throw reason instanceof Error ? reason : new Error(String(reason));
   });
 }

@@ -726,21 +726,37 @@ export function exportProblem(error: unknown): string {
   return `${not}. ${serverProblem(error)}`;
 }
 
-const SHEET_BUSY_REASON = "A sheet is already being made; try again shortly";
+const DOCUMENT_BUSY_REASON =
+  "A document is already being made; try again shortly";
 
-/** What is said when a person's sheet was asked for and did not come. */
-export function personSheetProblem(error: unknown): string {
-  const not = "No se generó la hoja de cargo";
+/** Why a PDF of the inventory did not come; `gone` is what was not found. */
+function documentProblem(error: unknown, not: string, gone: string): string {
   if (error instanceof NotSent) return notSent(not, error);
   switch (statusOf(error)) {
     case 403:
       return `${not}: ${FORBIDDEN}`;
     case 404:
-      return `${not}: la persona ya no está disponible.`;
+      return `${not}: ${gone}`;
     case 503:
-      if (error instanceof ApiError && error.reason === SHEET_BUSY_REASON)
-        return `${not}: se está generando otra. Espere unos segundos e inténtelo de nuevo.`;
+      if (error instanceof ApiError && error.reason === DOCUMENT_BUSY_REASON)
+        return `${not}: se está generando otro documento. Espere unos segundos e inténtelo de nuevo.`;
       break;
   }
   return `${not}. ${serverProblem(error)}`;
 }
+
+/** What is said when a person's sheet was asked for and did not come. */
+export const personSheetProblem = (error: unknown) =>
+  documentProblem(
+    error,
+    "No se generó la hoja de cargo",
+    "la persona ya no está disponible.",
+  );
+
+/** What is said when the history of an asset was asked for and did not come. */
+export const assetHistoryProblem = (error: unknown) =>
+  documentProblem(
+    error,
+    "No se generó el historial",
+    "el activo ya no está disponible.",
+  );

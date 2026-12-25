@@ -13,6 +13,7 @@ const console = require("node:console");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
 const { Buffer } = require("node:buffer");
 const { URL } = require("node:url");
 const { accounts, onPage, startWeb } = require("./web-harness.cjs");
@@ -402,6 +403,11 @@ const shown = (day) => day.split("-").reverse().join("-");
     await fits();
     // Who does not manage the inventory is offered no sheet.
     await none(button("Hoja de cargo (PDF)"));
+    // Nor the history of an asset.
+    await open(hose);
+    await none(button("Historial completo (PDF)"));
+    await page.goBack();
+    await ui.heading("Ana Pérez");
     // Who does saves it from the person's page, to be signed.
     await roleIs(operator, "EncargadoMaterial");
     await page.reload();
@@ -426,6 +432,77 @@ const shown = (day) => day.split("-").reverse().join("-");
     await page.getByText("Renombrada").waitFor();
     await none(link("Descargar hoja-de-cargo.pdf"));
     await rename(hose.name);
+    // The history of an asset is saved from its page.
+    await open(hose);
+    await button("Historial completo (PDF)").click();
+    await says("El historial está listo.");
+    const [recorded] = await Promise.all([
+      page.waitForEvent("download"),
+      link("Descargar historial-del-activo.pdf").click(),
+    ]);
+    assert.equal(recorded.suggestedFilename(), "historial-del-activo.pdf");
+    const told = readSheet(Buffer.from(fs.readFileSync(await recorded.path())))
+      .flatMap(({ texts }) => texts.map(({ text }) => text))
+      .join("")
+      .replace(/\s/g, "");
+    for (const part of [hose.name, "Asignación", "AAnaPérez.", "Parael"])
+      assert.ok(told.includes(part.replace(/\s/g, "")), `${part} in ${told}`);
+    await fits();
+    // One made before anything it tells changed is not offered, even what this
+    // page does not show: a cancelled order is listed on another one.
+    await db.workOrder.create({
+      data: {
+        organizationId: station.id,
+        assetId: hose.id,
+        kind: "CORRECTIVA",
+        reason: "Repetida",
+        status: "ANULADA",
+        closedAt: new Date(),
+        closedByAccountId: randomUUID(),
+      },
+    });
+    await ui.comeBack();
+    await link("Descargar historial-del-activo.pdf").waitFor({
+      state: "detached",
+    });
+    // What changes nothing it tells leaves the made file there: a person who
+    // had no part in it, and reading further back in the inspections.
+    await db.inspection.createMany({
+      data: Array.from({ length: 51 }, () => ({
+        organizationId: station.id,
+        operationId: randomUUID(),
+        assetId: hose.id,
+        inspectorAccountId: randomUUID(),
+        inspectorRole: "Operador",
+        outcome: "APROBADA",
+        results: [
+          { text: "Presión", critical: false, answer: "CUMPLE", note: null },
+        ],
+      })),
+    });
+    await page.reload();
+    await ui.heading(hose.name);
+    await button("Historial completo (PDF)").click();
+    await says("El historial está listo.");
+    await db.person.create({
+      data: {
+        organizationId: station.id,
+        name: "Persona Ajena",
+        nameKey: randomUUID(),
+        rut: "33333333-3",
+      },
+    });
+    await ui.comeBack();
+    await quiet();
+    await button("Cargar más").click();
+    await quiet();
+    assert.equal(
+      await link("Descargar historial-del-activo.pdf").count(),
+      1,
+      "the made history was taken away",
+    );
+    await page.goBack();
+    await ui.heading("Ana Pérez");
     await roleIs(operator, "Operador");
     await page.reload();
     await ui.heading("Ana Pérez");

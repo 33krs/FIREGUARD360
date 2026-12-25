@@ -88,6 +88,7 @@ const PROBES = [
   ["Valuation boundaries", "valuation-boundaries-probe.cjs"],
   ["Inventory export", "export-probe.cjs"],
   ["Person sheet", "person-sheet-probe.cjs"],
+  ["Asset history", "asset-history-probe.cjs"],
 ];
 
 /** Group, name and key of the starting list, as the query below joins them. */

@@ -11,6 +11,7 @@ export {
   listAssetsToExport,
   moveAsset,
   onceMoreIfTaken,
+  readAsset,
   readAssetLabels,
   readAssetPlacement,
   type AssetLocation,
