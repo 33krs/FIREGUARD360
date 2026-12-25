@@ -20,6 +20,11 @@ const { hashPassword } = require(
 const web = path.resolve(__dirname, "../../apps/web");
 const PASSWORD = "contraseña segura";
 
+// The API counts the days of maintenance in Santiago. Where the machine is in
+// UTC, as in CI, the probes would be a day ahead every evening. Chromium takes
+// the zone of the process that launches it.
+process.env.TZ = "America/Santiago";
+
 const freePort = () =>
   new Promise((resolve, reject) => {
     const server = net.createServer();
