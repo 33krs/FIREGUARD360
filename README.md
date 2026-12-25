@@ -1091,6 +1091,17 @@ inventario, abrir un activo por su código QR y cerrar la sesión. La web y la A
 comparten un mismo origen, porque la API solo acepta cambios que vengan de
 `APP_PUBLIC_URL`.
 
+### Instalar en el teléfono
+
+La web se puede instalar como una aplicación desde su dirección `https:`. En
+Android, con Chrome, desde el menú del navegador; en iPhone, con Safari, desde el
+botón de compartir, agregándola a la pantalla de inicio. Instalada se abre sin la
+barra del navegador, pero sigue necesitando conexión: no hay uso sin conexión.
+
+El manifiesto y los íconos están en `apps/web/public`. Los PNG se generan desde
+`icons/icon.svg`, un dibujo provisorio que se puede reemplazar por el emblema del
+cuerpo de bomberos.
+
 ### Inventario
 
 Dentro de una organización, la página de inicio es la lista de activos. Las
