@@ -16,11 +16,12 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - S6. Approved design (L2): "Docker Compose de producción, Caddy, respaldo diario cifrado fuera del servidor (base y fotos) y restauración probada." Backups are kept 30 days; erasures are repeated after a restore.
 - S7. Approved design (L2): "Guía y planilla para M-01 a M-05. Las ejecutás vos, con teléfonos y bomberos reales."
 - S8. Assumptions for S2, not asked: an erased person is inactive, stays in the registry and on past movements as "Persona eliminada", and cannot be changed again. Erasing twice changes nothing.
+- S9. Assumptions for S3, not asked: the email is also taken out of the invitations, which stay as history, with the pending ones revoked; an email that was invited and never accepted is erased the same way; the failed logins counted for it are forgotten; the command leaves no record in the database and prints the account id for the operator to keep outside it.
 
 ## Tasks
 
 - T1 (S1, S2, S8). Erase a person's data: API, database and web. Route: inline. Status: done; `b6ba5f2` (API), `64a7532` (web), `9b96e14` (race probe), `b6d3773` (review fix). Risk: items 1 (irreversible erasure, migration) and 2 (new route).
-- T2 (S3). Operator command to erase an account. Status: pending.
+- T2 (S3, S9). Operator command to erase an account. Route: inline. Status: done; `342809a`. Risk: items 1 (irreversible deletion), 2 (credentials and sessions) and 4 (overlaps logins and acceptances).
 - T3 (S4). Access log. Status: pending.
 - T4 (S5). Installable web. Status: pending.
 - T5 (S6). Deployment and backups. Status: pending.
@@ -36,3 +37,4 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L6 (2026-12-25). Left from the verification. For T2: the audit of a person keeps the member id they were linked to, which leads through `member.removed` to the account and its email, until the account is erased. For T5: the only record of an erasure is in the database, so restoring an older backup loses the list to repeat; keep a copy outside it.
 - L7 (2026-12-25). Native review of T1 (`review-8c63bccdbba4472e`, `3296505..1f4eb5b`; risk, resilience and reliability): granted, approved, acknowledged. One finding was a real failure, fixed in `b6d3773` with a test seen failing first: saving a person erased meanwhile said that the RUT was taken. The rollback limit after an erasure is noted in the README (`e2f82f4`). Left: no test of an erasure answered by something else than an erased person.
 - L8 (2026-12-25). The whole suite on `e2f82f4`: 89 of 89 integration checks with the browser; 802 unit tests pass, 1 skipped.
+- L9 (2026-12-25). T2 evidence, on `feat/account-erasure` from `e9e0705`. The probe was seen failing for the missing command. It covers the command through a terminal and the service against an acceptance and a login under way. 802 unit tests pass, 1 skipped; the erasure, revocation, member removal, login exposure, password acceptance and organization creation probes pass. The whole suite has not been run on this branch. For T5: after a restore, the account id kept outside is how the operator finds the email to erase again.
