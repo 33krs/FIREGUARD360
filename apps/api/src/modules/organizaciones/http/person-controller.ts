@@ -33,6 +33,7 @@ import {
   LinkedMemberNotFound,
   listPeople,
   MemberAlreadyLinked,
+  PersonErased,
   PersonNotFound,
   PersonRutTaken,
   updatePerson,
@@ -49,7 +50,11 @@ function refusal(error: unknown): unknown {
     return new BadRequestException("Invalid request");
   if (error instanceof PersonNotFound || error instanceof LinkedMemberNotFound)
     return new NotFoundException();
-  if (error instanceof PersonRutTaken || error instanceof MemberAlreadyLinked)
+  if (
+    error instanceof PersonRutTaken ||
+    error instanceof MemberAlreadyLinked ||
+    error instanceof PersonErased
+  )
     return new ConflictException(error.message);
   return error;
 }

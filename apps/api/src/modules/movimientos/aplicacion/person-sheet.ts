@@ -7,7 +7,11 @@ import {
   WAIT_LIMITS,
 } from "../../../common/organization-scope";
 import { calendarDayIn } from "../../mantenciones";
-import { findPerson, readOrganizationName } from "../../organizaciones";
+import {
+  findPerson,
+  PersonNotFound,
+  readOrganizationName,
+} from "../../organizaciones";
 import type { PersonSheetRenderer } from "../../reportes";
 import { listHoldings } from "./movements";
 
@@ -29,6 +33,8 @@ export async function makePersonSheet(
     }),
     WAIT_LIMITS,
   );
+  // An erased person holds nothing and has no sheet.
+  if (person.rut === null) throw new PersonNotFound();
   return renderer.render({
     organization,
     person: { name: person.name, rut: person.rut },

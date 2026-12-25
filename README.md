@@ -310,7 +310,15 @@ puntos y con la K en mayúscula, como `12345678-5`; es único en la organizació
 miembro es una persona como máximo (404 si no es de la organización, 409 si ya
 es otra persona). Una persona no se elimina: se deja inactiva con
 `"active": false`, y conserva su historial. Al quitar a un miembro, su persona
-queda y solo se borra el vínculo. La auditoría registra quién creó o cambió a
+queda y solo se borra el vínculo.
+
+`POST people/:personId/erasure` elimina los datos personales de una persona
+(Ley 21.719): el nombre pasa a «Persona eliminada», el RUT queda en `null`, la
+persona queda inactiva y sus movimientos se conservan. Solo la pide un
+`Administrador` y no se puede deshacer: ni la API ni la base permiten cambiar
+después esa fila. Responde 409 si la persona tiene material asignado o está
+vinculada a un miembro; repetirlo no cambia nada. No reescribe las notas ni los
+motivos escritos a mano, que pueden contener nombres. La auditoría registra quién creó o cambió a
 una persona y qué campos cambiaron, pero nunca su nombre ni su RUT: un registro
 no se puede modificar y no podría anonimizarse después.
 

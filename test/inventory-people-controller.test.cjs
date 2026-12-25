@@ -36,6 +36,7 @@ const ERRORS = [
   "LinkedMemberNotFound",
   "PersonRutTaken",
   "MemberAlreadyLinked",
+  "PersonErased",
 ];
 
 /** Application functions that record their input and fail on request. */

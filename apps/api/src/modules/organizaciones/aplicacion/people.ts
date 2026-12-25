@@ -5,7 +5,13 @@ import {
   WAIT_LIMITS,
   type OrganizationTransaction,
 } from "../../../common/organization-scope";
-import { personName, personNameKey, personRut } from "../dominio/person";
+import {
+  ERASED_NAME,
+  personName,
+  personNameKey,
+  personRut,
+} from "../dominio/person";
+import { assertStillAdministrator } from "./administrator";
 import { assertStillManagesInventory } from "./inventory-manager";
 import { lockOrganization } from "./organization-lock";
 
@@ -14,6 +20,27 @@ export class InvalidPerson extends Error {}
 
 /** The organization has no person with that identifier. */
 export class PersonNotFound extends Error {}
+
+/** The personal data of the person was erased, so they cannot change. */
+export class PersonErased extends Error {
+  constructor() {
+    super("That person was erased");
+  }
+}
+
+/** Assets are still assigned to the person, who is needed to give them back. */
+export class PersonStillHolds extends Error {
+  constructor() {
+    super("That person still holds assets");
+  }
+}
+
+/** The person is a member, whose account still names them. */
+export class PersonStillLinked extends Error {
+  constructor() {
+    super("That person is linked to a member");
+  }
+}
 
 /** The identifier given as the member is not one of the organization's. */
 export class LinkedMemberNotFound extends Error {}
@@ -122,10 +149,12 @@ export async function findPeopleByRut(
   ruts: readonly string[],
 ) {
   if (ruts.length === 0) return [];
-  return tx.person.findMany({
+  const people = await tx.person.findMany({
     where: { rut: { in: [...new Set(ruts)] }, organizationId },
     select: { id: true, rut: true, active: true },
   });
+  // Found by their RUT, so each has one: an erased person has none.
+  return people.map((person) => ({ ...person, rut: person.rut! }));
 }
 
 export function listPeople(db: PrismaClient, organizationId: string) {
@@ -219,6 +248,8 @@ export async function updatePerson(db: PrismaClient, input: PersonUpdate) {
       await lockOrganization(tx, organizationId);
       await assertStillManagesInventory(tx, organizationId, actorAccountId);
       const current = await findPerson(tx, organizationId, personId);
+      // Only an erased person has no RUT.
+      if (current.rut === null) throw new PersonErased();
       const next = {
         name: renamed ?? current.name,
         rut: rekeyed ?? current.rut,
@@ -229,7 +260,7 @@ export async function updatePerson(db: PrismaClient, input: PersonUpdate) {
         (field) => next[field] !== current[field],
       );
       if (changed.length === 0) return current;
-      if (changed.includes("rut")) await assertRutFree(tx, next.rut, personId);
+      if (changed.includes("rut")) await assertRutFree(tx, next.rut!, personId);
       if (changed.includes("userId") && next.userId !== null)
         await assertCanLink(tx, organizationId, next.userId, personId);
       const person = await tx.person.update({
@@ -244,6 +275,55 @@ export async function updatePerson(db: PrismaClient, input: PersonUpdate) {
         entityId: personId,
         before: { active: current.active, userId: current.userId },
         after: { active: next.active, userId: next.userId, changed },
+      });
+      return person;
+    },
+    options,
+  );
+}
+
+interface PersonErasure extends PersonChange {
+  personId: string;
+  /** Whether assets are assigned to them; that is another module's to know. */
+  holdsAssets: (tx: OrganizationTransaction) => Promise<boolean>;
+}
+
+/**
+ * Erase a person's name and RUT, for good; their movements stay. Erasing again
+ * changes nothing. The caller must authorize first; it is checked again once
+ * locked.
+ */
+export async function erasePerson(db: PrismaClient, input: PersonErasure) {
+  const { organizationId, actorAccountId, personId, holdsAssets } = input;
+  return inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      // Movements take the same lock, so nothing is assigned meanwhile.
+      await lockOrganization(tx, organizationId);
+      await assertStillAdministrator(tx, organizationId, actorAccountId);
+      const current = await findPerson(tx, organizationId, personId);
+      if (current.rut === null) return current;
+      if (current.userId !== null) throw new PersonStillLinked();
+      if (await holdsAssets(tx)) throw new PersonStillHolds();
+      const person = await tx.person.update({
+        where: { id: personId },
+        data: {
+          name: ERASED_NAME,
+          nameKey: personNameKey(ERASED_NAME),
+          rut: null,
+          active: false,
+          erasedAt: new Date(),
+        },
+        select: SELECT,
+      });
+      await recordAudit(tx, {
+        organizationId,
+        actorAccountId,
+        action: "person.erased",
+        entityId: personId,
+        before: { active: current.active, userId: null },
+        after: { active: false, userId: null, changed: ["name", "rut"] },
       });
       return person;
     },

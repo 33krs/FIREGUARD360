@@ -7,6 +7,7 @@ import {
   Get,
   Header,
   Headers,
+  HttpCode,
   Inject,
   NotFoundException,
   Param,
@@ -29,7 +30,10 @@ import {
 } from "../../inventario";
 import {
   NotAMovementRecorder,
+  NotAnAdministrator,
   PersonNotFound,
+  PersonStillHolds,
+  PersonStillLinked,
   PlaceNotFound,
 } from "../../organizaciones";
 import {
@@ -45,6 +49,7 @@ import {
   OperationReused,
   recordMovement,
 } from "../aplicacion/movements";
+import { eraseHolder } from "../aplicacion/person-erasure";
 
 export interface OrganizationRequest {
   [SESSION_ACCOUNT]?: string;
@@ -57,7 +62,11 @@ interface Answer {
 }
 
 export function refusal(error: unknown): unknown {
-  if (error instanceof NotAMovementRecorder) return new ForbiddenException();
+  if (
+    error instanceof NotAMovementRecorder ||
+    error instanceof NotAnAdministrator
+  )
+    return new ForbiddenException();
   if (error instanceof InvalidMovement || error instanceof InvalidAsset)
     return new BadRequestException("Invalid request");
   if (
@@ -71,7 +80,9 @@ export function refusal(error: unknown): unknown {
     error instanceof MovementRefused ||
     error instanceof OperationReused ||
     error instanceof NotACart ||
-    error instanceof NotContainable
+    error instanceof NotContainable ||
+    error instanceof PersonStillHolds ||
+    error instanceof PersonStillLinked
   )
     return new ConflictException(error.message);
   return error;
@@ -166,6 +177,38 @@ export class HoldingController {
     try {
       return {
         holdings: await listHoldings(this.db, organizationId, personId),
+      };
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+}
+
+@Controller("api/v1/organizations/:organizationId/people/:personId/erasure")
+export class ErasureController {
+  constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
+
+  /** Erases the person's name and RUT, for good. */
+  @Post()
+  @HttpCode(200)
+  @RequirePermission("users:manage")
+  async erase(
+    @Param("personId") personIdentifier: string,
+    @Req() request: OrganizationRequest,
+    @Headers("origin") origin: string | undefined,
+  ) {
+    assertTrustedOrigin(origin);
+    const organizationId = organization(request);
+    const actorAccountId = request[SESSION_ACCOUNT];
+    if (!actorAccountId) throw new ForbiddenException();
+    const personId = identifier(personIdentifier);
+    try {
+      return {
+        person: await eraseHolder(this.db, {
+          organizationId,
+          personId,
+          actorAccountId,
+        }),
       };
     } catch (error) {
       throw refusal(error);

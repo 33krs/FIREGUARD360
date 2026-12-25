@@ -44,6 +44,7 @@ const PERMISSIONS = [
   "DocumentController.assetHistory: inventory:manage",
   "DocumentController.personSheet: inventory:manage",
   "DueController.list: read",
+  "ErasureController.erase: users:manage",
   "ExportController.inventory: inventory:manage",
   "HoldingController.list: read",
   "ImportController.create: inventory:manage",

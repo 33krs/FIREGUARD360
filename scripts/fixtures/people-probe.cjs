@@ -161,6 +161,7 @@ const ELENA = "22222222-2";
         ...ana,
         organizationId: organization,
         nameKey: "ana rojas",
+        erasedAt: null,
       });
       const record = (action, id, before, after, actor = keeper) => ({
         organizationId: organization,

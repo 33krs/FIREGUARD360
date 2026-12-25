@@ -9,12 +9,21 @@ import {
   DocumentController,
   PERSON_SHEET_RENDERER,
 } from "./document-controller";
-import { HoldingController, MovementController } from "./movement-controller";
+import {
+  ErasureController,
+  HoldingController,
+  MovementController,
+} from "./movement-controller";
 
 /** Loaded with login, like every route inside an organization. */
 @Module({
   imports: [LoginModule],
-  controllers: [MovementController, HoldingController, DocumentController],
+  controllers: [
+    MovementController,
+    HoldingController,
+    ErasureController,
+    DocumentController,
+  ],
   providers: [
     {
       provide: PERSON_SHEET_RENDERER,

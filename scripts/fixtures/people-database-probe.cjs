@@ -100,7 +100,7 @@ const quote = (value) => (value === null ? "NULL" : `'${value}'`);
     );
     assert.deepEqual(
       updatable.map((row) => row.column_name),
-      ["active", "name", "nameKey", "rut", "userId"],
+      ["active", "erasedAt", "name", "nameKey", "rut", "userId"],
     );
     const tablePrivileges = await db.$queryRawUnsafe(
       `SELECT privilege_type FROM information_schema.role_table_grants

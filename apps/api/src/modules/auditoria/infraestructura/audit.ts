@@ -168,6 +168,12 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       after: PersonState & { changed: PersonField[] };
     }
   | {
+      action: "person.erased";
+      actorAccountId: string;
+      before: PersonState;
+      after: PersonState & { changed: PersonField[] };
+    }
+  | {
       action: "asset.created";
       actorAccountId: string;
       after: AssetSnapshot;
@@ -320,6 +326,7 @@ const ENTITY_TYPES = {
   "place.updated": "Place",
   "person.created": "Person",
   "person.updated": "Person",
+  "person.erased": "Person",
   "asset.created": "Asset",
   "asset.updated": "Asset",
   "asset.qr_regenerated": "Asset",
