@@ -117,11 +117,13 @@ const MONTH = 30 * 24 * 60 * 60_000;
       await checkPassword(api, unknown, "not the password");
     assert.deepEqual((await logged()).slice(3), [["lockout", null]]);
 
-    // The API only adds records: it cannot read, change or remove them.
+    // The API only adds records: it cannot read, change or remove them, nor
+    // date one so that it outlives its 12 months.
     for (const statement of [
       'SELECT count(*) FROM "AccessEvent"',
       'UPDATE "AccessEvent" SET "kind" = \'logout\'',
       'DELETE FROM "AccessEvent"',
+      'INSERT INTO "AccessEvent" ("id", "kind", "createdAt") VALUES (gen_random_uuid(), \'login\', \'2099-01-01\')',
     ])
       await assert.rejects(
         api.$queryRawUnsafe(statement),

@@ -14,8 +14,9 @@ CREATE TABLE "AccessEvent" (
 
 CREATE INDEX "AccessEvent_createdAt_idx" ON "AccessEvent"("createdAt");
 
--- The API only adds records.
-GRANT INSERT ON "AccessEvent" TO fireguard_app;
+-- The API only adds records, and the database dates them: one dated ahead would
+-- outlive its 12 months.
+GRANT INSERT ("id", "accountId", "kind") ON "AccessEvent" TO fireguard_app;
 
 -- The one way it removes them, and only those past their time. It runs as the
 -- owner, with "pg_temp" last in its search path, like the functions above it.
@@ -24,7 +25,8 @@ LANGUAGE sql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
   DELETE FROM "AccessEvent"
-  WHERE "createdAt" < clock_timestamp() - interval '12 months'
+  -- Fixed during the statement, unlike the clock, so the index serves.
+  WHERE "createdAt" < statement_timestamp() - interval '12 months'
 $$;
 
 REVOKE ALL ON FUNCTION "purge_access_events"() FROM PUBLIC;
