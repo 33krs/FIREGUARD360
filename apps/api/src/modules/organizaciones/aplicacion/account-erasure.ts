@@ -12,7 +12,7 @@ export class AccountStillBelongs extends Error {
   }
 }
 
-/** No account and no invitation keeps the email. */
+/** No account, invitation or failed login keeps the email. */
 export class NothingToErase extends Error {
   constructor() {
     super("Nothing keeps that email");
@@ -36,13 +36,23 @@ interface KeptInvitation {
 export function eraseAccount(
   db: PrismaClient,
   email: string,
-): Promise<{ accountId: string | null; invitations: number }> {
+): Promise<{ accountId: string | null; invitationIds: string[] }> {
   const emailCanonical = normalizeEmail(email);
   return db.$transaction(
     async (tx) => {
-      // The order logging in takes its locks (attempts, then account) and
-      // accepting does (invitation, then account), so neither deadlocks here.
-      await forgetLoginAttempts(tx, emailCanonical);
+      // The order logging in takes its locks (attempts, then account), the
+      // bootstrap (organization, then account) and accepting (invitation, then
+      // account), so none of them deadlocks with this.
+      const attempted = await forgetLoginAttempts(tx, emailCanonical);
+      // Changing an invitation twice checks its organization again.
+      await tx.$queryRaw`
+        SELECT id FROM "Organization" WHERE id IN (
+          SELECT "organizationId" FROM "Invitation"
+          WHERE "emailCanonical" = ${emailCanonical}
+        )
+        ORDER BY id
+        FOR KEY SHARE
+      `;
       const invitations = await tx.$queryRaw<KeptInvitation[]>`
         SELECT id, "organizationId", "expiresAt", "consumedAt"
         FROM "Invitation"
@@ -55,7 +65,8 @@ export function eraseAccount(
         WHERE "emailCanonical" = ${emailCanonical}
         FOR UPDATE
       `;
-      if (!account && invitations.length === 0) throw new NothingToErase();
+      if (!account && invitations.length === 0 && !attempted)
+        throw new NothingToErase();
       // The lock on the account holds back a new membership until the end.
       if (
         account &&
@@ -82,15 +93,13 @@ export function eraseAccount(
             (invitation) => invitation.organizationId === organizationId,
           ),
         });
+      const invitationIds = invitations.map(({ id }) => id);
       await tx.invitation.updateMany({
-        where: { id: { in: invitations.map(({ id }) => id) } },
+        where: { id: { in: invitationIds } },
         data: { emailCanonical: ERASED_NAME },
       });
       if (account) await tx.account.delete({ where: { id: account.id } });
-      return {
-        accountId: account?.id ?? null,
-        invitations: invitations.length,
-      };
+      return { accountId: account?.id ?? null, invitationIds };
     },
     // Read committed: what is read after a lock sees what its holder committed.
     { isolationLevel: "ReadCommitted", ...WAIT_LIMITS },

@@ -1548,9 +1548,10 @@ correo que fue invitado y nunca aceptó. Se niega mientras la cuenta pertenezca 
 alguna organización. No elimina el nombre ni el RUT del registro de personas,
 que elimina un `Administrador` desde la ficha de la persona.
 
-El comando muestra el identificador de la cuenta. Anótelo fuera de la base: si se
-restaura un respaldo anterior, la cuenta vuelve, y con ese identificador se
-encuentra su correo para eliminarla otra vez.
+El comando muestra el identificador de la cuenta y los de las invitaciones que
+tenían el correo. Anótelos fuera de la base: si se restaura un respaldo anterior,
+el correo vuelve, y con esos identificadores se encuentra para eliminarlo otra
+vez.
 
 Las sustituciones acotadas de `minimatch` mitigan GHSA-g3hv-75wg-m249. Usan una
 versión mayor fuera de los rangos declarados por sus dependientes: deben

@@ -55,14 +55,17 @@ async function main(): Promise<void> {
 
   const db = createDatabaseClient(process.env.DATABASE_URL);
   try {
-    const { accountId, invitations } = await eraseAccount(db, email);
+    const { accountId, invitationIds } = await eraseAccount(db, email);
     process.stdout.write(
       accountId
         ? `Account ${accountId} erased.\n`
         : "No account used that email.\n",
     );
-    if (invitations)
-      process.stdout.write(`Invitations that kept it: ${invitations}.\n`);
+    // These find the email again in a restored backup.
+    if (invitationIds.length)
+      process.stdout.write(
+        `Invitations that kept it: ${invitationIds.join(", ")}.\n`,
+      );
   } catch (error) {
     fail(describe(error));
   } finally {

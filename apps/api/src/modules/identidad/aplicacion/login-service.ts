@@ -12,14 +12,15 @@ const DUMMY_HASH =
 const identityOf = (canonicalEmail: string) =>
   createHash("sha256").update(canonicalEmail).digest("hex");
 
-/** Forget the failed logins of an email that is being erased. */
+/** Forget the failed logins of an email being erased; says if it had any. */
 export async function forgetLoginAttempts(
   tx: Prisma.TransactionClient,
   canonicalEmail: string,
-): Promise<void> {
-  await tx.loginAttempt.deleteMany({
+): Promise<boolean> {
+  const { count } = await tx.loginAttempt.deleteMany({
     where: { identityHash: identityOf(canonicalEmail) },
   });
+  return count > 0;
 }
 
 /**
@@ -35,13 +36,15 @@ async function withPassword(
   const canonicalEmail = normalizeEmail(email);
   const identityHash = identityOf(canonicalEmail);
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`
-      INSERT INTO "LoginAttempt" ("identityHash") VALUES (${identityHash})
-      ON CONFLICT ("identityHash") DO NOTHING
-    `;
+    // Creates and locks the row in one statement: erasing an account deletes it,
+    // which could happen between two.
     const attempts = await tx.$queryRaw<
       { failures: number; blockedUntil: Date | null }[]
-    >`SELECT "failures", "blockedUntil" FROM "LoginAttempt" WHERE "identityHash" = ${identityHash} FOR UPDATE`;
+    >`
+      INSERT INTO "LoginAttempt" AS a ("identityHash") VALUES (${identityHash})
+      ON CONFLICT ("identityHash") DO UPDATE SET "failures" = a."failures"
+      RETURNING "failures", "blockedUntil"
+    `;
     // Read the clock after acquiring the lock, not while waiting for it.
     const [{ now }] = await tx.$queryRaw<
       { now: Date }[]

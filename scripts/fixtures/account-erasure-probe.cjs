@@ -80,15 +80,15 @@ function erase(email, confirmation) {
     }
     return found.sort();
   };
-  /** Wait until some statement is queued behind a lock. */
-  const queued = async () => {
+  /** Wait until that many statements are queued behind a lock. */
+  const queued = async (count = 1) => {
     const deadline = Date.now() + 5000;
     for (;;) {
       const [{ waiting }] = await db.$queryRaw`
         SELECT count(*)::int AS waiting FROM pg_stat_activity
         WHERE wait_event_type = 'Lock'
       `;
-      if (waiting) return;
+      if (waiting >= count) return;
       assert.ok(Date.now() < deadline, "nothing waited for the lock");
       await pause(20);
     }
@@ -149,7 +149,9 @@ function erase(email, confirmation) {
 
     outcome = erase(`  ${email.toUpperCase()} `, "yes");
     assert.equal(outcome.status, 0, outcome.output);
-    assert.ok(outcome.output.includes(account.id), outcome.output);
+    // What finds the email again in a restored backup.
+    for (const id of [account.id, accepted.id, pending.id])
+      assert.ok(outcome.output.includes(id), outcome.output);
     assert.equal(
       await db.account.findUnique({ where: { id: account.id } }),
       null,
@@ -211,12 +213,25 @@ function erase(email, confirmation) {
     outcome = erase(invited, "yes");
     assert.equal(outcome.status, 0, outcome.output);
     assert.match(outcome.output, /No account used that email/);
+    assert.ok(outcome.output.includes(unanswered.id), outcome.output);
     assert.equal(
       (await db.invitation.findUniqueOrThrow({ where: { id: unanswered.id } }))
         .emailCanonical,
       ERASED,
     );
     assert.deepEqual(await holding(invited), []);
+
+    // An email that only has failed logins against it.
+    const stranger = address("stranger");
+    assert.equal(await login(db, stranger, PASSWORD), null);
+    outcome = erase(stranger, "yes");
+    assert.equal(outcome.status, 0, outcome.output);
+    assert.equal(
+      await db.loginAttempt.count({
+        where: { identityHash: hashOf(stranger) },
+      }),
+      0,
+    );
 
     const { eraseAccount, AccountStillBelongs } = runtime(
       "modules/organizaciones/aplicacion/account-erasure.js",
@@ -269,12 +284,67 @@ function erase(email, confirmation) {
       },
       { timeout: 15000 },
     );
-    assert.deepEqual(await erasing, { accountId: visitor.id, invitations: 0 });
+    assert.deepEqual(await erasing, {
+      accountId: visitor.id,
+      invitationIds: [],
+    });
     assert.deepEqual(await holding(entering), []);
     assert.equal(
       await db.session.count({ where: { accountId: visitor.id } }),
       0,
     );
+
+    // A login queued behind another one while the erasure waits: it must answer
+    // wrong credentials, not fail.
+    const returning = address("returning");
+    await newAccount(returning);
+    assert.equal(await login(db, returning, "not-the-password"), null);
+    let second;
+    await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT 1 FROM "LoginAttempt"
+          WHERE "identityHash" = ${hashOf(returning)} FOR UPDATE
+        `;
+        erasing = eraseAccount(db, returning);
+        await queued();
+        second = login(db, returning, PASSWORD);
+        second.catch(() => {});
+        await queued(2);
+      },
+      { timeout: 15000 },
+    );
+    await erasing;
+    assert.equal(await second, null);
+
+    // The administrator bootstrap meanwhile: no deadlock for either.
+    const { bootstrapAdministrator } = runtime(
+      "modules/organizaciones/aplicacion/bootstrap.js",
+    );
+    const founder = address("founder");
+    await newAccount(founder);
+    const c = await db.organization.create({
+      data: { name: `Erase C ${run}` },
+    });
+    await invite(c.id, founder, { role: "Administrador" });
+    let booting;
+    await db.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe('LOCK TABLE "AuditEvent" IN EXCLUSIVE MODE');
+        erasing = eraseAccount(db, founder);
+        await queued();
+        booting = bootstrapAdministrator(db, {
+          organizationId: c.id,
+          email: founder,
+          password: PASSWORD,
+        });
+        booting.catch(() => {});
+        await queued(2);
+      },
+      { timeout: 15000 },
+    );
+    await erasing;
+    await booting;
   } finally {
     await db.$disconnect();
   }
