@@ -19,7 +19,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 
 ## Tasks
 
-- T1 (S1, S2, S8). Erase a person's data: API, database and web. Route: inline. Status: done; `b6ba5f2` (API), `64a7532` (web), and the race probe. Risk: items 1 (irreversible erasure, migration) and 2 (new route).
+- T1 (S1, S2, S8). Erase a person's data: API, database and web. Route: inline. Status: done; `b6ba5f2` (API), `64a7532` (web), `9b96e14` (race probe), `b6d3773` (review fix). Risk: items 1 (irreversible erasure, migration) and 2 (new route).
 - T2 (S3). Operator command to erase an account. Status: pending.
 - T3 (S4). Access log. Status: pending.
 - T4 (S5). Installable web. Status: pending.
@@ -34,3 +34,5 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L4 (2026-12-25). T1 evidence. Seen failing before the code: the HTTP probe (404 for 403) and the three web tests; the browser check was written after the screen. 801 unit tests pass, 1 skipped. The suite was run on the probes of what changed, not whole.
 - L5 (2026-12-25). Independent verification of T1: no blockers. Its race probe is added with a RUT of its own, as probes share the database.
 - L6 (2026-12-25). Left from the verification. For T2: the audit of a person keeps the member id they were linked to, which leads through `member.removed` to the account and its email, until the account is erased. For T5: the only record of an erasure is in the database, so restoring an older backup loses the list to repeat; keep a copy outside it.
+- L7 (2026-12-25). Native review of T1 (`review-8c63bccdbba4472e`, `3296505..1f4eb5b`; risk, resilience and reliability): granted, approved, acknowledged. One finding was a real failure, fixed in `b6d3773` with a test seen failing first: saving a person erased meanwhile said that the RUT was taken. The rollback limit after an erasure is noted in the README (`e2f82f4`). Left: no test of an erasure answered by something else than an erased person.
+- L8 (2026-12-25). The whole suite on `e2f82f4`: 89 of 89 integration checks with the browser; 802 unit tests pass, 1 skipped.
