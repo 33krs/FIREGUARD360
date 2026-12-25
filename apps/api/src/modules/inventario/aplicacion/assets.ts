@@ -25,6 +25,7 @@ import {
   amountsAgree,
   assetCodeKey,
   assetValues,
+  calendarDate,
   type AssetValues,
 } from "../dominio/asset";
 import {
@@ -471,6 +472,14 @@ interface AssetListQuery {
   containerId?: string;
   state?: AssetState;
   cursor?: { createdAt: Date; id: string };
+  acquisitionDate?: DayRange;
+  expiryDate?: DayRange;
+}
+
+/** Both days are included; an asset without the date is in no range. */
+interface DayRange {
+  gte?: Date;
+  lte?: Date;
 }
 
 /** One value of the query, which must be text; undefined when it is not sent. */
@@ -478,6 +487,23 @@ function queryText(sent: unknown): string | undefined {
   if (sent === undefined) return undefined;
   if (typeof sent !== "string") throw new InvalidAsset();
   return sent;
+}
+
+/** The days between two calendar days, either of which may be left out. */
+function dayRange(sentFrom: unknown, sentTo: unknown): DayRange | undefined {
+  const [from, to] = [sentFrom, sentTo].map((sent) => {
+    const written = queryText(sent);
+    if (written === undefined) return undefined;
+    const valid = calendarDate(written);
+    if (!valid) throw new InvalidAsset();
+    return valid;
+  });
+  if (!from && !to) return undefined;
+  if (from && to && from > to) throw new InvalidAsset();
+  return {
+    ...(from && { gte: date(from) as Date }),
+    ...(to && { lte: date(to) as Date }),
+  };
 }
 
 /** What a search, filters and a cursor ask for; what is not known is ignored. */
@@ -496,6 +522,8 @@ function readListQuery(
   const cursor =
     cursorText === undefined ? undefined : decodeCursor(cursorText);
   if (cursor === null) throw new InvalidAsset();
+  const acquisitionDate = dayRange(sent.acquiredFrom, sent.acquiredTo);
+  const expiryDate = dayRange(sent.expiresFrom, sent.expiresTo);
   return {
     words,
     ...(sent.categoryId !== undefined && {
@@ -509,6 +537,8 @@ function readListQuery(
     }),
     ...(state !== undefined && { state: state as AssetState }),
     ...(cursor && { cursor }),
+    ...(acquisitionDate && { acquisitionDate }),
+    ...(expiryDate && { expiryDate }),
   };
 }
 
@@ -554,6 +584,52 @@ export async function cartsIn(
   return carts.map(({ id }) => id);
 }
 
+/** The assets a query asks for, whatever page of them is read. */
+async function asked(tx: OrganizationTransaction, query: AssetListQuery) {
+  const places = query.placeId
+    ? await placeAndInside(tx, query.placeId)
+    : undefined;
+  // What is inside a cart is where the cart is.
+  const carts = places ? await cartsIn(tx, places) : [];
+  const { cursor } = query;
+  const and = [
+    ...query.words.map((word) => ({
+      searchKey: { contains: escapeLike(word) },
+    })),
+    ...(cursor
+      ? [
+          {
+            OR: [
+              { createdAt: { lt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+            ],
+          },
+        ]
+      : []),
+  ];
+  return {
+    deletedAt: null,
+    state: query.state ?? { not: "DE_BAJA" as const },
+    ...(query.categoryId && { categoryId: query.categoryId }),
+    ...(query.containerId && { containerId: query.containerId }),
+    ...(query.acquisitionDate && { acquisitionDate: query.acquisitionDate }),
+    ...(query.expiryDate && { expiryDate: query.expiryDate }),
+    ...(places &&
+      (carts.length === 0
+        ? { placeId: { in: places } }
+        : {
+            OR: [{ placeId: { in: places } }, { containerId: { in: carts } }],
+          })),
+    ...(and.length > 0 && { AND: and }),
+  };
+}
+
+/** The list's order: newest first. */
+const NEWEST_FIRST: { createdAt?: "desc"; id?: "desc" }[] = [
+  { createdAt: "desc" },
+  { id: "desc" },
+];
+
 /**
  * A page of the assets of the organization, newest first, without the deleted
  * ones, nor the DE_BAJA unless that state is asked for. `nextCursor` is where
@@ -569,45 +645,9 @@ export async function listAssets(
     db,
     organizationId,
     async (tx) => {
-      const places = query.placeId
-        ? await placeAndInside(tx, query.placeId)
-        : undefined;
-      // What is inside a cart is where the cart is.
-      const carts = places ? await cartsIn(tx, places) : [];
-      const { cursor } = query;
-      const and = [
-        ...query.words.map((word) => ({
-          searchKey: { contains: escapeLike(word) },
-        })),
-        ...(cursor
-          ? [
-              {
-                OR: [
-                  { createdAt: { lt: cursor.createdAt } },
-                  { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-                ],
-              },
-            ]
-          : []),
-      ];
       const found = await tx.asset.findMany({
-        where: {
-          deletedAt: null,
-          state: query.state ?? { not: "DE_BAJA" },
-          ...(query.categoryId && { categoryId: query.categoryId }),
-          ...(query.containerId && { containerId: query.containerId }),
-          ...(places &&
-            (carts.length === 0
-              ? { placeId: { in: places } }
-              : {
-                  OR: [
-                    { placeId: { in: places } },
-                    { containerId: { in: carts } },
-                  ],
-                })),
-          ...(and.length > 0 && { AND: and }),
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        where: await asked(tx, query),
+        orderBy: NEWEST_FIRST,
         // One more than the page tells whether there is a next one.
         take: LISTED + 1,
         select: SELECT_LISTED,
@@ -641,6 +681,85 @@ export async function listAssets(
         ? encodeCursor(last.createdAt, last.id)
         : null,
   };
+}
+
+/** An asset with what a sheet says of it by name. */
+export interface AssetToExport extends AssetRecord {
+  category: string;
+  /** The names of its place, from the outermost; none inside a cart. */
+  place: string[];
+  /** The code of the cart it is inside. */
+  cart: string | null;
+  /** The RUT of who holds it. */
+  heldBy: string | null;
+}
+
+const named = <Named extends { id: string }>(rows: Named[]) =>
+  new Map(rows.map((row) => [row.id, row]));
+
+/**
+ * Every asset the list has for the same query, in its order, whatever the page.
+ * The caller must authorize first.
+ */
+export async function listAssetsToExport(
+  db: PrismaClient,
+  organizationId: string,
+  sent: Readonly<Record<string, unknown>>,
+): Promise<AssetToExport[]> {
+  // A cursor would leave out what comes before it.
+  if (sent.cursor !== undefined) throw new InvalidAsset();
+  const query = readListQuery(sent);
+  return inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      const rows = await tx.asset.findMany({
+        where: await asked(tx, query),
+        orderBy: NEWEST_FIRST,
+        select: SELECT,
+      });
+      const categories = named(
+        await tx.category.findMany({ select: { id: true, name: true } }),
+      );
+      const places = named(
+        await tx.place.findMany({
+          select: { id: true, name: true, parentId: true },
+        }),
+      );
+      const held = new Set(
+        rows.flatMap(({ containerId }) => containerId ?? []),
+      );
+      const carts = named(
+        await tx.asset.findMany({
+          where: { id: { in: [...held] } },
+          select: { id: true, code: true },
+        }),
+      );
+      const holders = new Map(
+        (
+          await tx.assignment.findMany({
+            where: { closedById: null },
+            select: { assetId: true, personId: true },
+          })
+        ).map(({ assetId, personId }) => [assetId, personId]),
+      );
+      const people = named(
+        await tx.person.findMany({ select: { id: true, rut: true } }),
+      );
+      const pathOf = (placeId: string | null): string[] => {
+        const place = placeId ? places.get(placeId) : undefined;
+        return place ? [...pathOf(place.parentId), place.name] : [];
+      };
+      return rows.map((row) => ({
+        ...toRecord(row),
+        category: categories.get(row.categoryId)?.name ?? "",
+        place: pathOf(row.placeId),
+        cart: carts.get(row.containerId ?? "")?.code ?? null,
+        heldBy: people.get(holders.get(row.id) ?? "")?.rut ?? null,
+      }));
+    },
+    WAIT_LIMITS,
+  );
 }
 
 export async function readAsset(

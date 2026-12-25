@@ -2,7 +2,12 @@ import { fork } from "node:child_process";
 import path from "node:path";
 import writeExcelFile from "write-excel-file/node";
 import type { Workbooks } from "../aplicacion/ports";
-import { COLUMNS, FileRefused, type SheetRow } from "../dominio/sheet";
+import {
+  COLUMNS,
+  FileRefused,
+  type Cell,
+  type SheetRow,
+} from "../dominio/sheet";
 import type { WorkbookAnswer } from "./workbook-process";
 
 /** What reading a file may take before it is given up. */
@@ -10,12 +15,22 @@ const TIME_LIMIT = 20_000;
 /** How a process that needed more memory than it could take ends. */
 const OUT_OF_MEMORY: readonly NodeJS.Signals[] = ["SIGABRT", "SIGKILL"];
 
+/** The type is always said, so that no text is taken for anything else. */
+function written(cell: Cell) {
+  if (typeof cell === "string") return { type: String, value: cell };
+  if (cell instanceof Date)
+    return { type: Date, value: cell, format: "dd/mm/yyyy" };
+  return cell;
+}
+
 /** Each file is read in a process of its own, under limits of time and memory. */
 export function createWorkbooks({
   timeLimit = TIME_LIMIT,
 }: { timeLimit?: number } = {}): Workbooks {
   return {
     template: () => writeExcelFile([[...COLUMNS]]).toBuffer(),
+    write: (rows) =>
+      writeExcelFile(rows.map((cells) => cells.map(written))).toBuffer(),
     read: (file) =>
       new Promise<SheetRow[]>((resolve, reject) => {
         const reader = fork(path.join(__dirname, "workbook-process.js"), [], {

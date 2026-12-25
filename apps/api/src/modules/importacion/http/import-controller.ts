@@ -28,11 +28,9 @@ import {
 import type { Workbooks } from "../aplicacion/ports";
 import { FileRefused } from "../dominio/sheet";
 import { ImportUploadInterceptor, type UploadedSheet } from "./import-upload";
+import { XLSX } from "./xlsx";
 
 export const WORKBOOKS = "WORKBOOKS";
-
-const XLSX =
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 interface ImportRequest {
   [REQUEST_ORGANIZATION]?: string;

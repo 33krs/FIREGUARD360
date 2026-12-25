@@ -111,7 +111,10 @@ function assetIdentifier(value: string): string {
 export class AssetController {
   constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
 
-  /** A page, newest first: `q`, `categoryId`, `placeId`, `state` and `cursor`. */
+  /**
+   * A page, newest first: `q`, `categoryId`, `placeId`, `containerId`, `state`,
+   * `acquiredFrom`, `acquiredTo`, `expiresFrom`, `expiresTo` and `cursor`.
+   */
   @Get()
   @RequirePermission("read")
   async list(

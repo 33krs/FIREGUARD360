@@ -8,12 +8,14 @@ export {
   NotContainable,
   createAssets,
   findAssetsByCode,
+  listAssetsToExport,
   moveAsset,
   onceMoreIfTaken,
   readAssetLabels,
   readAssetPlacement,
   type AssetLocation,
   type AssetPlacement,
+  type AssetToExport,
   type NewAsset,
 } from "./aplicacion/assets";
 export { listAssetValues, readAssetValues } from "./aplicacion/asset-values";

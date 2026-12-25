@@ -369,6 +369,9 @@ opcionales y se combinan:
 - `containerId`: lo que está dentro de ese carro.
 - `state`: `OPERATIVO`, `EN_MANTENCION` o `DE_BAJA`. Sin este parámetro la lista
   no incluye los activos `DE_BAJA`.
+- `acquiredFrom` y `acquiredTo`: adquiridos entre esos días (`AAAA-MM-DD`),
+  ambos incluidos. Puede enviarse uno solo. Un activo sin esa fecha no aparece.
+- `expiresFrom` y `expiresTo`: lo mismo con la fecha de vencimiento.
 - `cursor`: el `nextCursor` de la página anterior.
 
 Una consulta que no cumple estas reglas responde 400 y no lista nada.
@@ -936,6 +939,25 @@ Un archivo de 1.000 filas tarda varios segundos, con la organización bloqueada.
 Mientras tanto, los demás cambios de esa organización (activos, movimientos,
 categorías, lugares, personas, miembros e invitaciones) esperan su turno, hasta
 60 segundos, en vez de fallar.
+
+### Exportación del inventario a Excel
+
+`GET /api/v1/organizations/{id}/exports/inventory` responde `inventario.xlsx` con
+todos los activos que `GET assets` lista para los mismos parámetros, sin
+`cursor`: no solo la primera página. Exige el permiso `inventory:manage`, no
+cambia nada y no queda en la auditoría.
+
+Las columnas son las de la plantilla de importación, más `valor_actual_clp`, que
+dice «Sin datos» cuando falta alguno para calcularlo y queda vacío en un activo
+`DE_BAJA`. Los textos se guardan como texto, así que un nombre que empieza con
+`=` no se ejecuta como fórmula. Una fecha anterior a 1900, que Excel no tiene, va
+escrita como `DD/MM/AAAA`.
+
+| Respuesta | Causa                                                  |
+| --------- | ------------------------------------------------------ |
+| 400       | Parámetros que la lista no acepta, o `cursor`.         |
+| 403       | Sin sesión, o sin permiso para administrar inventario. |
+| 503       | Ya se está generando otra (con `Retry-After`).         |
 
 ### Alertas
 

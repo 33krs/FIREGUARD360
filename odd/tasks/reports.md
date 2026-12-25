@@ -27,7 +27,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, section "Semana 13" and tests, un
 ## Tasks
 
 - T1 (S2, S6.1, S7). API and web: current value of an asset and of the inventory. Route: inline. Status: done (`745b52a`, `86d699d`, `b32148e`); native review approved. Risk: item 2 (new routes read an organization's data).
-- T2 (S1, S6.2, S6.3, S6.6, S6.7). Excel export and the date filters. Route: inline. Status: pending. Risk expected: item 5 (dependency).
+- T2 (S1, S6.2, S6.3, S6.6, S6.7). Excel export and the date filters. Route: inline, on `feat/inventory-export` from `feat/reports-valuation`. Status: in progress. `write-excel-file` was already a dependency of the import, so none is added. Risk: item 2 (a new route gives out the whole inventory).
 - T3 (S3, S6.4, S6.5, S6.7). PDF of what a person holds. Route: inline. Status: pending.
 - T4 (S4, S6.4, S6.5, S6.7). PDF of an asset's history. Route: inline. Status: pending.
 

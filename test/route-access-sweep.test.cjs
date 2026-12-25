@@ -42,6 +42,7 @@ const PERMISSIONS = [
   "ChecklistController.read: read",
   "ChecklistController.replace: maintenance:manage",
   "DueController.list: read",
+  "ExportController.inventory: inventory:manage",
   "HoldingController.list: read",
   "ImportController.create: inventory:manage",
   "ImportController.review: inventory:manage",
