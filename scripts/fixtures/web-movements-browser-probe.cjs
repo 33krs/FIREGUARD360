@@ -465,6 +465,42 @@ const shown = (day) => day.split("-").reverse().join("-");
     await link("Descargar historial-del-activo.pdf").waitFor({
       state: "detached",
     });
+    // What changes nothing it tells leaves the made file there: a person who
+    // had no part in it, and reading further back in the inspections.
+    await db.inspection.createMany({
+      data: Array.from({ length: 51 }, () => ({
+        organizationId: station.id,
+        operationId: randomUUID(),
+        assetId: hose.id,
+        inspectorAccountId: randomUUID(),
+        inspectorRole: "Operador",
+        outcome: "APROBADA",
+        results: [
+          { text: "Presión", critical: false, answer: "CUMPLE", note: null },
+        ],
+      })),
+    });
+    await page.reload();
+    await ui.heading(hose.name);
+    await button("Historial completo (PDF)").click();
+    await says("El historial está listo.");
+    await db.person.create({
+      data: {
+        organizationId: station.id,
+        name: "Persona Ajena",
+        nameKey: randomUUID(),
+        rut: "33333333-3",
+      },
+    });
+    await ui.comeBack();
+    await quiet();
+    await button("Cargar más").click();
+    await quiet();
+    assert.equal(
+      await link("Descargar historial-del-activo.pdf").count(),
+      1,
+      "the made history was taken away",
+    );
     await page.goBack();
     await ui.heading("Ana Pérez");
     await roleIs(operator, "Operador");

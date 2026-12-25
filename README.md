@@ -971,9 +971,11 @@ empieza con `=` no se ejecuta como fórmula. Una fecha anterior al 1 de marzo de
 desde la que los tiene y la de devolución, cuántos son y las líneas para firmar.
 
 `GET /api/v1/organizations/{id}/assets/{assetId}/history` responde
-`historial-del-activo.pdf`: el activo y todo lo registrado de él, lo más reciente
-primero: movimientos, órdenes de trabajo, inspecciones con cada ítem y, si está
-dado de baja, cuándo y por qué. Un activo eliminado no tiene historial.
+`historial-del-activo.pdf`: qué activo es y en qué estado está, y lo más
+reciente primero sus movimientos, sus órdenes de trabajo, sus inspecciones con
+cada ítem y, si está dado de baja, cuándo y por qué. No incluye el vencimiento,
+la ubicación actual, el costo ni las fotografías. Un activo eliminado no tiene
+historial.
 
 Ambos exigen el permiso `inventory:manage`, no cambian nada y no quedan en la
 auditoría. Se genera un documento a la vez por organización y tres en total.

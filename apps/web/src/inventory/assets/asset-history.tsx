@@ -47,6 +47,10 @@ export function AssetHistory({
   // The button comes once they are read, so that reading them does not take
   // away what was asked for meanwhile.
   if (told.some(({ isPending }) => isPending)) return null;
+  // Of the people, only who the movements name is told.
+  const named = new Set(
+    movements.data?.movements.map(({ personId }) => personId),
+  );
   return (
     <RequestedDownload
       // A file made before anything it tells changed is not offered.
@@ -54,7 +58,12 @@ export function AssetHistory({
         asset,
         category,
         places,
-        ...told.map(({ data }) => data),
+        movements.data,
+        carts.data,
+        people.data?.filter(({ id }) => named.has(id)),
+        // The newest of each: reading further back changes nothing it tells.
+        orders.data?.pages[0],
+        inspections.data?.pages[0],
       ])}
       label="Historial completo (PDF)"
       busy="Generando…"
