@@ -16,6 +16,7 @@ demás.
 - [Cómo empezar](#cómo-empezar)
 - [Servicios locales](#servicios-locales), con la API y su configuración
 - [Web](#web)
+- [Despliegue del piloto](#despliegue-del-piloto), con respaldos y restauración
 - [Comprobaciones de calidad](#comprobaciones-de-calidad)
 - [Seguridad](#seguridad)
 - [Contribuir](#contribuir)
@@ -54,6 +55,7 @@ demás.
   `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
   `reportes`.
 - `apps/web`: la web.
+- `deploy`: el despliegue del piloto, sus respaldos y el simulacro.
 - `packages/shared`: reglas puras compartidas, como la validación del RUT.
 - `scripts`: la verificación de arquitectura, las pruebas de integración y las
   sondas de navegador.
@@ -1460,11 +1462,113 @@ está en otra dirección, indíquela con `API_PROXY_TARGET`, por ejemplo
 ### Compilación y producción
 
 `corepack pnpm --filter @fireguard/web build` genera los archivos estáticos en
-`apps/web/dist`. En producción, Caddy los servirá en la raíz del dominio de
-`APP_PUBLIC_URL`, reenviará a la API lo que empieza por `/api` o `/invitacion` y
-responderá `index.html` en las demás direcciones, como `/ingresar`,
-`/organizaciones` o `/q/{token}`, que es la que llevan las etiquetas. El archivo
-de Caddy llegará con el despliegue del piloto.
+`apps/web/dist`. En producción, Caddy los sirve en la raíz del dominio de
+`APP_PUBLIC_URL`, reenvía a la API lo que empieza por `/api` o `/invitacion` y
+responde `index.html` en las demás direcciones, como `/ingresar`,
+`/organizaciones` o `/q/{token}`, que es la que llevan las etiquetas (ver
+[Despliegue del piloto](#despliegue-del-piloto)).
+
+## Despliegue del piloto
+
+El piloto corre en un solo servidor con Docker Compose (`deploy/compose.yml`):
+PostgreSQL, el almacenamiento de fotografías, la API, la web detrás de Caddy y
+los respaldos. Caddy obtiene y renueva el certificado HTTPS, y la web, la API y
+las fotografías comparten un mismo dominio.
+
+Se necesita:
+
+- un servidor con Docker y Docker Compose, con los puertos 80 y 443 abiertos;
+- un dominio que apunte a él;
+- una cuenta SMTP para enviar las invitaciones;
+- almacenamiento compatible con S3 **de otro proveedor** para los respaldos.
+
+### Instalar
+
+Clone el repositorio en el servidor, copie `deploy/settings.example` a
+`deploy/settings`, complételo y restrinja su lectura con `chmod 600`. Ese archivo
+no se versiona: guarde una copia fuera del servidor, porque sin
+`RESTIC_PASSWORD` no se puede abrir ningún respaldo. Las contraseñas de la base
+van dentro de una dirección, así que genérelas como indica el ejemplo.
+
+```bash
+fireguard() { docker compose -f deploy/compose.yml --env-file deploy/settings "$@"; }
+fireguard up --detach --build
+fireguard ps
+```
+
+Al arrancar se aplican las migraciones y se crean el usuario restringido de la
+API, el bucket de fotografías y la clave que solo llega a él. Después, cree la
+organización y su primer administrador:
+
+```bash
+fireguard run --rm operator node dist/cli/create-organization.js
+```
+
+Los otros comandos de operador (`bootstrap-administrator.js` y
+`erase-account.js`) se ejecutan igual. Para actualizar, traiga los cambios y
+repita `fireguard up --detach --build`.
+
+### Respaldos
+
+El servicio `backup` hace un respaldo al arrancar y luego uno al día: la base y
+las fotografías, cifradas con restic antes de salir del servidor. Conserva los de
+los últimos 30 días. Si uno falla, lo intenta otra vez en una hora; si pasan 26
+horas sin ninguno, `fireguard ps` muestra el servicio como `unhealthy`. **Nadie
+recibe un aviso**: hay que mirarlo. Ante la pérdida del servidor se puede perder
+hasta un día de trabajo.
+
+```bash
+fireguard logs backup
+fireguard exec backup backup.sh          # uno ahora
+fireguard exec backup restic snapshots   # los que hay
+```
+
+### Restaurar en un servidor nuevo
+
+Con el repositorio (la misma versión o una posterior), la copia de
+`deploy/settings` y sin haber arrancado nada:
+
+```bash
+fireguard run --rm --build restore       # el último respaldo
+fireguard up --detach --build
+```
+
+Para elegir otro respaldo, agregue su identificador después de `restore`. La
+restauración se niega si la base o las fotografías ya tienen datos. Si se
+interrumpe, borre los volúmenes **de ese servidor nuevo** con
+`fireguard down --volumes` y empiece de nuevo. Al terminar, apunte el dominio al
+servidor nuevo.
+
+### Repetir las eliminaciones
+
+Lo que se eliminó después de un respaldo vuelve al restaurarlo. Por eso, cada vez
+que elimine datos personales, anote fuera del servidor la fecha y el
+identificador: el de la cuenta y los de las invitaciones los muestra
+`erase-account.js`, y el de una persona eliminada se obtiene en la base
+(`fireguard exec postgres psql -U fireguard -d fireguard`):
+
+```sql
+SELECT "createdAt", "entityId" FROM "AuditEvent"
+WHERE "action" = 'person.erased' ORDER BY "createdAt" DESC;
+```
+
+Después de restaurar, y antes de avisar a los usuarios, repita las eliminaciones
+posteriores al respaldo. Los identificadores llevan de vuelta a cada dato:
+
+```sql
+-- Cuenta, o correo invitado que nunca aceptó: luego, erase-account.js.
+SELECT "emailCanonical" FROM "Account" WHERE "id" = '<identificador>';
+SELECT "emailCanonical" FROM "Invitation" WHERE "id" = '<identificador>';
+-- Persona: luego, un Administrador la elimina desde su ficha en la web.
+SELECT "name", "rut" FROM "Person" WHERE "id" = '<identificador>';
+```
+
+### Simulacro
+
+`deploy/drill.sh` ensaya en su equipo la pérdida del servidor: instala todo en
+un proyecto aparte (puertos 18080 y 18443), respalda, borra los datos, los
+restaura y comprueba que volvieron. Borra lo que crea y tarda unos minutos.
+Necesita Docker, `curl` y `openssl`. Hágalo después de cambiar el despliegue.
 
 ## Comprobaciones de calidad
 

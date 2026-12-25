@@ -1,0 +1,11 @@
+# The drill keeps its backups in a volume of this machine.
+services:
+  backup:
+    volumes:
+      - repository:/repository
+  restore:
+    volumes:
+      - repository:/repository
+
+volumes:
+  repository:

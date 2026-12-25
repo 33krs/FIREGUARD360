@@ -1,0 +1,15 @@
+# The images are built from the sources alone: no secret, no local output.
+.git
+.atl
+.aws
+.codegraph
+**/node_modules
+**/dist
+**/generated
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+deploy/settings
+docs_plan
+odd
