@@ -87,6 +87,20 @@ function section(title: string, rows: unknown[], nothing: string) {
   ];
 }
 
+function retired({ day, reason }: NonNullable<AssetHistory["decommission"]>) {
+  // One recorded before bajas had a day and a reason has neither, and a table
+  // with no rows cannot be drawn.
+  const lines = [
+    day && `Fecha de baja: ${written(day)}`,
+    reason && `Motivo: ${reason}`,
+  ].filter(Boolean);
+  return section(
+    "Baja",
+    lines.length > 0 ? [block(lines)] : [],
+    "No se registró cuándo ni por qué.",
+  );
+}
+
 export function drawAssetHistory(history: AssetHistory): Promise<Buffer> {
   const { asset, decommission, movements, orders, inspections } = history;
   const lines = [
@@ -111,21 +125,7 @@ export function drawAssetHistory(history: AssetHistory): Promise<Buffer> {
       content: [
         { text: "Historial del activo", fontSize: 18, bold: true },
         block([history.organization, ...lines]),
-        ...(decommission
-          ? section(
-              "Baja",
-              [
-                block(
-                  [
-                    decommission.day &&
-                      `Fecha de baja: ${written(decommission.day)}`,
-                    decommission.reason && `Motivo: ${decommission.reason}`,
-                  ].filter(Boolean),
-                ),
-              ],
-              "",
-            )
-          : []),
+        ...(decommission ? retired(decommission) : []),
         ...section(
           "Movimientos",
           movements.length > 0

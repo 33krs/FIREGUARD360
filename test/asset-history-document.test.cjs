@@ -299,3 +299,16 @@ test("asset history: words longer than the page are broken, wherever they are", 
 test("asset history: one that takes too long is given up", async () => {
   await assert.rejects(renderer({ timeLimit: 1 }).render(history()), failed);
 });
+
+// A baja recorded before bajas had a day and a reason has neither.
+test("asset history: a baja with no day nor reason is still printed", async () => {
+  const text = said(
+    await read(
+      history({
+        asset: { ...ASSET, state: "DE_BAJA" },
+        decommission: { day: null, reason: null },
+      }),
+    ),
+  );
+  includes(text, ["Estado: De baja", "No se registró cuándo ni por qué."]);
+});
