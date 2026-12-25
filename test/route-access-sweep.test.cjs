@@ -89,6 +89,7 @@ const CLOSED = [];
 const ENTRY_POINTS = [
   "cli/bootstrap-administrator.ts",
   "cli/create-organization.ts",
+  "cli/erase-account.ts",
   "main.ts",
 ];
 const ORGANIZATION = "api/v1/organizations/:organizationId";

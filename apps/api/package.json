@@ -6,7 +6,8 @@
     "build": "prisma generate && tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "bootstrap:administrator": "node dist/cli/bootstrap-administrator.js",
-    "create:organization": "node dist/cli/create-organization.js"
+    "create:organization": "node dist/cli/create-organization.js",
+    "erase:account": "node dist/cli/erase-account.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1184.0",

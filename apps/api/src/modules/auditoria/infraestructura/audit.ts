@@ -123,7 +123,8 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
     }
   | {
       action: "invitation.revoked";
-      actorAccountId: string;
+      /** Null when a server operator erased the invited email. */
+      actorAccountId: string | null;
       before: { expiresAt: string };
       after: { expiresAt: string };
     }

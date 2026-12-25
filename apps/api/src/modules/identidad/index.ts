@@ -1,5 +1,5 @@
 // The public interface of the identidad module.
-export { checkPassword } from "./aplicacion/login-service";
+export { checkPassword, forgetLoginAttempts } from "./aplicacion/login-service";
 export {
   AccessGuard,
   AuthenticatedRoute,

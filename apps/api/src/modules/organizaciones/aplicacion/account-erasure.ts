@@ -1,0 +1,98 @@
+import type { PrismaClient } from "../../../generated/prisma/client";
+import { normalizeEmail } from "../../../common/email";
+import { WAIT_LIMITS } from "../../../common/organization-scope";
+import { forgetLoginAttempts } from "../../identidad";
+import { ERASED_NAME } from "../dominio/person";
+import { expireInvitations } from "./pending-invitations";
+
+/** A membership still uses the account. */
+export class AccountStillBelongs extends Error {
+  constructor() {
+    super("That account still belongs to an organization");
+  }
+}
+
+/** No account and no invitation keeps the email. */
+export class NothingToErase extends Error {
+  constructor() {
+    super("Nothing keeps that email");
+  }
+}
+
+interface KeptInvitation {
+  id: string;
+  organizationId: string;
+  expiresAt: Date;
+  consumedAt: Date | null;
+}
+
+/**
+ * Erase an email for good: its account, with the password and the sessions, its
+ * count of failed logins, and the email in the invitations, which stay as
+ * history; the ones still pending are revoked. Refused while an organization
+ * uses the account. Only a server operator may call this, connected as the owner
+ * of the tables: it reaches every organization.
+ */
+export function eraseAccount(
+  db: PrismaClient,
+  email: string,
+): Promise<{ accountId: string | null; invitations: number }> {
+  const emailCanonical = normalizeEmail(email);
+  return db.$transaction(
+    async (tx) => {
+      // The order logging in takes its locks (attempts, then account) and
+      // accepting does (invitation, then account), so neither deadlocks here.
+      await forgetLoginAttempts(tx, emailCanonical);
+      const invitations = await tx.$queryRaw<KeptInvitation[]>`
+        SELECT id, "organizationId", "expiresAt", "consumedAt"
+        FROM "Invitation"
+        WHERE "emailCanonical" = ${emailCanonical}
+        ORDER BY id
+        FOR UPDATE
+      `;
+      const [account] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Account"
+        WHERE "emailCanonical" = ${emailCanonical}
+        FOR UPDATE
+      `;
+      if (!account && invitations.length === 0) throw new NothingToErase();
+      // The lock on the account holds back a new membership until the end.
+      if (
+        account &&
+        (await tx.user.findFirst({
+          where: { accountId: account.id },
+          select: { id: true },
+        }))
+      )
+        throw new AccountStillBelongs();
+      const [{ now }] = await tx.$queryRaw<
+        { now: Date }[]
+      >`SELECT clock_timestamp() AS now`;
+      const pending = invitations.filter(
+        ({ consumedAt, expiresAt }) => !consumedAt && expiresAt > now,
+      );
+      for (const organizationId of new Set(
+        pending.map((invitation) => invitation.organizationId),
+      ))
+        await expireInvitations(tx, {
+          organizationId,
+          revokedByAccountId: null,
+          now,
+          invitations: pending.filter(
+            (invitation) => invitation.organizationId === organizationId,
+          ),
+        });
+      await tx.invitation.updateMany({
+        where: { id: { in: invitations.map(({ id }) => id) } },
+        data: { emailCanonical: ERASED_NAME },
+      });
+      if (account) await tx.account.delete({ where: { id: account.id } });
+      return {
+        accountId: account?.id ?? null,
+        invitations: invitations.length,
+      };
+    },
+    // Read committed: what is read after a lock sees what its holder committed.
+    { isolationLevel: "ReadCommitted", ...WAIT_LIMITS },
+  );
+}

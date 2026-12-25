@@ -59,6 +59,7 @@ const PROBES = [
   ["People races", "people-races-probe.cjs", { limit: 120000 }],
   ["Person erasure", "person-erasure-probe.cjs"],
   ["Person erasure races", "person-erasure-races-probe.cjs"],
+  ["Account erasure", "account-erasure-probe.cjs"],
   ["Movements", "movement-probe.cjs", { limit: 120000 }],
   ["Movements database", "movement-database-probe.cjs"],
   ["Movements races", "movement-races-probe.cjs", { limit: 120000 }],

@@ -38,6 +38,11 @@ export {
   InvitationLimitReached,
 } from "./aplicacion/invitation-outbox";
 export {
+  AccountStillBelongs,
+  NothingToErase,
+  eraseAccount,
+} from "./aplicacion/account-erasure";
+export {
   CommitUnconfirmed,
   ProvisioningRejected,
   createOrganization,

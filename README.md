@@ -1538,6 +1538,20 @@ conexión; este comando no sustituye la autenticación de la aplicación.
 Las pruebas de terminal del comando requieren Python 3 y una plataforma con
 soporte de pseudoterminales POSIX.
 
+Quitar a un miembro no borra su cuenta. Para eliminarla a pedido de la persona,
+el operador ejecuta `corepack pnpm --filter @fireguard/api erase:account` en una
+terminal interactiva, con `DATABASE_URL`. El comando pide el correo y escribir
+`yes`, y **no se puede deshacer**. Elimina la cuenta, su contraseña, sus sesiones
+y el registro de intentos fallidos; en las invitaciones reemplaza el correo por
+«Persona eliminada» y revoca las que estaban pendientes. También sirve para un
+correo que fue invitado y nunca aceptó. Se niega mientras la cuenta pertenezca a
+alguna organización. No elimina el nombre ni el RUT del registro de personas,
+que elimina un `Administrador` desde la ficha de la persona.
+
+El comando muestra el identificador de la cuenta. Anótelo fuera de la base: si se
+restaura un respaldo anterior, la cuenta vuelve, y con ese identificador se
+encuentra su correo para eliminarla otra vez.
+
 Las sustituciones acotadas de `minimatch` mitigan GHSA-g3hv-75wg-m249. Usan una
 versión mayor fuera de los rangos declarados por sus dependientes: deben
 revisarse y retirarse cuando estos publiquen una versión compatible y corregida.

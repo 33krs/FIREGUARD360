@@ -8,6 +8,20 @@ import { createSession } from "./session-service";
 const DUMMY_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$AQEBAQEBAQEBAQEBAQEBAQ$aUXzGivoPCvcj2pkiAGHtFDW0gsvUJq609SG/LmNpH8";
 
+/** How the failed logins of an email are counted, without keeping it. */
+const identityOf = (canonicalEmail: string) =>
+  createHash("sha256").update(canonicalEmail).digest("hex");
+
+/** Forget the failed logins of an email that is being erased. */
+export async function forgetLoginAttempts(
+  tx: Prisma.TransactionClient,
+  canonicalEmail: string,
+): Promise<void> {
+  await tx.loginAttempt.deleteMany({
+    where: { identityHash: identityOf(canonicalEmail) },
+  });
+}
+
 /**
  * Checks a password under the lockout of its email and, when it is right, runs
  * onValid in the same transaction. Null means wrong credentials.
@@ -19,9 +33,7 @@ async function withPassword(
   onValid: (tx: Prisma.TransactionClient, accountId: string) => Promise<string>,
 ): Promise<string | null | "rate_limited"> {
   const canonicalEmail = normalizeEmail(email);
-  const identityHash = createHash("sha256")
-    .update(canonicalEmail)
-    .digest("hex");
+  const identityHash = identityOf(canonicalEmail);
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`
       INSERT INTO "LoginAttempt" ("identityHash") VALUES (${identityHash})
