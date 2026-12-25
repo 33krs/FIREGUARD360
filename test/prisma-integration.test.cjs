@@ -84,6 +84,7 @@ const PROBES = [
   // Waits out the shutdown limit.
   ["Shutdown", "shutdown-probe.cjs", { limit: 120000 }],
   ["Alerts inbox", "alerts-inbox-probe.cjs"],
+  ["Valuation", "valuation-probe.cjs"],
 ];
 
 /** Group, name and key of the starting list, as the query below joins them. */

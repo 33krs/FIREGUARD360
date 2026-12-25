@@ -77,6 +77,8 @@ const PERMISSIONS = [
   "PlanController.list: read",
   "PlanController.read: read",
   "PlanController.update: maintenance:manage",
+  "ValuationController.asset: read",
+  "ValuationController.inventory: read",
 ];
 const CLOSED = [];
 // These run on load, so they are not required and must not declare routes.
