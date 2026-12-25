@@ -949,14 +949,19 @@ cambia nada y no queda en la auditoría.
 
 Las columnas son las de la plantilla de importación, más `valor_actual_clp`, que
 dice «Sin datos» cuando falta alguno para calcularlo y queda vacío en un activo
-`DE_BAJA`. Los textos se guardan como texto, así que un nombre que empieza con
-`=` no se ejecuta como fórmula. Una fecha anterior a 1900, que Excel no tiene, va
-escrita como `DD/MM/AAAA`.
+`DE_BAJA`. Para volver a importar el archivo hay que quitar esa columna, que la
+importación no acepta. Los textos se guardan como texto, así que un nombre que
+empieza con `=` no se ejecuta como fórmula. Una fecha anterior al 1 de marzo de
+1900, que Excel no tiene bien, va escrita como `DD/MM/AAAA`.
+
+`write-excel-file` lleva un parche en `patches/`: sin él, un texto como
+`constructor` deja el archivo ilegible.
 
 | Respuesta | Causa                                                  |
 | --------- | ------------------------------------------------------ |
 | 400       | Parámetros que la lista no acepta, o `cursor`.         |
 | 403       | Sin sesión, o sin permiso para administrar inventario. |
+| 404       | Organización inexistente o ajena.                      |
 | 503       | Ya se está generando otra (con `Retry-After`).         |
 
 ### Alertas

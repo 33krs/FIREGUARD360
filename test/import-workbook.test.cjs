@@ -451,3 +451,11 @@ test("the reader sees nothing of the environment of the API", async () => {
   assert.match(source, /env: \{\},/);
   assert.match(source, /stdio: \["ignore", "ignore", "ignore", "ipc"\]/);
 });
+
+test("a text written is read back, whatever it says", async () => {
+  // What every JavaScript object already has a property called.
+  const names = ["constructor", "toString", "valueOf", "__proto__", "=1+1"];
+  const file = await workbooks().write([names, names]);
+  const [{ data }] = await readXlsxFile(file);
+  assert.deepEqual(data, [names, names]);
+});
