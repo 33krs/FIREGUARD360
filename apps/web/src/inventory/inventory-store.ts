@@ -51,7 +51,7 @@ export const assetEndKey = (organizationId: string, assetId: string) =>
 
 const address = (
   organizationId: string,
-  collection: Collection | "imports" | "labels" | "members",
+  collection: Collection | "exports" | "imports" | "labels" | "members",
   id?: string,
 ) => {
   const list = `/api/v1/organizations/${organizationId}/${collection}`;
@@ -529,6 +529,25 @@ export async function fetchTemplate(
     address(organizationId, "imports", "template"),
     {},
     XLSX_TYPE,
+  );
+}
+
+/** How long an export may take: a large inventory needs more than a read. */
+const EXPORT_MS = 90_000;
+
+/** The workbook with every asset of the filters, not only a page of them. */
+export async function fetchInventory(
+  client: QueryClient,
+  organizationId: string,
+  { account, filters }: { account: string; filters: AssetFilters },
+): Promise<Blob> {
+  await confirmAccount(client, account);
+  return madeFile(
+    client,
+    `${address(organizationId, "exports", "inventory")}${listQuery(filters)}`,
+    {},
+    XLSX_TYPE,
+    EXPORT_MS,
   );
 }
 

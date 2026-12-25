@@ -153,6 +153,10 @@ test("web: what is inside a cart is asked for by the cart, and the address never
     categoryId: "",
     placeId: "",
     state: "",
+    acquiredFrom: "",
+    acquiredTo: "",
+    expiresFrom: "",
+    expiresTo: "",
   });
   const CART_ID = "44444444-4444-4444-8444-444444444444";
   assert.equal(

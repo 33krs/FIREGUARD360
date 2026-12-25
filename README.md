@@ -1050,13 +1050,19 @@ direcciones siguientes parten de `/organizaciones/:organizationId`:
 La lista muestra 50 activos por vez, los más recientes primero, y «Cargar más»
 trae los siguientes. Se busca por código, nombre o número de serie, sin
 distinguir mayúsculas ni tildes, y se filtra por categoría, lugar (que incluye
-los lugares que contiene) y estado; sin filtro de estado no aparecen los
-activos `DE_BAJA`. Lo que se pide queda en la dirección, por ejemplo
+los lugares que contiene), estado y rangos de fecha de adquisición y de
+vencimiento; sin filtro de estado no aparecen los activos `DE_BAJA`. Lo que se pide queda en la dirección, por ejemplo
 `?buscar=pitón&categoria=…&lugar=…&estado=de-baja` (`operativo`,
-`en-mantencion` o `de-baja`), así que puede guardarse, compartirse y volver
+`en-mantencion` o `de-baja`), más `adquirido-desde`, `adquirido-hasta`,
+`vence-desde` y `vence-hasta` (`AAAA-MM-DD`), así que puede guardarse, compartirse y volver
 atrás. Lo que la dirección diga y no pueda pedirse, como un identificador
 inválido o un estado desconocido, se ignora; una búsqueda de más de 100
-caracteres o de más de 8 palabras distintas se avisa y no se envía.
+caracteres o de más de 8 palabras distintas, o un rango de fechas al revés, se
+avisa y no se envía.
+
+«Exportar a Excel» genera `inventario.xlsx` con todos los activos de la lista que
+se está viendo, con sus filtros y no solo los que se muestran. Aparece solo para
+quien administra el inventario.
 
 La lista de personas muestra a todas, también a las inactivas, que llevan la
 marca «Inactiva», y las busca por nombre o por RUT mientras se escribe, sin

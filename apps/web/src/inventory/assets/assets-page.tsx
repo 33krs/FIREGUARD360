@@ -15,12 +15,13 @@ import { AssetFilterForm } from "./asset-filters.tsx";
 import {
   addressOf,
   hasFilters,
+  filterProblems,
   readFilters,
-  searchProblem,
   type AssetFilters,
 } from "./asset-list.ts";
 import { LoadMore, retrying, summary } from "./asset-paging.tsx";
 import { AssetTable } from "./asset-table.tsx";
+import { InventoryExport } from "./inventory-export.tsx";
 import { LabelSelectionPanel } from "./label-selection.tsx";
 import { chosenOf, hasLabel } from "./labels.ts";
 
@@ -29,11 +30,12 @@ export function AssetsPage() {
   const { organization, canManage, paths } = useOrganization();
   const [params, setParams] = useSearchParams();
   const filters = readFilters(params);
-  // A search the API would refuse is said, and not asked.
-  const problem = searchProblem(filters.search);
+  // What the API would refuse is said, and not asked.
+  const problems = filterProblems(filters);
+  const refused = Object.keys(problems).length > 0;
   const assets = useInfiniteQuery({
     ...assetListQuery(organization.id, filters),
-    enabled: !problem,
+    enabled: !refused,
   });
   const categories = useQuery(categoriesQuery(organization.id));
   const places = useQuery(placesQuery(organization.id));
@@ -90,14 +92,14 @@ export function AssetsPage() {
         <>
           <AssetFilterForm
             filters={filters}
-            problem={problem}
+            problems={problems}
             categories={categories.data}
             places={places.data}
             clear={paths.assets}
             onSearch={search}
           />
           <LoadProblem queries={[categories, places]} />
-          {!problem &&
+          {!refused &&
             (rows ? (
               <>
                 <LoadProblem queries={[retrying(assets)]} />
@@ -106,6 +108,9 @@ export function AssetsPage() {
                     <p role="status" className="text-sm text-muted-foreground">
                       {summary(rows.length, assets.hasNextPage)}
                     </p>
+                    {canManage && (
+                      <InventoryExport key={shown} filters={filters} />
+                    )}
                     {choosing && (
                       <LabelSelectionPanel
                         assetIds={chosenOf(rows, marked).map(({ id }) => id)}

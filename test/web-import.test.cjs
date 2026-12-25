@@ -77,8 +77,13 @@ test("web import: the screen has its address in Spanish", async () => {
 });
 
 test("web import: the limits, the type and the name of the template are the API's", async () => {
-  const { MAX_SHEET_BYTES, MAX_SHEET_ROWS, TEMPLATE_FILE, XLSX_TYPE } =
-    await sheet();
+  const {
+    MAX_SHEET_BYTES,
+    MAX_SHEET_ROWS,
+    EXPORT_FILE,
+    TEMPLATE_FILE,
+    XLSX_TYPE,
+  } = await sheet();
   assert.equal(MAX_SHEET_BYTES, 2 * 1024 * 1024);
   assert.equal(MAX_SHEET_ROWS, 1000);
   assert.match(
@@ -88,7 +93,12 @@ test("web import: the limits, the type and the name of the template are the API'
   assert.match(apiSource("dominio/sheet.ts"), /MAX_ROWS = 1_000;/);
   const controller = apiSource("http/import-controller.ts");
   assert.ok(controller.includes(`filename="${TEMPLATE_FILE}"`));
-  assert.ok(controller.includes(`"${XLSX_TYPE}"`));
+  assert.ok(apiSource("http/xlsx.ts").includes(`"${XLSX_TYPE}"`));
+  assert.ok(
+    apiSource("http/export-controller.ts").includes(
+      `filename="${EXPORT_FILE}"`,
+    ),
+  );
 });
 
 test("web import: the template is asked for and taken only as a workbook", async (t) => {
@@ -111,6 +121,66 @@ test("web import: the template is asked for and taken only as a workbook", async
     error instanceof ApiError && error.status === status;
   await assert.rejects(fetchTemplate(client, ORG, asAna()), refused(200));
   await assert.rejects(fetchTemplate(client, ORG, asAna()), refused(403));
+});
+
+test("web export: every asset of the filters is asked for, and taken only as a workbook", async (t) => {
+  const { fetchInventory } = await store();
+  const { NO_FILTERS } =
+    await import("../apps/web/src/inventory/assets/asset-list.ts");
+  const { ApiError } = await http();
+  const replies = [
+    await workbook(),
+    new Response("<html>proxy</html>", {
+      status: 200,
+      headers: { "content-type": "text/html" },
+    }),
+  ];
+  const asked = server(t, () => replies.shift());
+  const client = await showingAna();
+  const ask = () =>
+    fetchInventory(client, ORG, {
+      account: "a-1",
+      filters: {
+        ...NO_FILTERS,
+        state: "DE_BAJA",
+        expiresTo: "2026-12-31",
+      },
+    });
+  assert.equal(await (await ask()).text(), "PK the workbook");
+  assert.equal(
+    asked[0].route,
+    `GET /api/v1/organizations/${ORG}/exports/inventory?state=DE_BAJA&expiresTo=2026-12-31`,
+  );
+  await assert.rejects(
+    ask(),
+    (error) => error instanceof ApiError && error.status === 200,
+  );
+});
+
+test("web export: a file that did not come says why", async () => {
+  const { exportProblem } = await messages();
+  const { ApiError } = await http();
+  const { NotSent } = await session();
+  const not = "No se generó el archivo";
+  const busy = /"(An export is already being made[^"]*)"/.exec(
+    apiSource("http/export-controller.ts"),
+  )[1];
+  assert.equal(
+    exportProblem(new ApiError(503, busy)),
+    `${not}: se está generando otro. Espere unos segundos e inténtelo de nuevo.`,
+  );
+  assert.doesNotMatch(exportProblem(new ApiError(503)), /generando otro/);
+  assert.equal(
+    exportProblem(new ApiError(400)),
+    `${not}: el servidor no aceptó los filtros.`,
+  );
+  assert.match(exportProblem(new ApiError(403)), /no tiene permiso/);
+  assert.equal(
+    exportProblem(new ApiError(404)),
+    `${not}: la organización ya no está disponible para su cuenta.`,
+  );
+  assert.match(exportProblem(new ApiError(null)), /No se pudo conectar/);
+  assert.equal(exportProblem(new NotSent()), `${not}: la sesión cambió.`);
 });
 
 test("web import: a review and an import send the file alone, in the field file, and may take minutes", async (t) => {

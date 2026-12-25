@@ -5,6 +5,7 @@ import { ApiError } from "../../api/http.ts";
 import { NotSent } from "../../session/session.ts";
 
 export const TEMPLATE_FILE = "plantilla-inventario.xlsx";
+export const EXPORT_FILE = "inventario.xlsx";
 export const XLSX_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 /** Declared on the form, so that the chooser offers workbooks. */
