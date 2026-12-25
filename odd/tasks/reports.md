@@ -26,7 +26,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, section "Semana 13" and tests, un
 
 ## Tasks
 
-- T1 (S2, S6.1, S7). API and web: current value of an asset and of the inventory. Route: inline. Status: done (`745b52a`, `86d699d`, `b32148e`); native review pending. Risk: item 2 (new routes read an organization's data).
+- T1 (S2, S6.1, S7). API and web: current value of an asset and of the inventory. Route: inline. Status: done (`745b52a`, `86d699d`, `b32148e`); native review approved. Risk: item 2 (new routes read an organization's data).
 - T2 (S1, S6.2, S6.3, S6.6, S6.7). Excel export and the date filters. Route: inline. Status: pending. Risk expected: item 5 (dependency).
 - T3 (S3, S6.4, S6.5, S6.7). PDF of what a person holds. Route: inline. Status: pending.
 - T4 (S4, S6.4, S6.5, S6.7). PDF of an asset's history. Route: inline. Status: pending.
@@ -39,3 +39,4 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md`, section "Semana 13" and tests, un
 - L4 (2026-12-25). CI failed on `main` after the alerts merge because the browser probes ran in UTC. Fixed apart, on `fix/browser-probes-santiago-time` (`f12a5c7`).
 - L5 (2026-12-25). Independent verification of T1: no blockers, no leak between organizations. Four advisories fixed in `b32148e`, three with a test seen failing first: half pesos rounded down, the old value shown after an edit, amounts that are not whole. The fourth, a load error shown for a retired asset, has no test. The verifier's boundaries probe was added. Then: 775 unit tests (1 skipped), 65 of 65 integration tests without the browser, and the inventory, asset end and valuation screens.
 - L6 (2026-12-25). User: "si, sube y abre PR", for `fix/browser-probes-santiago-time`: PR #125.
+- L7 (2026-12-25). Native review of T1 (`review-daeb8ba38661b927`, `2a59663..ba90b8f`, risk and reliability): granted, approved, acknowledged. One suggestion left for later: no test covers what the asset page shows when its value cannot be read. CI passed on PR #125.
