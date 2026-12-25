@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
+const { setTimeout: sleep } = require("node:timers/promises");
 const { newMember, answers, withApp } = require("./inventory-http.cjs");
 const { readSheet } = require("./pdf-labels.cjs");
 const root = process.env.RUNTIME_DIR;
@@ -141,18 +142,38 @@ const spaceless = (text) => text.replace(/\s/g, "");
       );
 
       // --- One at a time for an organization; another is not kept waiting.
-      const [first, second] = await Promise.all([ask(ana), ask(beto)]);
-      const [done, turned] =
-        first.status === 200 ? [first, second] : [second, first];
-      assert.equal(done.status, 200);
-      assert.equal(turned.status, 503);
-      assert.equal(turned.headers.get("retry-after"), "5");
-      const theirPerson = `/organizations/${theirs}/people/${stranger}/holdings/sheet`;
-      const [here, there] = await Promise.all([
-        ask(ana),
-        call("GET", theirPerson, { cookie: outsider.cookie }),
-      ]);
-      assert.deepEqual([here.status, there.status], [200, 200]);
+      // A lock on what a sheet reads holds the first one inside its request.
+      const waiting = async (count) => {
+        const deadline = Date.now() + 3000;
+        for (;;) {
+          const [{ found }] = await db.$queryRaw`
+            SELECT count(*)::int AS found FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock'
+          `;
+          if (found >= count) return;
+          assert.ok(Date.now() < deadline, `${found} of ${count} waited`);
+          await sleep(20);
+        }
+      };
+      const held = [];
+      await db.$transaction(
+        async (tx) => {
+          await tx.$executeRawUnsafe(
+            'LOCK TABLE "Assignment" IN ACCESS EXCLUSIVE MODE',
+          );
+          held.push(ask(ana));
+          await waiting(1);
+          const turned = await ask(beto);
+          assert.equal(turned.status, 503);
+          assert.equal(turned.headers.get("retry-after"), "5");
+          // Admitted, so it reaches the database and waits there too.
+          held.push(ask(stranger, outsider, theirs));
+          await waiting(2);
+        },
+        { timeout: 10000 },
+      );
+      for (const response of await Promise.all(held))
+        assert.equal(response.status, 200);
       // The place is given back, after an answer and after a refusal.
       assert.equal((await ask(randomUUID())).status, 404);
       assert.equal((await ask(ana)).status, 200);
