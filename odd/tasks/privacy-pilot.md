@@ -17,12 +17,13 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - S7. Approved design (L2): "Guía y planilla para M-01 a M-05. Las ejecutás vos, con teléfonos y bomberos reales."
 - S8. Assumptions for S2, not asked: an erased person is inactive, stays in the registry and on past movements as "Persona eliminada", and cannot be changed again. Erasing twice changes nothing.
 - S9. Assumptions for S3, not asked: the email is also taken out of the invitations, which stay as history, with the pending ones revoked; an email that was invited and never accepted is erased the same way; the failed logins counted for it are forgotten; the command keeps no record of the erasure itself in the database (revoking a pending invitation is audited as usual, without the email) and prints the account and invitation ids for the operator to keep outside it.
+- S10. Assumptions for S4, not asked: no IP address, device or email is kept; no screen or route shows the log; a session that expires is not a logout and accepting an invitation with a password is not a login; the records of an erased account stay until their 12 months.
 
 ## Tasks
 
 - T1 (S1, S2, S8). Erase a person's data: API, database and web. Route: inline. Status: done; `b6ba5f2` (API), `64a7532` (web), `9b96e14` (race probe), `b6d3773` (review fix). Risk: items 1 (irreversible erasure, migration) and 2 (new route).
 - T2 (S3, S9). Operator command to erase an account. Route: inline. Status: done; `342809a`, `abfc64f` (verification fixes), `d50beb6`, `78c54ff` (review follow-up). Risk: items 1 (irreversible deletion), 2 (credentials and sessions) and 4 (overlaps logins and acceptances).
-- T3 (S4). Access log. Status: pending.
+- T3 (S4, S10). Access log. Route: inline. Status: done; `5751e35`. Risk: items 1 (migration) and 2 (login and logout).
 - T4 (S5). Installable web. Status: pending.
 - T5 (S6). Deployment and backups. Status: pending.
 - T6 (S7). Manual test protocol. Status: pending.
@@ -42,3 +43,4 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L11 (2026-12-25). Left from that verification, accepted: a first login in flight can leave the hash of the email counted, as any login after the erasure does; an invitation another organization sends during the erasure keeps the email, as one sent just after would; if the commit is not confirmed, the ids are not printed; a session read in flight could answer a server error once. For T5: an invited-only email is found again by the invitation ids.
 - L12 (2026-12-25). The whole suite on `549d2cf`: 90 of 90 integration checks with the browser; 802 unit tests pass, 1 skipped. A first run stopped in the Web inventory browser probe, waiting for the message of a repeated category. The probe then passed alone and in the whole second run; the cause was not proven.
 - L13 (2026-12-25). Native review of T2 (`review-42dfa7c8b57348fa`, `e9e0705..2df1f70`; risk, resilience and reliability): granted, approved, acknowledged, four warnings. Fixed in `d50beb6`, seen failing first: an unconfirmed commit now shows the identifiers, which L11 had accepted losing. Added to the probe, passing as written: a former member with history invited through the real flow, and end of input at the confirmation. After that fix: 804 unit tests pass, 1 skipped, and the erasure probe passes; the whole suite last ran on `549d2cf`.
+- L14 (2026-12-25). T3 evidence, on `feat/access-log` from `beb0aa3`. The probe was seen failing for the missing table; it logs in and out over HTTP and starts the server's jobs. 804 unit tests pass, 1 skipped; the access log, login, session, acceptance, account erasure, row-level security and alerts job probes pass. The whole suite has not run on this branch.
