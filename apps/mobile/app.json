@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "FIREGUARD 360",
+    "slug": "fireguard360",
+    "version": "0.1.0",
+    "scheme": "fireguard360",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}

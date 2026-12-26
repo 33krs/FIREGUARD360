@@ -26,6 +26,9 @@ jobs:
       - run: pnpm architecture
       - run: pnpm test
       - run: pnpm --filter @fireguard/web build
+      - run: pnpm --filter @fireguard/mobile build
+        env:
+          EXPO_NO_TELEMETRY: "1"
       - name: Pull PostgreSQL test image
         run: |
           config="$(mktemp -d)"
