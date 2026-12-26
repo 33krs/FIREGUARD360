@@ -25,7 +25,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - T2 (S3, S9). Operator command to erase an account. Route: inline. Status: done; `342809a`, `abfc64f` (verification fixes), `d50beb6`, `78c54ff` (review follow-up). Risk: items 1 (irreversible deletion), 2 (credentials and sessions) and 4 (overlaps logins and acceptances).
 - T3 (S4, S10). Access log. Route: inline. Status: done; `5751e35`, `4862e59` (verification follow-up), and the review fix in L17. Risk: items 1 (migration) and 2 (login and logout).
 - T4 (S5). Installable web. Status: done; `b8a71d0`.
-- T5 (S6). Deployment and backups. Status: done; `10996ad`, `492c688` (verification fix), `3b06596` (review fixes), `95de695` (invitation page). Risk: items 1, 2, 5.
+- T5 (S6). Deployment and backups. Status: done; `10996ad`, `492c688` (verification fix), `3b06596` (review fixes), `95de695` (invitation page), `e34ba4b` (restore ends sessions). Risk: items 1, 2, 5.
 - T6 (S7). Manual test protocol. Status: guide written, `67e82f7`; the user runs the tests.
 
 ## Log
@@ -54,3 +54,4 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L22 (2026-12-25). T6 guide in `docs/manual-tests.md`, with the stale README line about the manifest removed. Its pass marks not in the plan are marked as proposed. Still pending: the whole suite with the browser.
 - L23 (2026-12-25). Native review of `0af9047..110c1e1` granted, approved and acknowledged: one warning and four suggestions, fixed in `3b06596` (seen failing first in the drill). Independent check of `3b06596`: cache headers and dump contents met. A snapshot made before `3b06596` would revive closed sessions; none exist, as no server has run this. It found that nobody could accept an invitation behind the proxy since `10996ad`, missed by the first verifier and the review.
 - L24 (2026-12-25). Fixed in `95de695`: the drill's check seen failing first, then passing; a one-off browser run behind the proxy accepted an invitation and signed in. No second independent verifier for this fix.
+- L25 (2026-12-25). Native review of `110c1e1..147fa44` granted, approved and acknowledged: both reviewers warned that restore relied only on how the backup was made. Fixed in `e34ba4b`: restore deletes sessions again, and the drill restores a backup that holds them (seen failing first).
