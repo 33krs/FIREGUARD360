@@ -1,4 +1,11 @@
+import {
+  canManageInventory,
+  canRecordInspections,
+  canRecordMovements,
+} from "@fireguard/shared";
 import type { Organization } from "../session/session.ts";
+
+export { canManageInventory, canRecordInspections, canRecordMovements };
 
 const ROLE_LABELS = new Map([
   ["Consulta", "Consulta"],
@@ -7,36 +14,11 @@ const ROLE_LABELS = new Map([
   ["Administrador", "Administrador"],
 ]);
 
-/** The roles the API grants `inventory:manage`; it decides, this only offers. */
-const INVENTORY_MANAGERS = new Set(["Administrador", "EncargadoMaterial"]);
-
-export const canManageInventory = (role: string) =>
-  INVENTORY_MANAGERS.has(role);
-
 /**
  * The roles the API grants `maintenance:manage`: plans, work orders and the
  * checklists of inspection. It decides, this only offers.
  */
-export const canManageMaintenance = (role: string) =>
-  INVENTORY_MANAGERS.has(role);
-
-/**
- * The roles the API grants `inspection:record`: whoever manages maintenance,
- * and the operator, who inspects without keeping the checklists. It decides,
- * this only offers.
- */
-export const canRecordInspections = (role: string) =>
-  INVENTORY_MANAGERS.has(role) || role === "Operador";
-
-/**
- * The roles the API grants `movement:record`: whoever manages the inventory,
- * and the operator, who records movements without editing. It decides, this
- * only offers.
- */
-const MOVEMENT_RECORDERS = new Set([...INVENTORY_MANAGERS, "Operador"]);
-
-export const canRecordMovements = (role: string) =>
-  MOVEMENT_RECORDERS.has(role);
+export const canManageMaintenance = (role: string) => canManageInventory(role);
 
 /**
  * Only the administrator may read the members (`users:manage`), so only they
