@@ -25,8 +25,8 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - T2 (S3, S9). Operator command to erase an account. Route: inline. Status: done; `342809a`, `abfc64f` (verification fixes), `d50beb6`, `78c54ff` (review follow-up). Risk: items 1 (irreversible deletion), 2 (credentials and sessions) and 4 (overlaps logins and acceptances).
 - T3 (S4, S10). Access log. Route: inline. Status: done; `5751e35`, `4862e59` (verification follow-up), and the review fix in L17. Risk: items 1 (migration) and 2 (login and logout).
 - T4 (S5). Installable web. Status: done; `b8a71d0`.
-- T5 (S6). Deployment and backups. Status: implemented, `10996ad`; verification pending. Risk: items 1, 2, 5.
-- T6 (S7). Manual test protocol. Status: pending.
+- T5 (S6). Deployment and backups. Status: done; `10996ad`, `492c688` (verification fix). Risk: items 1, 2, 5.
+- T6 (S7). Manual test protocol. Status: guide written, `67e82f7`; the user runs the tests.
 
 ## Log
 
@@ -50,3 +50,5 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L18 (2026-12-25). T4 on `feat/web-install`, inline, test seen failing first. Manifest, own placeholder icon (no brigade logo yet), links in the page, no service worker. The project's Chromium reports no installability error on the built web, and `no-manifest` without the link. 806 unit tests pass, 1 skipped. Installing on real phones is M-02 (T6). Risk: none.
 - L19 (2026-12-25). `a97d616` (lockout and logout, Risk: item 2) has had no independent verification; it goes with T5's. Native assessment of `0af9047..8718f30`: medium, under budget, not reviewed.
 - L20 (2026-12-25). T5 on `feat/pilot-deploy`, inline. Choices made within S6: one domain for web, API and photos (photos under `/fireguard-photos`, GET and HEAD only); restic to an S3-compatible storage of another provider, set at publication; daily, kept 30 days; a restore writes only onto an empty server; erasures are repeated by hand from ids kept outside. No runnable RED for these files: `deploy/drill.sh` is the functional check and passed (install, retention, loss, restore, refusal to overwrite, operator commands, native modules). The drill's first run found that an automatic address could take the proxy's fixed one; fixed with a separate range. 806 unit tests pass, 1 skipped. Not exercised: a real domain and certificate, a real off-server repository, mail sending.
+- L21 (2026-12-25). Independent verification of T5 and `a97d616`. S4 met. S6 not met: one blocker, a backup cut short left a lock that stopped pruning and could block a restore. Fixed in `492c688` with the advisories: an empty server is not backed up, a restore ends every session, a disguised path no longer reaches the storage, no orphan volumes, ignored settings copies, README steps. Each fix's drill check was seen failing first; a stopped backup was seen leaving its lock before and none after. Recheck of the blocker: resolved. Residual: after the backup container is recreated, a lock younger than 30 minutes delays a run by about an hour. Accepted: person erasure ids stay in the database until the operator copies them.
+- L22 (2026-12-25). T6 guide in `docs/manual-tests.md`, with the stale README line about the manifest removed. Its pass marks not in the plan are marked as proposed. Still pending: the whole suite with the browser.
