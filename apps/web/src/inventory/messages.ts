@@ -1,4 +1,9 @@
 // What a person is told when the inventory cannot be read or saved.
+import {
+  MOVEMENT_CONFLICTS,
+  NOT_A_CART_REASON,
+  NOT_CONTAINABLE_REASON,
+} from "@fireguard/shared";
 import { ApiError } from "../api/http.ts";
 import { serverProblem } from "../session/messages.ts";
 import { NotSent } from "../session/session.ts";
@@ -70,10 +75,6 @@ const RETIRED: SaveProblem = {
  * The conflicts of a cart and of what is inside it: their reasons are how the
  * API tells them apart (see the test that reads them from its source).
  */
-const NOT_A_CART_REASON =
-  "The asset cannot hold others: a cart is a Material Mayor asset in a place, not retired nor deleted";
-const NOT_CONTAINABLE_REASON =
-  "An asset of Material Mayor cannot be inside a cart";
 const CART_KEEPS_GROUP_REASON = "A cart with contents must stay Material Mayor";
 const CART_BAJA_REASON =
   "A cart with contents cannot be decommissioned until it is empty";
@@ -318,33 +319,6 @@ export function decommissionProblem(error: unknown): string {
       return `No se pudo registrar la baja. ${serverProblem(error)}`;
   }
 }
-
-/**
- * The conflicts of a movement: their reasons are how the API tells them apart
- * (see the test that reads them from its source). The two of a cart are the
- * ones of any asset put inside one.
- */
-const MOVEMENT_CONFLICTS: Record<string, string> = {
-  "Only an operative asset can be assigned":
-    "solo se puede asignar un activo operativo.",
-  "A cart cannot be assigned": "un carro no se asigna a una persona.",
-  "The asset is already assigned": "el activo ya está asignado.",
-  "An inactive person cannot receive material":
-    "esa persona está inactiva y no recibe material nuevo.",
-  "The asset is not assigned": "el activo no está asignado.",
-  "A decommissioned asset cannot be transferred":
-    "el activo está dado de baja.",
-  "An assigned asset cannot be transferred until it is returned":
-    "el activo está asignado. Devuélvalo antes de trasladarlo.",
-  "The asset is already there": "el activo ya está ahí.",
-  [NOT_A_CART_REASON]:
-    "el carro elegido no puede contener otros. Un carro es un activo de Material Mayor, en un lugar y sin baja.",
-  [NOT_CONTAINABLE_REASON]:
-    "un activo de Material Mayor no puede estar dentro de un carro.",
-  // Not one a form can cause: it makes an operation for each request.
-  "That operation was already used for another request":
-    "ese envío ya se usó para otra solicitud. Cierre el formulario y empiece de nuevo.",
-};
 
 const MOVEMENT_NAMES: Record<MovementKind, string> = {
   assignment: "la asignación",

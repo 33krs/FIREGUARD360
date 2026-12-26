@@ -1,9 +1,8 @@
 // What the list of assets is asked for: as the address says it, as the API takes
 // it, and what the API answers. Pure, like the rest of what can be tested apart.
-import { isRecord, listIn } from "../../api/answers.ts";
+import { readAssetPage, type AssetPage } from "@fireguard/shared";
 import { UUID } from "../identifier.ts";
 import { isCalendarDay } from "./asset-decommission.ts";
-import { isAsset, isContainer, type Asset, type Container } from "./asset.ts";
 
 /** The states of the address, in Spanish like the rest of it, and the API's. */
 const STATES = {
@@ -121,29 +120,6 @@ export function listQuery(filters: AssetFilters, cursor?: string): string {
   return query ? `?${query}` : "";
 }
 
-export interface AssetPage {
-  assets: Asset[];
-  /** The carts that hold some of them, to say where those are. */
-  containers: Container[];
-  /** Where the following page starts; null when this was the last. */
-  nextCursor: string | null;
-}
-
-/** A page, when the answer is one. */
-export function readAssetPage(body: unknown): AssetPage | undefined {
-  if (!isRecord(body)) return undefined;
-  const assets = listIn(body, "assets", isAsset);
-  const containers = listIn(body, "containers", isContainer);
-  const { nextCursor } = body;
-  const cursor =
-    nextCursor === null || (typeof nextCursor === "string" && nextCursor)
-      ? nextCursor
-      : undefined;
-  return assets && containers && cursor !== undefined
-    ? { assets, containers, nextCursor: cursor }
-    : undefined;
-}
-
 // The API's rules for a search, repeated because its refusal does not say what
 // was wrong: more than 100 characters or 8 different words, or characters the
 // database cannot hold.
@@ -185,3 +161,5 @@ export function filterProblems(filters: AssetFilters): FilterProblems {
     ...(expiresTo && expiresFrom > expiresTo && { expires: REVERSED }),
   };
 }
+
+export { readAssetPage, type AssetPage };

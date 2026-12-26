@@ -66,6 +66,13 @@ export async function endSession(
 /** Reads from the API as the signed-in person. */
 export type Ask = <Value>(path: string, read: Reader<Value>) => Promise<Value>;
 
+/** Records something in the API as the signed-in person. */
+export type Send = <Value>(
+  path: string,
+  body: object,
+  read: Reader<Value>,
+) => Promise<Value>;
+
 /** What the screens show, and the only way to change it. */
 export interface SessionController {
   /** Null while the kept token is being checked. */
@@ -76,6 +83,7 @@ export interface SessionController {
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   ask: Ask;
+  send: Send;
 }
 
 export function createSessionController(
@@ -104,6 +112,20 @@ export function createSessionController(
       checking = null;
     }));
 
+  async function withToken<Value>(run: (token: string) => Promise<Value>) {
+    const token = await store.read().catch(() => null);
+    try {
+      // No token is no session: the server would refuse.
+      if (!token) throw new ApiError(403);
+      return await run(token);
+    } catch (error) {
+      // Refused, perhaps because the session ended: that is then shown.
+      const refused = error instanceof ApiError && error.status === 403;
+      if (refused && session?.status === "signed-in") await checkAgain();
+      throw error;
+    }
+  }
+
   return {
     current: () => session,
     subscribe(listener) {
@@ -125,18 +147,9 @@ export function createSessionController(
       show(SIGNED_OUT);
       await endSession(api, store);
     },
-    async ask<Value>(path: string, read: Reader<Value>) {
-      const token = await store.read().catch(() => null);
-      try {
-        // No token is no session: the server would refuse.
-        if (!token) throw new ApiError(403);
-        return await api.get(token, path, read);
-      } catch (error) {
-        // Refused, perhaps because the session ended: that is then shown.
-        const refused = error instanceof ApiError && error.status === 403;
-        if (refused && session?.status === "signed-in") await checkAgain();
-        throw error;
-      }
-    },
+    ask: <Value>(path: string, read: Reader<Value>) =>
+      withToken((token) => api.get(token, path, read)),
+    send: <Value>(path: string, body: object, read: Reader<Value>) =>
+      withToken((token) => api.post(token, path, body, read)),
   };
 }

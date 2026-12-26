@@ -11,7 +11,7 @@ import {
   Req,
 } from "@nestjs/common";
 import type { PrismaClient } from "../../../generated/prisma/client";
-import { RequirePermission } from "../../identidad";
+import { AppMayChange, isFromApp, RequirePermission } from "../../identidad";
 import {
   assertTrustedOrigin,
   readJsonObject,
@@ -75,13 +75,15 @@ export class InspectionController {
    */
   @Post()
   @RequirePermission("inspection:record")
+  @AppMayChange()
   async record(
     @Body() body: unknown,
     @Req() request: OrganizationRequest,
     @Headers("content-type") contentType: string | undefined,
     @Headers("origin") origin: string | undefined,
+    @Headers("authorization") authorization?: string,
   ) {
-    assertTrustedOrigin(origin);
+    if (!isFromApp(authorization)) assertTrustedOrigin(origin);
     const who = changer(request);
     const fields = readJsonObject(contentType, body);
     try {

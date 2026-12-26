@@ -238,7 +238,11 @@ test("I-02: every route asks for the access listed for it", (t) => {
         )
         .map((method) => `${name}.${method}`),
     ),
-    ["LogoutController.logout"],
+    [
+      "LogoutController.logout",
+      "InspectionController.record",
+      "MovementController.record",
+    ],
   );
 
   const controller = (decorator) => {

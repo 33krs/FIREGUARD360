@@ -289,11 +289,19 @@ correo. El token se envía como `Authorization: Bearer <token>` y vence como la
 sesión de la web: tras 30 días sin uso o 90 desde el inicio. El token de la
 aplicación solo vale en `Authorization`, y el de la web solo en su cookie:
 ninguno entra por la otra vía. Con el de la aplicación se lee lo que la cuenta
-puede leer, y lo único que se puede cambiar es cerrar su propia sesión con
-`POST /api/v1/logout`: toda otra ruta con sesión que modifica datos responde
-403, se envíe o no un origen. Las rutas públicas, como iniciar sesión o aceptar
-una invitación, no miran el token. Si una solicitud trae un token en
-`Authorization`, la cookie no cuenta.
+puede leer, y solo se puede cambiar esto, sin origen que verificar:
+
+- cerrar su propia sesión, con `POST /api/v1/logout`;
+- registrar una asignación o una devolución (nunca un traslado), con
+  `POST /api/v1/organizations/:organizationId/assets/:assetId/movements`;
+- registrar una inspección, con
+  `POST /api/v1/organizations/:organizationId/maintenance/inspections`.
+
+Las dos últimas exigen además el permiso del rol, como en la web. Toda otra ruta
+con sesión que modifica datos responde 403 al token de la aplicación, se envíe o
+no un origen. Las rutas públicas, como iniciar sesión o aceptar una invitación,
+no miran el token. Si una solicitud trae un token en `Authorization`, la cookie
+no cuenta.
 
 Una ruta que exige sesión responde 403 cuando no hay una válida y 503 cuando no
 pudo comprobarla (por ejemplo, sin conexión a la base de datos); en ese caso la
@@ -1487,8 +1495,10 @@ invitación con sus archivos, y responde `index.html` en las demás direcciones,
 
 `apps/mobile` es la aplicación para iPhone y Android. Por ahora permite iniciar
 sesión, elegir la organización, escanear la etiqueta QR de un activo, ver su
-ficha (solo lectura) y cerrar la sesión. Fotos, movimientos y mantenciones se
-consultan en la web.
+ficha y, según el rol y el estado del activo, asignarlo a una persona, registrar
+su devolución e inspeccionarlo con la pauta de su categoría. Todo necesita
+conexión. Los traslados, las fotos, el historial y el resto de las mantenciones
+siguen en la web, igual que crear o editar fichas.
 
 La cámara se usa solo para leer etiquetas. De lo que lee, la aplicación toma
 únicamente el código del activo y lo consulta en su propio servidor: nunca abre
@@ -1502,9 +1512,10 @@ que el computador. En un iPhone, Expo exige además una cuenta gratuita de
 
 1. `corepack pnpm mobile:demo` levanta una base de datos descartable (necesita
    Docker), una cuenta de prueba en dos organizaciones, tres activos con sus
-   etiquetas y la API en el puerto 3000, abierta a la red local. Muestra el
-   correo, la contraseña y la ruta del PDF de etiquetas. Ctrl+C detiene todo y
-   borra los datos.
+   etiquetas, una persona a quien asignarlos, una pauta para inspeccionar el
+   equipo de respiración y la API en el puerto 3000, abierta a la red local.
+   Muestra el correo, la contraseña y la ruta del PDF de etiquetas. Ctrl+C
+   detiene todo y borra los datos.
 2. En otra terminal, `corepack pnpm --filter @fireguard/mobile start`. Para un
    iPhone, inicie antes la sesión de Expo una sola vez, con
    `corepack pnpm --filter @fireguard/mobile exec expo login`.

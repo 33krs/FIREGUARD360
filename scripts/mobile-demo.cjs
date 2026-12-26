@@ -1,6 +1,6 @@
 // Everything needed to try the phone app: a throwaway database with one account
-// in two organizations, a few assets with their labels to scan, and the API
-// listening on the local network.
+// in two organizations, a few assets with their labels to scan, someone to hand
+// them over to, a checklist to inspect with, and the API on the local network.
 // `corepack pnpm mobile:demo`; Ctrl+C stops it and discards the data.
 const { spawn, spawnSync } = require("node:child_process");
 const { randomBytes, randomInt } = require("node:crypto");
@@ -92,9 +92,9 @@ async function answers(server, interrupted) {
 async function addAssets(password, file) {
   const base = `http://127.0.0.1:${PORT}/api/v1`;
   let cookie;
-  async function call(address, body) {
+  async function call(address, body, method = body ? "POST" : "GET") {
     const response = await globalThis.fetch(base + address, {
-      method: body ? "POST" : "GET",
+      method,
       headers: {
         ...(body && { "content-type": "application/json", origin: ORIGIN }),
         ...(cookie && { cookie }),
@@ -105,7 +105,8 @@ async function addAssets(password, file) {
       throw new Error(`The demo data failed: ${address} ${response.status}`);
     return response;
   }
-  const json = async (address, body) => (await call(address, body)).json();
+  const json = async (address, body, method) =>
+    (await call(address, body, method)).json();
 
   const signedIn = await call("/login", { email: EMAIL, password });
   cookie = signedIn.headers.getSetCookie()[0].split(";")[0];
@@ -138,10 +139,11 @@ async function addAssets(password, file) {
     categoryId: await category("MaterialMenor", "Pitones de demostración"),
     containerId: cart,
   });
+  const sets = await category("EppEra", "ERA de demostración");
   const breathing = await asset({
     code: "ERA-01",
     name: "Equipo de respiración",
-    categoryId: await category("EppEra", "ERA de demostración"),
+    categoryId: sets,
     placeId: shelf,
     brand: "Marca de prueba",
     model: "M-200",
@@ -152,6 +154,21 @@ async function addAssets(password, file) {
     usefulLifeMonths: 120,
     residualValue: 100_000,
   });
+
+  await json(`${at}/people`, {
+    name: "Persona de demostración",
+    rut: "11111111-1",
+  });
+  await json(
+    `${at}/maintenance/checklists/${sets}`,
+    {
+      items: [
+        { text: "Máscara sin grietas", critical: true },
+        { text: "Correas en buen estado", critical: false },
+      ],
+    },
+    "PUT",
+  );
 
   const labels = await call(`${at}/labels`, {
     size: 5,
