@@ -32,8 +32,14 @@ export function useAssetRead<Value>(load: Load<Value>) {
     { value: Value } | { problem: string } | null
   >(null);
   const [attempt, setAttempt] = useState(0);
-  // Read again on coming back: what was recorded meanwhile has to show.
+  // Read again on coming back: what was recorded meanwhile has to show. What was
+  // read before leaving is dropped, so that it is not offered as current.
   const focused = useIsFocused();
+  const [wasFocused, setWasFocused] = useState(focused);
+  if (focused !== wasFocused) {
+    setWasFocused(focused);
+    if (focused) setRead(null);
+  }
 
   useEffect(() => {
     if (!focused) return;
