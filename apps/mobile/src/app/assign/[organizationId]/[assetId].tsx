@@ -105,7 +105,7 @@ function AssignForm({
       />
       <TextField
         label="Fecha de devolución"
-        hint="Opcional, como día-mes-año (31-12-2027). No puede ser anterior a hoy."
+        hint="Opcional, en formato DD-MM-AAAA. No puede ser anterior a hoy."
         keyboardType="numbers-and-punctuation"
         error={errors.dueOn}
         value={dueOn}
