@@ -193,6 +193,42 @@ const routes = (app) =>
         );
       assert.deepEqual(await recorded(), [2, 1]);
 
+      // Nor by another spelling or type of the kind.
+      for (const kind of [
+        "Transfer",
+        " transfer",
+        ["transfer"],
+        ["return"],
+        null,
+      ])
+        assert.equal(
+          (
+            await call("POST", movements, {
+              ...app,
+              body: { ...transfer, kind },
+            })
+          ).status,
+          403,
+          JSON.stringify(kind),
+        );
+      // What is not the app's token does not excuse the web from its origin.
+      for (const authorization of ["Basic dXNlcjpwYXNz", "Bearer", "Bearer no"])
+        for (const [address, body] of changes) {
+          const who = { cookie: member.cookie, origin: "", authorization };
+          const refused = await call("POST", address, { ...who, body });
+          assert.equal(refused.status, 403, authorization);
+        }
+      // Sent many times at once, it is recorded once.
+      const once = { ...handover, operationId: randomUUID() };
+      const raced = await Promise.all(
+        Array.from({ length: 5 }, async () => {
+          const answer = await call("POST", movements, { ...app, body: once });
+          return answer.status;
+        }),
+      );
+      assert.deepEqual(raced.sort(), [200, 200, 200, 200, 201]);
+      assert.deepEqual(await recorded(), [3, 1]);
+
       // Neither kind of token goes in by the other's way, prefix or no prefix.
       const webToken = member.cookie.slice("session=".length);
       for (const who of [
