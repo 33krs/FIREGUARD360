@@ -21,6 +21,7 @@ const root = process.env.RUNTIME_DIR;
 const load = (file) => require(path.join(root, file));
 const { createDatabaseClient } = load("common/database.js");
 const { assetSearchKey } = load("modules/inventario/dominio/asset-list.js");
+const { calendarDayIn } = load("modules/mantenciones/dominio/dates.js");
 
 const spaceless = (text) => text.replace(/\s/g, "");
 const written = (date) =>
@@ -174,7 +175,8 @@ const written = (date) =>
         })
       ).order;
       await post(`/maintenance/orders/${mistake}/cancel`, {}, 200);
-      const today = new Date().toISOString().slice(0, 10);
+      // The API's day: UTC's is already tomorrow late in the evening in Chile.
+      const today = calendarDayIn(new Date());
       const open = await db.workOrder.findFirst({
         where: { assetId: hose, status: "ABIERTA" },
       });
