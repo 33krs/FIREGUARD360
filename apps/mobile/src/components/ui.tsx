@@ -86,6 +86,8 @@ export const styles = StyleSheet.create({
     borderWidth: 1,
   },
   dimmed: { opacity: 0.6 },
+  paragraph: { color: colors.text, fontSize: 15 },
+  problem: { color: colors.accent, fontSize: 15 },
   title: { ...title, color: colors.surface },
   quietTitle: { ...title, color: colors.text },
 });

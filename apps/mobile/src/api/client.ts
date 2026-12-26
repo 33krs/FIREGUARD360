@@ -6,11 +6,14 @@ const TIMEOUT_MS = 20_000;
 /** No usable answer from the API. A null status means no answer at all. */
 export class ApiError extends Error {
   status: number | null;
+  /** Why the API refused, by the message it gave, when it gave one. */
+  reason: string | undefined;
 
-  constructor(status: number | null) {
+  constructor(status: number | null, reason?: string) {
     super(status === null ? "No answer from the API" : `HTTP ${status}`);
     this.name = "ApiError";
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -24,6 +27,12 @@ export interface Client {
   readSession(token: string): Promise<SessionAnswer | null>;
   signOut(token: string): Promise<void>;
   get<Value>(token: string, path: string, read: Reader<Value>): Promise<Value>;
+  post<Value>(
+    token: string,
+    path: string,
+    body: object,
+    read: Reader<Value>,
+  ): Promise<Value>;
 }
 
 export interface ClientOptions {
@@ -32,6 +41,14 @@ export interface ClientOptions {
 }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+function refusal(status: number, body: unknown) {
+  const message = (body as { message?: unknown } | undefined)?.message;
+  return new ApiError(
+    status,
+    typeof message === "string" ? message : undefined,
+  );
+}
 
 export function createClient(
   base: string,
@@ -87,6 +104,22 @@ export function createClient(
       const { status, body } = await request(path, { headers: bearer(token) });
       const value = status === 200 ? read(body) : undefined;
       if (value === undefined) throw new ApiError(status);
+      return value;
+    },
+    async post<Value>(
+      token: string,
+      path: string,
+      sent: object,
+      read: Reader<Value>,
+    ) {
+      const { status, body } = await request(path, {
+        method: "POST",
+        headers: { ...bearer(token), "content-type": "application/json" },
+        body: JSON.stringify(sent),
+      });
+      // 201, or 200 when a retry finds what was already recorded.
+      const value = status === 200 || status === 201 ? read(body) : undefined;
+      if (value === undefined) throw refusal(status, body);
       return value;
     },
     async signOut(token) {

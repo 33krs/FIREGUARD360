@@ -43,6 +43,18 @@ function Screens() {
           name="assets/[organizationId]/[assetId]"
           options={{ title: "Activo" }}
         />
+        <Stack.Screen
+          name="assign/[organizationId]/[assetId]"
+          options={{ title: "Asignar" }}
+        />
+        <Stack.Screen
+          name="return/[organizationId]/[assetId]"
+          options={{ title: "Devolver" }}
+        />
+        <Stack.Screen
+          name="inspect/[organizationId]/[assetId]"
+          options={{ title: "Inspeccionar" }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ title: "FIREGUARD 360" }} />

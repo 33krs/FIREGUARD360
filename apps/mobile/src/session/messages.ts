@@ -1,3 +1,8 @@
+import {
+  INSPECTION_CONFLICTS,
+  MOVEMENT_CONFLICTS,
+  type MovementKind,
+} from "@fireguard/shared";
 import { ApiError } from "../api/client.ts";
 
 export const UNREACHABLE =
@@ -46,3 +51,92 @@ export const scanProblem = (error: unknown) =>
 /** Why the sheet of an asset could not be shown. */
 export const sheetProblem = (error: unknown) =>
   statusOf(error) === 404 ? "No se encontró el activo." : serverProblem(error);
+
+/** How a change is told when it was not made, or may not have been. */
+interface Wording {
+  /** What was not done, said first. */
+  failed: string;
+  /** What may have been done, after "No se pudo confirmar que". */
+  maybe: string;
+  /** Said after an answer that never came, as sending again records once. */
+  advice: string;
+  unable: string;
+  missing: string;
+  refused: string;
+  /** What the account may not do. */
+  forbidden: string;
+  conflicts: Readonly<Record<string, string>>;
+  changed: string;
+}
+
+/** Worded as the web words it. */
+function changeProblem(error: unknown, wording: Wording): string {
+  const { failed, maybe, advice, unable } = wording;
+  const status = statusOf(error);
+  // Only a refusal says that nothing was recorded.
+  if (status === null || status < 400 || status >= 500)
+    return `No se pudo confirmar que ${maybe}. ${serverProblem(error)} ${advice}`;
+  switch (status) {
+    case 400:
+      return `${failed}: ${wording.refused}`;
+    // Also what the API answers when it cannot look the membership up.
+    case 403:
+      return `${failed}: su cuenta no tiene permiso para ${wording.forbidden}. Puede que su rol haya cambiado; si cree que es un error, inténtelo de nuevo.`;
+    case 404:
+      return `${failed}: ${wording.missing}`;
+    case 409: {
+      const reason = error instanceof ApiError ? (error.reason ?? "") : "";
+      return `${failed}: ${
+        Object.hasOwn(wording.conflicts, reason)
+          ? wording.conflicts[reason]
+          : wording.changed
+      }`;
+    }
+    default:
+      return `${unable}. ${serverProblem(error)}`;
+  }
+}
+
+/** Why an assignment or a return was not recorded. */
+export function movementProblem(
+  error: unknown,
+  kind: Exclude<MovementKind, "transfer">,
+): string {
+  const assignment = kind === "assignment";
+  const thing = assignment ? "la asignación" : "la devolución";
+  const sent = "el servidor no aceptó los datos. Revíselos";
+  return changeProblem(error, {
+    failed: `No se registró ${thing}`,
+    maybe: `se registró ${thing}`,
+    advice:
+      "Puede enviarlo de nuevo sin cambiar nada: no se registrará dos veces.",
+    unable: `No se pudo registrar ${thing}`,
+    missing: assignment
+      ? "el activo o la persona ya no existe."
+      : "el activo, el lugar o el carro ya no existe.",
+    // The day it is due is counted by the server on its own clock.
+    refused: assignment
+      ? `${sent}, y que la fecha de devolución no sea anterior a hoy, e inténtelo de nuevo.`
+      : `${sent} e inténtelo de nuevo.`,
+    forbidden: "registrar movimientos",
+    conflicts: MOVEMENT_CONFLICTS,
+    changed:
+      "el activo cambió mientras tanto. Revise su ficha e inténtelo de nuevo.",
+  });
+}
+
+/** Why an inspection was not recorded. */
+export const inspectionProblem = (error: unknown) =>
+  changeProblem(error, {
+    failed: "No se registró la inspección",
+    maybe: "se registró la inspección",
+    advice:
+      "Puede enviarla de nuevo sin cambiar nada: no se registrará dos veces.",
+    unable: "No se pudo registrar la inspección",
+    missing: "el activo ya no existe.",
+    refused:
+      "el servidor no aceptó los datos. Revise los campos e inténtelo de nuevo.",
+    forbidden: "hacer cambios",
+    conflicts: INSPECTION_CONFLICTS,
+    changed: "el servidor la rechazó. Vuelva a la ficha e inténtelo de nuevo.",
+  });

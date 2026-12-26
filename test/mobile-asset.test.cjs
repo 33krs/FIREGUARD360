@@ -252,6 +252,7 @@ const answers = (changes, more = {}) => ({
   [`${BASE}/assets/${ASSET}/valuation`]: {
     valuation: { currentValue: 84000 },
   },
+  [`${BASE}/assets/${ASSET}/movements`]: { holder: null, movements: [] },
   ...more,
 });
 
@@ -282,6 +283,7 @@ test("the sheet of an asset reads as on the web", async () => {
     [
       ["Código", "H-01"],
       ["Estado", "Operativo"],
+      ["Asignación", "No está asignado a nadie."],
       ["Categoría", "Hachas (Material Menor)"],
       ["Lugar", "Cuartel > Estante 3"],
       ["Marca", "Acme"],

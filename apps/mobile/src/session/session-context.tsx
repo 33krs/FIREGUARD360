@@ -31,6 +31,7 @@ interface SessionValue {
   signIn: SessionController["signIn"];
   signOut: SessionController["signOut"];
   ask: SessionController["ask"];
+  send: SessionController["send"];
   retry(): void;
 }
 
@@ -68,6 +69,7 @@ function Sessions({
     signIn: controller.signIn,
     signOut: controller.signOut,
     ask: controller.ask,
+    send: controller.send,
     retry: () => void controller.open(),
   };
   return <SessionContext value={value}>{children}</SessionContext>;
