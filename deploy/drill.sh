@@ -62,6 +62,15 @@ check_server() {
     fail "the page may be reused without asking"
   code=$(curl -ks -o /dev/null -w '%{http_code}' "$origin/assets/gone-abc.js")
   [ "$code" = 404 ] || fail "a missing script answered $code"
+  script=$(curl -ksf "$origin/organizaciones" | grep -o '/assets/[^"]*\.js' |
+    head -n 1)
+  curl -ksf -o /dev/null "$origin$script" || fail "no script for the web"
+  # The API serves the invitation page, whose files sit beside it.
+  for file in invitacion:text/html invitacion.js:text/javascript \
+    invitacion.css:text/css; do
+    curl -ksI "$origin/${file%:*}" |
+      grep -qi "^content-type: ${file#*:}" || fail "${file%:*} is not the API's"
+  done
   curl -ksf "$origin/manifest.webmanifest" | grep -q standalone ||
     fail "no manifest"
   # A wrong login reaches the database as the API's restricted user.
@@ -96,10 +105,14 @@ curl -ks --path-as-is \
   grep -q 'id="root"' || fail "a disguised path reached the storage"
 sql 'INSERT INTO "Organization" ("id", "name") VALUES (gen_random_uuid(), '\''Drill company'\'')' >/dev/null
 photo put >/dev/null
-sql 'WITH account AS (INSERT INTO "Account" ("id", "emailCanonical")
-  VALUES (gen_random_uuid(), '\''drill@example.cl'\'') RETURNING "id")
-  INSERT INTO "Session" ("id", "accountId", "tokenHash")
-  SELECT gen_random_uuid(), "id", '\''drill-session'\'' FROM account' >/dev/null
+password='the drill password'
+hash=$(compose exec -T api node -e 'require("@node-rs/argon2")
+  .hash(process.argv[1]).then((hash) => process.stdout.write(hash))' "$password")
+sql "WITH account AS (
+    INSERT INTO \"Account\" (\"id\", \"emailCanonical\", \"passwordHash\")
+    VALUES (gen_random_uuid(), 'drill@example.cl', '$hash') RETURNING \"id\")
+  INSERT INTO \"Session\" (\"id\", \"accountId\", \"tokenHash\")
+  SELECT gen_random_uuid(), \"id\", 'drill-session' FROM account" >/dev/null
 check_data
 
 step "backing up, and dropping what is older than 30 days"
@@ -141,6 +154,10 @@ check_data
 [ "$(sql 'SELECT count(*) FROM "Account"')" = 1 ] || fail "no account"
 [ "$(sql 'SELECT count(*) FROM "Session"')" = 0 ] ||
   fail "a session of before the restore still works"
+code=$(curl -ks -o /dev/null -w '%{http_code}' "$origin/api/v1/login" \
+  -H "Origin: $origin" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"drill@example.cl\",\"password\":\"$password\"}")
+case $code in 2??) ;; *) fail "nobody can sign in: $code" ;; esac
 
 step "finding the operator's commands"
 for command in create-organization bootstrap-administrator erase-account; do

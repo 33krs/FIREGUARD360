@@ -1462,8 +1462,8 @@ está en otra dirección, indíquela con `API_PROXY_TARGET`, por ejemplo
 
 `corepack pnpm --filter @fireguard/web build` genera los archivos estáticos en
 `apps/web/dist`. En producción, Caddy los sirve en la raíz del dominio de
-`APP_PUBLIC_URL`, reenvía a la API lo que empieza por `/api` o `/invitacion` y
-responde `index.html` en las demás direcciones, como `/ingresar`,
+`APP_PUBLIC_URL`, reenvía a la API lo que empieza por `/api` y la página de
+invitación con sus archivos, y responde `index.html` en las demás direcciones, como `/ingresar`,
 `/organizaciones` o `/q/{token}`, que es la que llevan las etiquetas (ver
 [Despliegue del piloto](#despliegue-del-piloto)).
 

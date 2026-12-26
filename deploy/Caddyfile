@@ -3,7 +3,8 @@
 {$DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000"
 
-	@api path /api/* /invitacion /invitacion/*
+	# The invitation page asks for its script and style beside its own address.
+	@api path /api/* /invitacion /invitacion.js /invitacion.css /invitacion/*
 	handle @api {
 		reverse_proxy api:3000
 	}
@@ -23,6 +24,7 @@
 	handle /assets/* {
 		root * /srv
 		header X-Content-Type-Options nosniff
+		header X-Frame-Options DENY
 		file_server
 	}
 
