@@ -68,6 +68,7 @@ const options = { isolationLevel: "ReadCommitted" as const, ...WAIT_LIMITS };
 
 const SELECT = {
   id: true,
+  operationId: true,
   kind: true,
   assetId: true,
   personId: true,
@@ -83,6 +84,7 @@ const SELECT = {
 
 interface Row {
   id: string;
+  operationId: string;
   kind: StoredKind;
   assetId: string;
   personId: string | null;
@@ -99,6 +101,8 @@ interface Row {
 /** A movement as the API answers it: never the account that recorded it. */
 export interface MovementView {
   id: string;
+  /** What one done without signal names as the last the phone knew. */
+  operationId: string;
   kind: MovementKind;
   assetId: string;
   /** Who held the asset: the person of an assignment, and of the return of it. */
@@ -121,6 +125,7 @@ function view(row: Row, personId: string | null = row.personId): MovementView {
   const moved = row.kind !== STORED_KINDS.assignment;
   return {
     id: row.id,
+    operationId: row.operationId,
     kind: KIND_NAMES[row.kind],
     assetId: row.assetId,
     personId,
@@ -432,9 +437,9 @@ export async function recordMovement(
           recorded: false,
         };
       }
-      // One refused and kept for review is never applied later.
-      if (doneAt !== null)
-        await assertNotRefusedBefore(tx, request.operationId);
+      // One refused and kept for review is never applied later, however it
+      // is sent.
+      await assertNotRefusedBefore(tx, request.operationId);
       // Only a new movement needs a due day that is not behind us: a retry of
       // one recorded yesterday asks for what it asked for.
       if (isPastDue(request, today)) throw new InvalidMovement();

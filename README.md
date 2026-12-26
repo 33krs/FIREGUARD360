@@ -579,7 +579,8 @@ con el mismo `operationId` registran un solo movimiento.
 no, y `movements` trae todos los movimientos, del más reciente al más antiguo.
 `GET people/:personId/holdings` responde `{ "holdings": [...] }`, lo que la
 persona tiene asignado ahora (`assetId`, `code`, `name`, `since` y `dueOn`). Las
-dos llevan `Cache-Control: no-store`. Un movimiento responde `id`, `kind`,
+dos llevan `Cache-Control: no-store`. Un movimiento responde `id`, `operationId`
+(el que envió quien lo registró), `kind`,
 `assetId`, `personId`, `from` y `to` (cada uno `{ placeId, containerId }` o
 `null`), `dueOn`, `note` y `recordedAt`.
 
@@ -610,11 +611,17 @@ comparan relojes, solo cuál fue el último.
 Lo que se hizo sin señal y el estado de las cosas rechaza (409, o 404 cuando lo
 que nombra ya no está) no se pierde: se guarda para quien gestiona el
 inventario, con lo pedido, quién, cuándo ocurrió y por qué no, y la respuesta lo
-dice con `"kept": true`. No cambia nada más. Reenviarlo responde el mismo motivo
-y queda guardado una sola vez, aunque para entonces pudiera aplicarse. No se
+dice con `"kept": true`. No cambia nada más. Reenviarlo, también sin
+`secondsAgo`, responde el mismo motivo y queda guardado una sola vez, aunque
+para entonces pudiera aplicarse. No se
 guarda lo que no se puede leer (400), lo que la cuenta no puede hacer (403) ni
-lo rechazado al registrar en línea. En una inspección, `items` lleva el texto de
-cada ítem que mostró la app, para que se entienda aunque la pauta haya cambiado.
+lo rechazado al registrar en línea.
+
+Una inspección hecha sin señal lleva además `items`, el texto de cada ítem que
+mostró la app, en su orden (400 sin él). Si no son los de la pauta que tiene el
+activo cuando llega, porque se reemplazó o porque el activo cambió de categoría,
+se rechaza como pauta cambiada (`checklist_changed`), aunque la versión
+coincida.
 
 Con `inventory:manage` (`Administrador` y `EncargadoMaterial`):
 

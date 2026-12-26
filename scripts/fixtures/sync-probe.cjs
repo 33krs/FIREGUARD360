@@ -182,7 +182,7 @@ const dayAgo = (days) =>
         results: [{ answer: "CUMPLE" }],
         ...changes,
       });
-      const old = inspected({ secondsAgo: 2 * DAY });
+      const old = inspected({ secondsAgo: 2 * DAY, items: ["Sin daños"] });
       const answer = await send(inspections, old);
       assert.equal(answer.status, 201);
       const { inspection } = await answer.json();
@@ -369,6 +369,87 @@ const dayAgo = (days) =>
         { ...stranger, body: {} },
       );
       assert.equal(foreign.status, 404);
+
+      // The phone learns from the history which movement was the last, even one
+      // another recorded, and says it in `after`.
+      const cord = await newAsset("SYNC-5");
+      await make("POST", movementsOf(cord), handover());
+      const known = await (
+        await call("GET", `${at}${movementsOf(cord)}`, app)
+      ).json();
+      const [last] = known.movements;
+      const returned = await send(
+        movementsOf(cord),
+        takenBack({ secondsAgo: 30, after: last.operationId }),
+      );
+      assert.equal(returned.status, 201);
+
+      // Refused and kept, it is not applied even if it arrives as sent at once.
+      const rope = await newAsset("SYNC-6");
+      const first = handover();
+      await make("POST", movementsOf(rope), first);
+      const late = handover({ secondsAgo: 60, after: first.operationId });
+      assert.equal((await send(movementsOf(rope), late)).status, 409);
+      await make("POST", movementsOf(rope), takenBack());
+      const { operationId, kind, personId } = late;
+      const online = await send(movementsOf(rope), {
+        operationId,
+        kind,
+        personId,
+      });
+      assert.equal(online.status, 409);
+      assert.equal((await online.json()).kept, true);
+      assert.equal((await read(movementsOf(rope))).movements.length, 2);
+
+      // An asset that changed category meanwhile has another checklist, which
+      // may have the same version and as many items.
+      const categoryWith = async (name, ...texts) => {
+        const made = await make("POST", "/categories", {
+          group: "EppEra",
+          name,
+        });
+        await make("PUT", `/maintenance/checklists/${made.category.id}`, {
+          items: texts.map((text) => ({ text, critical: false })),
+        });
+        return made.category;
+      };
+      const harness = await categoryWith("Arneses", "Sin cortes");
+      const others = [
+        await categoryWith("Mangueras", "Seca"),
+        await categoryWith("Escalas", "Recta", "Sin óxido"),
+      ];
+      for (const [index, next] of others.entries()) {
+        const moved = await newAsset(`SYNC-7${index}`);
+        const patch = (categoryId) =>
+          make("PATCH", `/assets/${moved.id}`, { categoryId });
+        await patch(harness.id);
+        const queued = {
+          operationId: randomUUID(),
+          assetId: moved.id,
+          version: 1,
+          results: [{ answer: "CUMPLE" }],
+          items: ["Sin cortes"],
+          secondsAgo: HOUR,
+        };
+        await patch(next.id);
+        const answered = await send(inspections, queued);
+        assert.equal(answered.status, 409);
+        assert.equal((await answered.json()).kept, true);
+        assert.equal(
+          await db.inspection.count({
+            where: { organizationId: organization.id, assetId: moved.id },
+          }),
+          0,
+        );
+      }
+      // A queued one says which items it answered.
+      for (const items of [undefined, "Sin daños", [1], []]) {
+        const unsaid = await send(
+          inspections,
+          inspected({ items, secondsAgo: 1 }),
+        );
+        assert.equal(unsaid.status, 400, JSON.stringify(items));
+      }
     });
     process.exitCode = 0;
   } finally {

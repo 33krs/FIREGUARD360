@@ -220,6 +220,7 @@ test("assigning an asset records the movement and the assignment, and leaves the
     recorded: true,
     movement: {
       id: "new-1",
+      operationId: OP,
       kind: "assignment",
       assetId: "a1",
       personId: ANA,
@@ -444,6 +445,7 @@ test("a return closes the assignment and sends the asset where it is asked", asy
       from: { placeId: BAY, containerId: null },
       to: { placeId: YARD, containerId: null },
       dueOn: null,
+      operationId: OP2,
       note: "Sin novedad",
       recordedAt: "2026-12-04T15:00:01.000Z",
     },
@@ -555,6 +557,7 @@ test("a transfer moves the asset by the one function and records where from and 
   );
   assert.deepEqual(plain(answered.movement), {
     id: "new-1",
+    operationId: OP,
     kind: "transfer",
     assetId: "a1",
     personId: null,
@@ -808,6 +811,7 @@ test("the history of an asset says who holds it and what was done, newest first"
   // Every field a movement answers, and not the account that recorded it.
   assert.deepEqual(answered.movements[1], {
     id: "m2",
+    operationId: "m2",
     kind: "return",
     assetId: "a1",
     personId: ANA,

@@ -80,6 +80,24 @@ export interface InspectionRequest {
   answers: { answer: Answer; note: string | null }[];
 }
 
+/** The texts of the items the inspector was shown, or null when not said. */
+export function readShownItems(sent: unknown): string[] | null {
+  return Array.isArray(sent) &&
+    sent.length >= 1 &&
+    sent.length <= MAX_ITEMS &&
+    sent.every((text) => typeof text === "string")
+    ? (sent as string[])
+    : null;
+}
+
+/** Whether those are the items of the checklist, in its order. */
+export const areItems = (
+  items: readonly { text: string }[],
+  shown: readonly string[],
+) =>
+  items.length === shown.length &&
+  items.every(({ text }, index) => text === shown[index]);
+
 /**
  * The inspection sent, or null when something is missing or cannot be it. A
  * note is optional, except for an item that was not met.

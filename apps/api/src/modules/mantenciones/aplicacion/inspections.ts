@@ -33,6 +33,8 @@ import {
   failureReason,
   readInspection as readRequest,
   readInspectionQuery,
+  areItems,
+  readShownItems,
   storedItems,
   storedResults,
   type ItemResult,
@@ -183,7 +185,11 @@ export async function recordInspection(
   const request = readRequest(input.fields, { id: canonicalUuid });
   const now = clock();
   const doneAt = readDoneAt(input.fields.secondsAgo, now);
-  if (!request || doneAt === undefined) throw new InvalidMaintenance();
+  // One done without signal also says the items it answered: by the time it
+  // arrives the asset may have another checklist, with the same version.
+  const shown = doneAt ? readShownItems(input.fields.items) : null;
+  if (!request || doneAt === undefined || (doneAt && !shown))
+    throw new InvalidMaintenance();
   const signing = inOrganization(
     db,
     organizationId,
@@ -207,9 +213,9 @@ export async function recordInspection(
           throw new MaintenanceRefused(REFUSALS.OPERATION_REUSED);
         return (await labelled(tx, [earlier]))[0];
       }
-      // One refused and kept for review is never applied later.
-      if (doneAt !== null)
-        await assertNotRefusedBefore(tx, request.operationId);
+      // One refused and kept for review is never applied later, however it
+      // is sent.
+      await assertNotRefusedBefore(tx, request.operationId);
       const asset = await tx.asset.findFirst({
         where: { id: request.assetId, organizationId, deletedAt: null },
         select: { id: true, categoryId: true, state: true },
@@ -222,9 +228,13 @@ export async function recordInspection(
         select: { items: true, version: true },
       });
       if (!checklist) throw new MaintenanceRefused(REFUSALS.NO_CHECKLIST);
-      if (checklist.version !== request.version)
+      const items = storedItems(checklist.items);
+      if (
+        checklist.version !== request.version ||
+        (shown && !areItems(items, shown))
+      )
         throw new MaintenanceRefused(REFUSALS.CHECKLIST_CHANGED);
-      const found = assess(storedItems(checklist.items), request.answers);
+      const found = assess(items, request.answers);
       if (!found) throw new InvalidMaintenance();
       const audits: AuditEntry[] = [];
       let order: { id: string } | null = null;
