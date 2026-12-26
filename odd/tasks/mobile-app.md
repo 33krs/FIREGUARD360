@@ -16,7 +16,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 
 ## Tasks
 
-- [ ] T1 (S3, S5): sign in with a token in the API. Inline.
+- [x] T1 (S3, S5): sign in with a token in the API. Inline. `b3d416b`, `945e14e`.
 - [ ] T2 (S3): app skeleton: sign in, choose the organization, sign out.
 - [ ] T3 (S1): scan the label and show the asset.
 - [ ] T4 (S1, S4): hand over, return and inspect, with signal.
@@ -29,3 +29,4 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L2 (2026-12-26). Design proposed: `apps/mobile` with Expo SDK 58, Expo Router and TypeScript; the API gives the app a token; assets are still created and edited on the web only; six deliveries, one pull request each, in the order of the tasks above. The user asked "este diseño funcionaria para Android e iOS?, yo tengo un iPhone porsiacaso" and, after the answer, "apruebo el diseño, empieza por la entrega 1". The pilot (week 14 manual tests and server) is postponed.
 - L3 (2026-12-26). Facts behind T1: every changing route refuses a request without the web's `Origin` (controllers and `common/file-upload.ts`), so a request with a token and no `Origin` is refused unless its route allows tokens.
 - L4 (2026-12-26). The independent verifier found L3 was not enough: any client that is not a browser can send the web's `Origin`, and the token then changed everything, against S5. Now the limit is in the guard and follows the token: the app's starts with `app.`, which is hashed with it, goes in only by `Authorization`, and only reads unless a route says otherwise (`@AppMayChange`).
+- L5 (2026-12-26). T1 done. Tests failed before each commit; `test` 813 pass, 1 skipped, and `test:integration --browser` 93 of 93 on `945e14e`. The independent verifier rechecked L4 there and could not make an app token change anything but end its own session. For T4: its routes need `@AppMayChange` and must skip the `Origin` check for the token.

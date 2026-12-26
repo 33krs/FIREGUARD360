@@ -287,9 +287,10 @@ sesión de la web: tras 30 días sin uso o 90 desde el inicio. El token de la
 aplicación solo vale en `Authorization`, y el de la web solo en su cookie:
 ninguno entra por la otra vía. Con el de la aplicación se lee lo que la cuenta
 puede leer, y lo único que se puede cambiar es cerrar su propia sesión con
-`POST /api/v1/logout`: toda otra ruta que modifica datos responde 403, se envíe
-o no un origen. Si una solicitud trae un token en `Authorization`, la cookie no
-cuenta.
+`POST /api/v1/logout`: toda otra ruta con sesión que modifica datos responde
+403, se envíe o no un origen. Las rutas públicas, como iniciar sesión o aceptar
+una invitación, no miran el token. Si una solicitud trae un token en
+`Authorization`, la cookie no cuenta.
 
 Una ruta que exige sesión responde 403 cuando no hay una válida y 503 cuando no
 pudo comprobarla (por ejemplo, sin conexión a la base de datos); en ese caso la
