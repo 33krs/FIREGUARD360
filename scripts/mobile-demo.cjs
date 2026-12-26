@@ -83,12 +83,17 @@ async function answers(server, interrupted) {
 async function main() {
   await portIsFree();
   process.stdout.write("Starting the database…\n");
-  const container = await new PostgreSqlContainer("postgres:17.11").start();
+  // Docker publishes the port to the network, past the computer's firewall, so
+  // the library's default password would let anyone on it in.
+  const container = await new PostgreSqlContainer("postgres:17.11")
+    .withPassword(randomBytes(24).toString("hex"))
+    .start();
   let server;
   let stopping;
   const stop = () =>
     (stopping ??= (async () => {
-      if (server && server.exitCode === null) {
+      // A process ended by a signal has no exit code.
+      if (server && server.exitCode === null && server.signalCode === null) {
         const closed = new Promise((resolve) => server.once("exit", resolve));
         server.kill("SIGTERM");
         await closed;
@@ -102,6 +107,8 @@ async function main() {
     const apiPassword = randomBytes(24).toString("hex");
     const password = `demo-${randomInt(100_000, 1_000_000)}-clave`;
     await prepare(databaseUrl, apiPassword, password);
+    // Interrupted meanwhile: there is no database left for an API.
+    if (stopping) return;
 
     const appUrl = new URL(databaseUrl);
     appUrl.username = "fireguard_api";
