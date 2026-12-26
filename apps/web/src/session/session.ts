@@ -1,22 +1,15 @@
-import { hasStrings, isRecord } from "../api/answers.ts";
+import {
+  isSessionAnswer,
+  type Account,
+  type Organization,
+  type SessionAnswer,
+} from "@fireguard/shared";
 import { ApiError } from "../api/http.ts";
 
-/** What `GET /api/v1/session` answers, as far as the web reads it. */
-export interface Account {
-  id: string;
-  email: string;
-}
+export type { Account, Organization };
 
-export interface Organization {
-  id: string;
-  name: string;
-  role: string;
-}
-
-export interface SignedIn {
+export interface SignedIn extends SessionAnswer {
   status: "signed-in";
-  account: Account;
-  organizations: Organization[];
 }
 
 export interface SignedOut {
@@ -27,19 +20,11 @@ export interface SignedOut {
 
 export type Session = SignedIn | SignedOut;
 
-const isSignedIn = (body: unknown): body is Omit<SignedIn, "status"> =>
-  isRecord(body) &&
-  hasStrings(body.account, "id", "email") &&
-  Array.isArray(body.organizations) &&
-  body.organizations.every((organization) =>
-    hasStrings(organization, "id", "name", "role"),
-  );
-
 /** What an answer of the session route means; anything else is an `ApiError`. */
 export function sessionFromAnswer(status: number, body: unknown): Session {
   // The API answers 403, not 401, when there is no valid session.
   if (status === 403) return { status: "signed-out", ended: false };
-  if (status !== 200 || !isSignedIn(body)) throw new ApiError(status);
+  if (status !== 200 || !isSessionAnswer(body)) throw new ApiError(status);
   const { account, organizations } = body;
   return { status: "signed-in", account, organizations };
 }

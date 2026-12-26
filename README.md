@@ -16,6 +16,7 @@ demás.
 - [Cómo empezar](#cómo-empezar)
 - [Servicios locales](#servicios-locales), con la API y su configuración
 - [Web](#web)
+- [Aplicación móvil](#aplicación-móvil)
 - [Despliegue del piloto](#despliegue-del-piloto), con respaldos y restauración
 - [Comprobaciones de calidad](#comprobaciones-de-calidad)
 - [Seguridad](#seguridad)
@@ -44,6 +45,7 @@ demás.
 - **API:** NestJS, Prisma y PostgreSQL 17, con seguridad a nivel de fila (RLS)
   para aislar a cada organización.
 - **Web:** React 19, Vite, Tailwind CSS y shadcn/ui.
+- **Aplicación móvil:** Expo (React Native) y Expo Router.
 - **Servicios locales:** Silo (almacenamiento compatible con S3, para las
   fotografías) y Mailpit (correo), con Docker Compose.
 - **Pruebas:** `node --test`, Testcontainers y Playwright con Chromium.
@@ -54,6 +56,7 @@ demás.
 - `apps/api`: la API, dividida en los módulos `auditoria`, `identidad`,
   `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
   `reportes`.
+- `apps/mobile`: la aplicación para iPhone y Android.
 - `apps/web`: la web.
 - `deploy`: el despliegue del piloto, sus respaldos y el simulacro.
 - `packages/shared`: reglas puras compartidas, como la validación del RUT.
@@ -1479,6 +1482,42 @@ está en otra dirección, indíquela con `API_PROXY_TARGET`, por ejemplo
 invitación con sus archivos, y responde `index.html` en las demás direcciones, como `/ingresar`,
 `/organizaciones` o `/q/{token}`, que es la que llevan las etiquetas (ver
 [Despliegue del piloto](#despliegue-del-piloto)).
+
+## Aplicación móvil
+
+`apps/mobile` es la aplicación para iPhone y Android. Por ahora permite iniciar
+sesión, elegir la organización y cerrar la sesión.
+
+### Probarla en el teléfono
+
+Necesita la aplicación **Expo Go** en el teléfono, y el teléfono en la misma red
+que el computador. En un iPhone, Expo exige además una cuenta gratuita de
+[expo.dev](https://expo.dev/signup), la misma en el computador y en Expo Go.
+
+1. `corepack pnpm mobile:demo` levanta una base de datos descartable (necesita
+   Docker), una cuenta de prueba en dos organizaciones y la API en el puerto
+   3000, abierta a la red local. Muestra el correo y la contraseña. Ctrl+C
+   detiene todo y borra los datos.
+2. En otra terminal, `corepack pnpm --filter @fireguard/mobile start`. Para un
+   iPhone, inicie antes la sesión de Expo una sola vez, con
+   `corepack pnpm --filter @fireguard/mobile exec expo login`.
+3. Escanee el código QR con la cámara (iPhone) o desde Expo Go (Android).
+
+Si el computador tiene cortafuegos, permita los puertos 3000 y 8081 desde la red
+local. Con ufw, usando el rango de su red:
+
+```sh
+sudo ufw allow from 192.168.1.0/24 to any port 3000,8081 proto tcp
+```
+
+Mientras se desarrolla, la contraseña viaja sin cifrar por la red local: use la
+demostración solo en una red de confianza.
+
+### Dirección del servidor
+
+En desarrollo, la aplicación usa el puerto 3000 del computador que le entrega el
+código. Para usar otra dirección, defina `EXPO_PUBLIC_API_URL` al arrancarla.
+Fuera de desarrollo es obligatoria y debe ser `https`.
 
 ## Despliegue del piloto
 

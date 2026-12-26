@@ -123,10 +123,22 @@ const routes = (app) =>
       assert.equal((await call("GET", "/session", app)).status, 403);
       assert.equal((await call("GET", "/session", member)).status, 200);
 
-      // Both ways of signing in share the limit of one client address: the one
-      // above counted, so nine more are admitted and the next one is not.
+      // The app's own client, as the phone runs it.
+      const { createClient } =
+        await import("../../apps/mobile/src/api/client.ts");
+      const { port } = server.getHttpServer().address();
+      const phone = createClient(`http://127.0.0.1:${port}`);
+      const own = await phone.signIn(email, "the-app-password");
+      assert.deepEqual((await phone.readSession(own)).organizations, [
+        { id: organization.id, name: "tau (app)", role: "Administrador" },
+      ]);
+      await phone.signOut(own);
+      assert.equal(await phone.readSession(own), null);
+
+      // Both ways of signing in share the limit of one client address: the two
+      // above counted, so eight more are admitted and the next one is not.
       const statuses = [];
-      for (let attempt = 0; attempt < 10; attempt++) {
+      for (let attempt = 0; attempt < 9; attempt++) {
         const body = { email: `${randomUUID()}@example.test`, password: "no" };
         const response =
           attempt % 2
@@ -134,7 +146,7 @@ const routes = (app) =>
             : await call("POST", "/login", { origin: ORIGIN, body });
         statuses.push(response.status);
       }
-      assert.deepEqual(statuses, [...Array(9).fill(401), 429]);
+      assert.deepEqual(statuses, [...Array(8).fill(401), 429]);
     });
   } finally {
     await db.$disconnect();

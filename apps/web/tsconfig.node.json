@@ -5,6 +5,9 @@
     "moduleResolution": "bundler",
     "types": ["node"],
     "strict": true,
+    // The Vite plugin's types reach an optional peer whose own types need a
+    // package that is not installed.
+    "skipLibCheck": true,
     "noEmit": true
   },
   "include": ["vite.config.ts"]

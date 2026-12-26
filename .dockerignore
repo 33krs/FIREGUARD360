@@ -13,3 +13,5 @@
 deploy/settings*
 docs_plan
 odd
+# The phone app is not part of the server's images.
+apps/mobile

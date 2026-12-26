@@ -1,0 +1,91 @@
+import { isSessionAnswer, type SessionAnswer } from "@fireguard/shared";
+
+/** Long enough for a slow server; no request waits forever. */
+const TIMEOUT_MS = 20_000;
+
+/** No usable answer from the API. A null status means no answer at all. */
+export class ApiError extends Error {
+  status: number | null;
+
+  constructor(status: number | null) {
+    super(status === null ? "No answer from the API" : `HTTP ${status}`);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export interface Client {
+  /** Answers the token to keep. */
+  signIn(email: string, password: string): Promise<string>;
+  /** Null when the token's session is over. */
+  readSession(token: string): Promise<SessionAnswer | null>;
+  signOut(token: string): Promise<void>;
+}
+
+export interface ClientOptions {
+  fetcher?: typeof fetch;
+  limitMs?: number;
+}
+
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+export function createClient(
+  base: string,
+  { fetcher = fetch, limitMs = TIMEOUT_MS }: ClientOptions = {},
+): Client {
+  async function request(path: string, init: RequestInit) {
+    // Not `AbortSignal.timeout`, which React Native may lack.
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), limitMs);
+    try {
+      const response = await fetcher(`${base}/api/v1${path}`, {
+        ...init,
+        // The token is the only identity: no cookie is kept or sent.
+        credentials: "omit",
+        signal: limit.signal,
+      });
+      // A body that is not JSON is an answer without one; a body cut off by the
+      // time limit is no answer at all.
+      const body: unknown = await response.json().catch((error: unknown) => {
+        if (limit.signal.aborted) throw error;
+        return undefined;
+      });
+      return { status: response.status, body };
+    } catch {
+      throw new ApiError(null);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    async signIn(email, password) {
+      const { status, body } = await request("/login/token", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const token = (body as { token?: unknown } | undefined)?.token;
+      if (status !== 200 || typeof token !== "string")
+        throw new ApiError(status);
+      return token;
+    },
+    async readSession(token) {
+      const { status, body } = await request("/session", {
+        headers: bearer(token),
+      });
+      // The API answers 403, not 401, when there is no valid session.
+      if (status === 403) return null;
+      if (status !== 200 || !isSessionAnswer(body)) throw new ApiError(status);
+      return { account: body.account, organizations: body.organizations };
+    },
+    async signOut(token) {
+      const { status } = await request("/logout", {
+        method: "POST",
+        headers: bearer(token),
+      });
+      // 403: the session was already over.
+      if (status !== 200 && status !== 403) throw new ApiError(status);
+    },
+  };
+}

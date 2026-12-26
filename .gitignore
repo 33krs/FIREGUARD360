@@ -3,11 +3,16 @@ apps/api/dist/
 apps/api/generated/
 apps/api/src/generated/
 apps/web/dist/
+apps/mobile/dist/
 
 # Local tooling metadata may contain machine-specific paths.
 .atl/
 .codegraph/
 node_modules/
+
+# What Expo writes while the app is developed.
+.expo/
+apps/mobile/expo-env.d.ts
 
 # Local credentials and environment configuration.
 .env
