@@ -1,4 +1,4 @@
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { loadSheet, type AssetSheet } from "../../../asset/sheet.ts";
@@ -62,8 +62,11 @@ export default function Asset() {
       : undefined;
   return (
     <Screen>
-      <Stack.Screen options={{ title: read.sheet.name }} />
       {organization && <Text style={local.label}>{organization.name}</Text>}
+      {/* Here and not in the header, which would cut a long one short. */}
+      <Text accessibilityRole="header" style={local.name}>
+        {read.sheet.name}
+      </Text>
       {read.sheet.rows.map(({ label, value }) => (
         <View key={label}>
           <Text style={local.label}>{label}</Text>
@@ -81,4 +84,5 @@ export default function Asset() {
 const local = StyleSheet.create({
   label: { color: colors.muted, fontSize: 13 },
   value: { color: colors.text, fontSize: 16 },
+  name: { color: colors.text, fontSize: 22, fontWeight: "700" },
 });
