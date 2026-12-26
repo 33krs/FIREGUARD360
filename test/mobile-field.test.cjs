@@ -208,7 +208,7 @@ test("the sheet says who holds the asset, and offers no movement when it cannot 
 
 test("only active people are offered to receive material", async () => {
   const { loadPeople } = await field();
-  const people = await loadPeople(asking(answers()).ask, ORGANIZATION);
+  const people = await loadPeople(asking(answers()).ask, ORGANIZATION, ASSET);
   assert.deepEqual(
     people.map(({ name }) => name),
     ["Ana Soto"],
@@ -278,7 +278,9 @@ test("an address that names no asset asks nothing", async () => {
   const { loadChecklist, loadDestinations, loadPeople } = await field();
   const { ask, asked } = asking({});
   for (const load of [
-    () => loadPeople(ask, "../logout"),
+    () => loadPeople(ask, "../logout", ASSET),
+    // The assign screen writes the asset into the path it posts to.
+    () => loadPeople(ask, ORGANIZATION, "x/y"),
     () => loadDestinations(ask, ORGANIZATION, "x/y"),
     () => loadChecklist(ask, undefined, ASSET),
   ])

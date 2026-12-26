@@ -26,8 +26,10 @@ const MAX_CART_PAGES = 20;
 export async function loadPeople(
   ask: Ask,
   organizationId: string | undefined,
+  assetId: string | undefined,
 ): Promise<Person[]> {
-  assertIds(organizationId);
+  // The asset is checked too: what is recorded is posted to its address.
+  assertIds(organizationId, assetId);
   const people = await ask(
     `/organizations/${organizationId}/people`,
     readPeople,
