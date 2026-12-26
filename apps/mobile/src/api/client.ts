@@ -44,7 +44,12 @@ export function createClient(
         credentials: "omit",
         signal: limit.signal,
       });
-      const body: unknown = await response.json().catch(() => undefined);
+      // A body that is not JSON is an answer without one; a body cut off by the
+      // time limit is no answer at all.
+      const body: unknown = await response.json().catch((error: unknown) => {
+        if (limit.signal.aborted) throw error;
+        return undefined;
+      });
       return { status: response.status, body };
     } catch {
       throw new ApiError(null);

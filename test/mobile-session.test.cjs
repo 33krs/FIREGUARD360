@@ -380,3 +380,23 @@ test("a refused sign-in leaves the screen as it was", async () => {
   await sessions.signIn("ana@example.test", "a password");
   assert.equal(sessions.current().status, "signed-in");
 });
+
+test("a body cut off by the time limit is no answer", async () => {
+  const { createClient } = await client();
+  const api = createClient(BASE, {
+    limitMs: 10,
+    // The headers arrive; the body never does.
+    fetcher: async (url, init) => ({
+      status: 200,
+      json: () =>
+        new Promise((resolve, reject) =>
+          init.signal.addEventListener("abort", () =>
+            reject(new Error("aborted")),
+          ),
+        ),
+    }),
+  });
+  await assert.rejects(api.signIn("ana@example.test", "a password"), {
+    status: null,
+  });
+});
