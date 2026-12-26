@@ -1,4 +1,4 @@
-# The drill keeps its backups in a volume of this machine.
+# The drill and the rehearsal keep their backups in a volume of this machine.
 services:
   backup:
     volumes:
