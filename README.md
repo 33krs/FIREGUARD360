@@ -1350,6 +1350,14 @@ y los días en que se asignó y debe volver. La web y la API de los movimientos 
 publican juntas: la web anterior sigue enviando el lugar al editar un activo, que
 la API nueva rechaza.
 
+### Por revisar
+
+Quien gestiona el inventario tiene además «Por revisar»: lo que se registró sin
+señal y no se pudo aplicar (por ejemplo, una entrega de un activo que mientras
+tanto se asignó a otra persona), con quién lo hizo, cuándo, qué pidió y por qué
+no. No se corrige solo: se registra a mano lo que haga falta y se marca como
+revisada.
+
 ### Mantenciones
 
 «Mantenciones», en el menú del inventario, abre `mantenciones`, con tres pantallas

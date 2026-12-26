@@ -486,6 +486,11 @@ test(
           { limit: 180000 },
         ],
         [
+          "Web discrepancies browser",
+          "web-discrepancies-browser-probe.cjs",
+          { limit: 180000 },
+        ],
+        [
           "Web valuation browser",
           "web-valuation-browser-probe.cjs",
           { limit: 180000 },

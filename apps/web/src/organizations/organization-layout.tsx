@@ -106,7 +106,10 @@ export function OrganizationLayout() {
           </div>
         </div>
       </header>
-      <InventoryNavigation paths={context.paths} />
+      <InventoryNavigation
+        paths={context.paths}
+        canManage={context.canManage}
+      />
       <main className="flex flex-col gap-4">
         <SavedNotice />
         {/* A screen never carries what it had to another address. */}

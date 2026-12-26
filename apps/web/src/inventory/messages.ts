@@ -415,6 +415,21 @@ export function erasureProblem(error: unknown): string {
   }
 }
 
+/** Why one could not be marked as reviewed. */
+export function reviewProblem(error: unknown): string {
+  const not = "No se marcó como revisada";
+  if (error instanceof NotSent)
+    return error.cause === undefined
+      ? `${not}: la sesión cambió.`
+      : `${not}. ${serverProblem(error.cause)}`;
+  // Marking it again changes nothing, so it may simply be tried again.
+  if (!isRefused(error))
+    return `No se pudo confirmar que se marcó como revisada. ${serverProblem(error)}`;
+  return statusOf(error) === 403
+    ? `${not}: ${FORBIDDEN}`
+    : `${not}. ${serverProblem(error)}`;
+}
+
 /** The reasons of a photo's refusal that call for different words. */
 const PHOTOS_FULL_REASON = "An asset can have at most 5 photos";
 const FILE_TOO_LARGE_REASON = "The file is larger than 10 MB";

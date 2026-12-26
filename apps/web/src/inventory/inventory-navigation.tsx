@@ -4,8 +4,11 @@ import type { inventoryPaths } from "./paths.ts";
 
 export function InventoryNavigation({
   paths,
+  canManage,
 }: {
   paths: ReturnType<typeof inventoryPaths>;
+  /** Only who manages the inventory reviews what could not be applied. */
+  canManage: boolean;
 }) {
   // `/organizaciones/:organizationId/<section>`; assets have the rest.
   const section = useLocation().pathname.split("/")[3];
@@ -15,6 +18,7 @@ export function InventoryNavigation({
     section === "personas" ||
     section === "avisos" ||
     section === "reportes" ||
+    section === "por-revisar" ||
     section === "mantenciones";
   const links = [
     { to: paths.assets, label: "Activos", current: !other },
@@ -33,6 +37,12 @@ export function InventoryNavigation({
     { to: paths.alerts, label: "Avisos", current: section === "avisos" },
     { to: paths.reports, label: "Reportes", current: section === "reportes" },
   ];
+  if (canManage)
+    links.push({
+      to: paths.discrepancies,
+      label: "Por revisar",
+      current: section === "por-revisar",
+    });
   return (
     <nav aria-label="Inventario">
       <ul className="flex flex-wrap gap-2">
