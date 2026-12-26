@@ -17,6 +17,8 @@ if [ ! -f "$settings" ]; then
     exit 1
   fi
   secret() { openssl rand -hex 24; }
+  # Before anything is written: without openssl, no settings are left behind.
+  invitation_key=$(openssl rand -base64 32)
   # It holds passwords: for this user only.
   umask 077
   cat >"$settings.new" <<SETTINGS
@@ -35,7 +37,7 @@ STORAGE_ROOT_USER=fireguard-root
 STORAGE_ROOT_PASSWORD=$(secret)
 S3_ACCESS_KEY_ID=fireguard-api
 S3_SECRET_ACCESS_KEY=$(secret)
-INVITATION_OUTBOX_ENCRYPTION_KEY=$(openssl rand -base64 32)
+INVITATION_OUTBOX_ENCRYPTION_KEY=$invitation_key
 RESTIC_REPOSITORY=/repository
 RESTIC_PASSWORD=$(secret)
 # Only the administrator can be created without email: to invite the others,

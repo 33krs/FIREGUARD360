@@ -91,3 +91,11 @@ test("without a Tailscale name nothing is written or started", (t) => {
     assert.equal(calls(), "");
   }
 });
+
+test("a key that cannot be generated leaves no settings behind", (t) => {
+  const { run, command, settings, calls } = rehearsal(t, NAMED);
+  command("openssl", "exit 1");
+  assert.notEqual(run("up").status, 0);
+  assert.equal(fs.existsSync(settings), false);
+  assert.equal(calls(), "");
+});
