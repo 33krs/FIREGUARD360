@@ -17,6 +17,8 @@ import {
 } from "@nestjs/common";
 import type { PrismaClient } from "../../../generated/prisma/client";
 import {
+  AppMayChange,
+  isFromApp,
   REQUEST_ORGANIZATION,
   RequirePermission,
   SESSION_ACCOUNT,
@@ -102,6 +104,9 @@ export function identifier(value: string): string {
   return id;
 }
 
+/** The app hands over and takes back; it moves nothing. */
+const APP_KINDS: readonly unknown[] = ["assignment", "return"];
+
 @Controller("api/v1/organizations/:organizationId/assets/:assetId/movements")
 export class MovementController {
   constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
@@ -113,6 +118,7 @@ export class MovementController {
    */
   @Post()
   @RequirePermission("movement:record")
+  @AppMayChange()
   async record(
     @Param("assetId") assetIdentifier: string,
     @Body() body: unknown,
@@ -120,13 +126,17 @@ export class MovementController {
     @Headers("content-type") contentType: string | undefined,
     @Headers("origin") origin: string | undefined,
     @Res({ passthrough: true }) response: Answer,
+    @Headers("authorization") authorization?: string,
   ) {
-    assertTrustedOrigin(origin);
+    const app = isFromApp(authorization);
+    if (!app) assertTrustedOrigin(origin);
     const organizationId = organization(request);
     const actorAccountId = request[SESSION_ACCOUNT];
     if (!actorAccountId) throw new ForbiddenException();
     const assetId = identifier(assetIdentifier);
     const fields = readJsonObject(contentType, body);
+    if (app && !APP_KINDS.includes(fields.kind))
+      throw new ForbiddenException("The app does not record this movement");
     try {
       const { movement, recorded } = await recordMovement(this.db, {
         organizationId,

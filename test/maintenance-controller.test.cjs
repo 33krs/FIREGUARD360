@@ -27,6 +27,10 @@ const request = {
   [REQUEST_ORGANIZATION]: "org-1",
 };
 const identidad = {
+  ...load("modules/identidad/http/bearer-token.ts"),
+  AppMayChange: () => (_target, _name, descriptor) => {
+    Reflect.defineMetadata("app-may-change", true, descriptor.value);
+  },
   SESSION_ACCOUNT,
   REQUEST_ORGANIZATION,
   RequirePermission: (permission) => (_target, _name, descriptor) => {
@@ -477,6 +481,18 @@ test("S7.4, S7.5: an inspection is signed by the account of the session, for the
     inspections.record(fields, {}, JSON_TYPE, ORIGIN),
     status(403),
   );
+  assert.equal(calls.length, 1);
+});
+
+test("the app signs an inspection with its token, without the web's origin", async () => {
+  const { inspections, calls } = application();
+  const fields = { operationId: ID, assetId: ID, version: 1, results: [] };
+  const send = (authorization) =>
+    inspections.record(fields, request, JSON_TYPE, undefined, authorization);
+  assert.equal(Reflect.getMetadata("app-may-change", inspections.record), true);
+  assert.deepEqual(plain(await send("Bearer app.token")), { inspection });
+  // Another scheme, such as one a proxy asks for, is still the web.
+  await assert.rejects(send("Basic dXNlcjpwYXNz"), status(403));
   assert.equal(calls.length, 1);
 });
 

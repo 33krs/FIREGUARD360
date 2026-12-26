@@ -1,7 +1,7 @@
 # Mobile app, phase 2
 
 Objective: a phone app, on iPhone and Android, to scan an asset's label, read it, and record handovers, returns and inspections, also without signal (weeks 15 to 26 of the plan).
-Branch: `feat/mobile-token-login` from `main` (`79bca9a`), then one per task; T2 on `feat/mobile-app-skeleton` from `53626c3`, T3 on `feat/mobile-scan-asset` from `cab1565`. Delivery strategy: `ask-on-risk`.
+Branch: `feat/mobile-token-login` from `main` (`79bca9a`), then one per task; T2 on `feat/mobile-app-skeleton` from `53626c3`, T3 on `feat/mobile-scan-asset` from `cab1565`, T4 on `feat/mobile-movements` from `3def6eb`. Delivery strategy: `ask-on-risk`.
 Test runner: `corepack pnpm test` (unit), `corepack pnpm test:integration` (containers; `--browser` adds the Chromium probes).
 
 ## Specs
@@ -14,13 +14,15 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - S4. Approved design (L2): "reusar los endpoints actuales en vez de crear `/sync/movimientos`." "Sin señal: copia local, cola y lista de discrepancias. La API hoy no recibe la hora en que se hizo la acción, así que acá hay que agregarla."
 - S5. Assumption of this design, not asked for by the user: a token reads what its account can read, and the only change it can make is signing out. Each later task enables the routes it needs.
 - S6. Assumption for T3: the sheet shows, read only, the fields of the plan's "5. Ficha del activo" and the current value, worded as on the web, with the category, the place or cart, and the day and reason of a baja. Photos, movements and contents are not part of it. The label is read with the app's own camera; only its `/q/{token}` is taken from it, and asked to the app's own server.
+- S7. Assumption for T4: from the sheet of an asset, and only as the person's role and the asset's state allow, the app hands it over to an active person (optional day to bring it back, and a note), takes its return (where it was kept, or a place or a cart) and inspects it against the checklist of its category. The sheet says who holds it. Sending the same thing again records it once. Rules and wording are the web's.
+- S8. Assumption for T4, completing S5: the app's token may now also record assignments, returns and inspections, without the web's `Origin`. It records no transfer and nothing else changes; the web still needs its `Origin`.
 
 ## Tasks
 
 - [x] T1 (S3, S5): sign in with a token in the API. Inline. `b3d416b`, `945e14e`.
 - [x] T2 (S3, S5): app skeleton: sign in, choose the organization, sign out. Inline. `0dc42fa`, `f920647`, `c1df21c`, `b036ee0`, `da5ac82`.
 - [x] T3 (S1, S6): scan the label and show the asset. Inline. `18c8608`, `4d07bd0`, `643c1ab`, `3d59a5b`, `1787488`.
-- [ ] T4 (S1, S4): hand over, return and inspect, with signal.
+- [ ] T4 (S1, S4, S7, S8): hand over, return and inspect, with signal. Inline.
 - [ ] T5 (S4): local copy, queue and discrepancies; the API records when the action happened.
 - [ ] T6 (S1): push notifications.
 
@@ -43,3 +45,4 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L15 (2026-12-26). T3 written test first, inline: `18c8608` moves how an asset is read and worded to `packages/shared`; `4d07bd0` adds `expo-camera` 58.0.15 and the two screens; `643c1ab` gives the demo assets and labels. Lint, format, typecheck, architecture and audit clean, `test` 842 pass, 1 skipped, web and app bundles built. The three labels of the demo's PDF, decoded, opened their sheets with the app's own modules. The screens were walked in a browser build with a fake camera, which found a race: several refused questions could erase the notice that the session ended; covered by a test. Nothing tried with a real camera or phone.
 - L16 (2026-12-26). The independent verifier of T3 met S1's part of it, S2, S3, S5 and S6, and found one blocker: a check of an ended session answered after signing out and in again forgot the new token. Fixed test first, and the name, which the header could cut short, is now on the sheet. `test` 845 pass, 1 skipped. Left: with the camera allowed from the settings while the app stays alive, the scan screen has to be opened again; `expo-secure-store` adds an English Face ID text to the iOS build (from T2).
 - L17 (2026-12-26). Native review of the commits up to `828f084` (four lenses): the user wrote "granted"; approved and acknowledged, five findings, none blocking. The risk lens found nothing. Left for later: the camera permission is not read again on returning from the settings (R3-001, R4-001); a check still pending for an earlier sign-in is reused by a refusal under the new one, which the comment does not say (R2-001); the scan screen's own guards have no automated test (R3-002); the cart and the value are read one after the other (R4-002). `test:integration --browser` 93 of 93 on `d6b3f96`; the later fixes touch only the app's session and sheet. Push and pull request are the user's decision.
+- L18 (2026-12-26). T3 merged as pull request 135; the user wrote "todo mergeado", which starts T4, inline. Facts: the routes that record a movement and an inspection ask for `movement:record` and `inspection:record`, check the web's `Origin` and refuse the app's token.

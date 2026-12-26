@@ -43,6 +43,10 @@ const request = {
   [REQUEST_ORGANIZATION]: "org-1",
 };
 const identidad = {
+  ...load("modules/identidad/http/bearer-token.ts"),
+  AppMayChange: () => (_target, _name, descriptor) => {
+    Reflect.defineMetadata("app-may-change", true, descriptor.value);
+  },
   SESSION_ACCOUNT,
   REQUEST_ORGANIZATION,
   RequirePermission: (permission) => (_target, _name, descriptor) => {
@@ -191,6 +195,42 @@ test("recording a movement checks the request before using it", async () => {
     status(404),
   );
   assert.deepEqual(calls, []);
+});
+
+test("the app records a handover and a return without the web's origin, and no other movement", async () => {
+  const { controller, calls } = movements();
+  const send = (data, origin, authorization = "Bearer app.token") =>
+    controller.record(
+      ID,
+      data,
+      request,
+      JSON_TYPE,
+      origin,
+      answer(),
+      authorization,
+    );
+  assert.equal(Reflect.getMetadata("app-may-change", controller.record), true);
+  await send(body);
+  await send({ operationId: ID, kind: "return" });
+  assert.equal(calls.length, 2);
+  // Moving things stays on the web, and so does what does not say what it is.
+  for (const data of [
+    { operationId: ID, kind: "transfer", placeId: ID },
+    { operationId: ID, kind: "Transfer", placeId: ID },
+    { operationId: ID },
+  ])
+    await assert.rejects(
+      send(data, ORIGIN),
+      status(403, "The app does not record this movement"),
+    );
+  // Another scheme, such as one a proxy asks for, is still the web.
+  await assert.rejects(
+    send(body, undefined, "Basic dXNlcjpwYXNz"),
+    status(403),
+  );
+  assert.equal(calls.length, 2);
+  await send({ operationId: ID, kind: "transfer", placeId: ID }, ORIGIN, null);
+  assert.equal(calls.length, 3);
 });
 
 test("the history and the holdings are read for the organization the guard allowed, and not cached", async () => {
