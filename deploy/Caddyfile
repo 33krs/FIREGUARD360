@@ -19,10 +19,20 @@
 		reverse_proxy storage:9000
 	}
 
+	# A script that is gone answers 404, never the page in its place.
+	handle /assets/* {
+		root * /srv
+		header X-Content-Type-Options nosniff
+		file_server
+	}
+
 	handle {
 		root * /srv
 		header X-Content-Type-Options nosniff
 		header X-Frame-Options DENY
+		# Asked again each time: a page kept from before an update names scripts
+		# that are no longer there.
+		header Cache-Control no-cache
 		try_files {path} /index.html
 		file_server
 	}

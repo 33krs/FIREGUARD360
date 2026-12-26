@@ -57,6 +57,11 @@ check_server() {
   done
   curl -ksf "$origin/api/v1/salud" >/dev/null || fail "no health answer"
   curl -ksf "$origin/organizaciones" | grep -q 'id="root"' || fail "no web"
+  # After an update, a page kept from before would ask for files that are gone.
+  curl -ksI "$origin/organizaciones" | grep -qi '^cache-control: no-cache' ||
+    fail "the page may be reused without asking"
+  code=$(curl -ks -o /dev/null -w '%{http_code}' "$origin/assets/gone-abc.js")
+  [ "$code" = 404 ] || fail "a missing script answered $code"
   curl -ksf "$origin/manifest.webmanifest" | grep -q standalone ||
     fail "no manifest"
   # A wrong login reaches the database as the API's restricted user.
@@ -94,7 +99,7 @@ photo put >/dev/null
 sql 'WITH account AS (INSERT INTO "Account" ("id", "emailCanonical")
   VALUES (gen_random_uuid(), '\''drill@example.cl'\'') RETURNING "id")
   INSERT INTO "Session" ("id", "accountId", "tokenHash")
-  SELECT gen_random_uuid(), "id", '\''drill'\'' FROM account' >/dev/null
+  SELECT gen_random_uuid(), "id", '\''drill-session'\'' FROM account' >/dev/null
 check_data
 
 step "backing up, and dropping what is older than 30 days"
@@ -115,8 +120,14 @@ compose exec -T backup sh -c '
     head -c 6 "$p/cmdline" 2>/dev/null | grep -qa restic && kill -9 "${p#/proc/}"
   done
   true'
+[ -n "$(compose exec -T backup restic list locks --no-lock)" ] ||
+  fail "no lock was left to recover from"
 compose exec -T backup backup.sh >/dev/null 2>&1 ||
   fail "an interrupted backup blocks the next ones"
+rows=$(compose exec -T backup sh -c \
+  'restic dump latest /work/database.dump | pg_restore --data-only -f -')
+grep -q 'drill@example.cl' <<<"$rows" || fail "the dump has no accounts"
+if grep -q 'drill-session' <<<"$rows"; then fail "the backup holds sessions"; fi
 
 step "losing the server"
 compose down >/dev/null

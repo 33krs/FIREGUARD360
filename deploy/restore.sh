@@ -16,7 +16,5 @@ restic restore "$snapshot" --no-lock --host fireguard --target /restore
 # The grants in the dump need the roles, which belong to the server.
 psql -X -v password="$DB_API_PASSWORD" -f /usr/local/share/fireguard/roles.sql
 pg_restore --exit-on-error --single-transaction --dbname="$PGDATABASE" /restore/work/database.dump
-# A session closed after the backup would work again: everyone signs in anew.
-psql -XAtc 'DELETE FROM "Session"'
 cp -a /restore/photos/. /photos/
 echo "Restored. Repeat the erasures made after this backup before using it."

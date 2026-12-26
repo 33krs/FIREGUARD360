@@ -1505,8 +1505,9 @@ fireguard run --rm operator node dist/cli/create-organization.js
 ```
 
 Los otros comandos de operador (`bootstrap-administrator.js` y
-`erase-account.js`) se ejecutan igual. Para actualizar, traiga los cambios y
-repita `fireguard up --detach --build`.
+`erase-account.js`) se ejecutan igual. Para actualizar, haga antes un respaldo
+con `fireguard exec backup backup.sh`, traiga los cambios y repita
+`fireguard up --detach --build`.
 
 ### Respaldos
 

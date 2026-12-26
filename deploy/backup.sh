@@ -26,8 +26,11 @@ if [ "$organizations" = 0 ]; then
   exit 0
 fi
 
-# The database first: a photo added meanwhile is only one file more.
-pg_dump --format=custom --file=/work/database.dump
+# The database first: a photo added meanwhile is only one file more, and one
+# removed meanwhile was removed from the system too. Sessions are left out, as a
+# restored one that was closed since would work again.
+pg_dump --format=custom --exclude-table-data='public."Session"' \
+  --file=/work/database.dump
 restic backup --host fireguard /work/database.dump /photos
 rm /work/database.dump
 restic forget --host fireguard --keep-within 30d --prune
