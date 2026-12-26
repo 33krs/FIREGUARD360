@@ -1486,7 +1486,13 @@ invitación con sus archivos, y responde `index.html` en las demás direcciones,
 ## Aplicación móvil
 
 `apps/mobile` es la aplicación para iPhone y Android. Por ahora permite iniciar
-sesión, elegir la organización y cerrar la sesión.
+sesión, elegir la organización, escanear la etiqueta QR de un activo, ver su
+ficha (solo lectura) y cerrar la sesión. Fotos, movimientos y mantenciones se
+consultan en la web.
+
+La cámara se usa solo para leer etiquetas. De lo que lee, la aplicación toma
+únicamente el código del activo y lo consulta en su propio servidor: nunca abre
+la dirección escrita en la etiqueta.
 
 ### Probarla en el teléfono
 
