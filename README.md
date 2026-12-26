@@ -1579,6 +1579,46 @@ un proyecto aparte (puertos 18080 y 18443), respalda, borra los datos, los
 restaura y comprueba que volvieron. Borra lo que crea y tarda unos minutos.
 Necesita Docker, `curl` y `openssl`. Hágalo después de cambiar el despliegue.
 
+### Ensayar sin servidor
+
+Mientras no haya servidor ni dominio, `deploy/rehearsal.sh` corre el mismo
+despliegue en su computadora y [Tailscale](https://tailscale.com/) lo sirve por
+HTTPS a los teléfonos de su red privada. Nada queda abierto hacia la red local
+ni hacia Internet. Necesita Docker, Tailscale, `jq` y `openssl`.
+
+1. Instale Tailscale en la computadora y en los teléfonos, con la misma cuenta.
+2. En la consola de Tailscale, sección DNS, active MagicDNS y **Enable HTTPS**.
+   El nombre de la computadora queda en un registro público de certificados.
+3. Levante el sistema y publíquelo en su red (si Tailscale niega el permiso,
+   repita el segundo comando con `sudo`):
+
+```bash
+deploy/rehearsal.sh up --detach --build
+tailscale serve --bg localhost:8080
+```
+
+4. Cree la organización y, con el identificador que muestra, la cuenta del
+   administrador:
+
+```bash
+deploy/rehearsal.sh run --rm operator node dist/cli/create-organization.js
+deploy/rehearsal.sh run --rm operator node dist/cli/bootstrap-administrator.js
+```
+
+`tailscale serve status` muestra la dirección para los teléfonos. Para terminar,
+`tailscale serve --https=443 off` y `deploy/rehearsal.sh down`: los datos se
+conservan, y `down --volumes` los borra.
+
+Tenga presente:
+
+- Las etiquetas impresas llevan esta dirección: sirven solo para el ensayo.
+- Para invitar a otros usuarios hace falta una cuenta SMTP en
+  `deploy/settings.rehearsal`, que se crea en el primer arranque.
+- El servidor ve a todos los teléfonos como uno solo: comparten el límite de
+  intentos de ingreso por minuto.
+- No permite la prueba M-03, y nada de lo que resulte reemplaza las pruebas en el
+  servidor del piloto.
+
 ## Comprobaciones de calidad
 
 Antes del piloto, además, se hacen las [pruebas manuales](docs/manual-tests.md)

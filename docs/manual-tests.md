@@ -4,6 +4,10 @@ Se hacen sobre el [servidor desplegado](../README.md#despliegue-del-piloto), con
 teléfonos y bomberos reales. Cada prueba tiene sus pasos y una planilla: cópiela
 o imprímala, y anote lo que pasó, no lo que debería haber pasado.
 
+Si todavía no hay servidor, puede
+[ensayarlas en su computadora](../README.md#ensayar-sin-servidor); lo que
+resulte allí no cuenta como resultado.
+
 Los criterios marcados como **propuestos** no vienen del plan: acéptelos o
 cámbielos antes de empezar, no después de ver el resultado.
 
