@@ -17,6 +17,15 @@ const { hashPassword } = require(
   path.join(root, "modules/identidad/infraestructura/password.js"),
 );
 
+// Signing out is the app's one change; the rest here read no token at all.
+const OTHERS = [
+  "/logout",
+  "/login",
+  "/login/token",
+  "/invitations/accept-new",
+  "/invitations/accept-existing",
+];
+
 /** Every route the running application answers under the API. */
 const routes = (app) =>
   app
@@ -63,26 +72,43 @@ const routes = (app) =>
       const categories = `/organizations/${organization.id}/categories`;
       assert.equal((await call("GET", categories, app)).status, 200);
 
-      // It reads, and changes nothing but its own session: every other route
-      // that changes something refuses it, whatever is added later included.
+      // It reads, and changes nothing but its own session: not even with the
+      // web's origin, which anything but a browser can send, nor as a cookie.
+      const forged = { authorization: app.authorization };
+      const asCookie = { cookie: `session=${token}` };
       const changing = routes(server).filter(
-        ({ method, route }) =>
-          method !== "GET" &&
-          !["/logout", "/login", "/login/token"].includes(route),
+        ({ method, route }) => method !== "GET" && !OTHERS.includes(route),
       );
       assert.ok(changing.length > 20, `only ${changing.length} routes found`);
       for (const { method, route } of changing) {
         const filled = route
           .replace(":organizationId", organization.id)
           .replace(/:\w+/g, () => randomUUID());
-        const refused = await call(method, filled, { ...app, body: {} });
-        // The public invitation routes are limited per address.
-        assert.ok(
-          [403, 429].includes(refused.status),
-          `${method} ${route} answered ${refused.status}`,
-        );
+        for (const who of [app, forged, asCookie]) {
+          const refused = await call(method, filled, { ...who, body: {} });
+          assert.equal(refused.status, 403, `${method} ${route}`);
+        }
       }
-      assert.equal(await db.category.count({ where: { name: "" } }), 0);
+      const category = { group: "EppEra", name: "forged" };
+      const create = (who) =>
+        call("POST", categories, { ...who, body: category });
+      for (const who of [forged, asCookie])
+        assert.equal((await create(who)).status, 403);
+      assert.equal(
+        await db.category.count({ where: { name: category.name } }),
+        0,
+      );
+      // The same request, from the web, is good: the refusals were the token's.
+      assert.equal((await create(member)).status, 201);
+
+      // Neither kind of token goes in by the other's way, prefix or no prefix.
+      const webToken = member.cookie.slice("session=".length);
+      for (const who of [
+        { authorization: `Bearer ${webToken}` },
+        asCookie,
+        { cookie: `session=${token.slice("app.".length)}` },
+      ])
+        assert.equal((await call("GET", "/session", who)).status, 403);
 
       // A bad token is not replaced by a good cookie.
       const mixed = await call("POST", "/logout", {

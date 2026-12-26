@@ -227,6 +227,20 @@ test("I-02: every route asks for the access listed for it", (t) => {
     invalid: [],
   });
 
+  // The app's token changes something only through these.
+  const scanner = new MetadataScanner();
+  assert.deepEqual(
+    [...declared].flatMap(({ name, prototype }) =>
+      scanner
+        .getAllMethodNames(prototype)
+        .filter((method) =>
+          Reflect.getMetadata("fireguard:app-may-change", prototype[method]),
+        )
+        .map((method) => `${name}.${method}`),
+    ),
+    ["LogoutController.logout"],
+  );
+
   const controller = (decorator) => {
     const target = { Careless: class {} }.Careless;
     decorator(target);

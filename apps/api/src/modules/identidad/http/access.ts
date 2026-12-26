@@ -17,6 +17,7 @@ import {
   WAIT_LIMITS,
 } from "../../../common/organization-scope";
 import { readBearerToken } from "./bearer-token";
+import { isAppToken } from "../dominio/session-token";
 import { readSessionToken } from "./session-cookie";
 import { authenticateSession } from "../aplicacion/session-service";
 
@@ -29,6 +30,9 @@ export type Permission =
   | "users:manage"
   | "organization:manage";
 
+export const APP_MAY_CHANGE = "fireguard:app-may-change";
+/** A change the app's token may make. Without it, that token only reads. */
+export const AppMayChange = () => SetMetadata(APP_MAY_CHANGE, true);
 export const PUBLIC_ROUTE = "fireguard:public";
 export const PublicRoute = () => SetMetadata(PUBLIC_ROUTE, true);
 export const AUTHENTICATED_ROUTE = "fireguard:authenticated";
@@ -42,6 +46,7 @@ export const SESSION_ACCOUNT = Symbol("sessionAccount");
 export const REQUEST_ORGANIZATION = Symbol("requestOrganization");
 
 interface SessionRequest {
+  method?: string;
   headers: { authorization?: unknown; cookie?: unknown };
   params?: { organizationId?: unknown } | null;
   [SESSION_ACCOUNT]?: string;
@@ -149,10 +154,19 @@ export class AccessGuard implements CanActivate {
     delete request[REQUEST_ORGANIZATION];
     // The app sends its token in `Authorization`, the web its cookie. A token
     // that was sent is the only identity, whatever the cookie says.
-    const token =
-      readBearerToken(request.headers.authorization) ??
-      readSessionToken(request.headers.cookie);
-    if (token === null) return false;
+    const bearer = readBearerToken(request.headers.authorization);
+    const token = bearer ?? readSessionToken(request.headers.cookie);
+    // Each kind of token goes in one way only, so that the limit below cannot
+    // be left behind by moving it to the other.
+    if (token === null || isAppToken(token) !== (bearer !== null)) return false;
+    // The app's token only reads, whatever headers come with it.
+    if (
+      bearer !== null &&
+      request.method !== "GET" &&
+      request.method !== "HEAD" &&
+      marker(APP_MAY_CHANGE) !== true
+    )
+      return false;
     const authenticated = authenticateSession(db, token)
       .then((account) => {
         if (!account) return false;

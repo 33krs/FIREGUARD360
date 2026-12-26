@@ -36,6 +36,7 @@ test("access foundation denies unmarked and protected routes until sessions exis
     AccessGuard,
     PUBLIC_ROUTE,
     PublicRoute,
+    AppMayChange,
     AuthenticatedRoute,
     SESSION_ACCOUNT,
     ROLE_PERMISSIONS,
@@ -143,17 +144,44 @@ test("access foundation denies unmarked and protected routes until sessions exis
   request.headers.cookie = "session=invalid";
   assert.equal(await sessionGuard.canActivate(sessionContext), false);
   // The app sends its token in this header; the scheme is not case sensitive.
+  const { token: appToken } = issueSessionToken(true);
   for (const scheme of ["Bearer", "bearer"]) {
-    request.headers = { authorization: `${scheme} ${token}` };
+    request.method = "GET";
+    request.headers = { authorization: `${scheme} ${appToken}` };
     assert.equal(await sessionGuard.canActivate(sessionContext), true);
     assert.equal(request[SESSION_ACCOUNT], "account-1");
   }
-  // A token that was sent is the only identity: the cookie does not stand in.
-  request.headers = {
-    authorization: "Bearer invalid",
-    cookie: `session=${token}`,
-  };
-  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  // It only reads, even with the web's origin beside it.
+  request.headers.origin = "https://app.example.test";
+  request.method = "HEAD";
+  assert.equal(await sessionGuard.canActivate(sessionContext), true);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", undefined]) {
+    request.method = method;
+    assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  }
+  // Unless the route says the app may make that change.
+  const allowed = () => {};
+  AuthenticatedRoute()({}, "allowed", { value: allowed });
+  AppMayChange()({}, "allowed", { value: allowed });
+  request.method = "POST";
+  assert.equal(
+    await sessionGuard.canActivate({
+      ...sessionContext,
+      getHandler: () => allowed,
+    }),
+    true,
+  );
+  request.method = "GET";
+  // Neither kind of token goes in by the other's way.
+  for (const headers of [
+    { cookie: `session=${appToken}` },
+    { authorization: `Bearer ${token}` },
+    // A token that was sent is the only identity: the cookie does not stand in.
+    { authorization: "Bearer invalid", cookie: `session=${token}` },
+  ]) {
+    request.headers = headers;
+    assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  }
   // Another scheme, such as one a proxy asks for, leaves the cookie in charge.
   request.headers = {
     authorization: "Basic dXNlcjpwYXNz",

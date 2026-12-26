@@ -8,7 +8,7 @@ import {
   Res,
 } from "@nestjs/common";
 import type { PrismaClient } from "../../../generated/prisma/client";
-import { AuthenticatedRoute } from "./access";
+import { AppMayChange, AuthenticatedRoute } from "./access";
 import { readBearerToken } from "./bearer-token";
 import { isTrustedLoginOrigin } from "../../../common/login-origin";
 import {
@@ -30,6 +30,7 @@ export class LogoutController {
   @Post()
   @HttpCode(200)
   @AuthenticatedRoute()
+  @AppMayChange()
   async logout(
     @Headers("cookie") cookie: string | undefined,
     @Headers("authorization") authorization: string | undefined,

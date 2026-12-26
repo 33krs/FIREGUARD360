@@ -106,12 +106,16 @@ export class LoginController {
     @Body() body: unknown,
     @Headers("content-type") contentType: string | undefined,
   ) {
-    return { token: await this.signIn(body, contentType) };
+    return { token: await this.signIn(body, contentType, true) };
   }
 
-  private async signIn(body: unknown, contentType: string | undefined) {
+  private async signIn(
+    body: unknown,
+    contentType: string | undefined,
+    forApp = false,
+  ) {
     const { email, password } = readCredentials(body, contentType);
-    const token = await loginHttp(this.db, email, password);
+    const token = await loginHttp(this.db, email, password, forApp);
     if (!token) throw new UnauthorizedException("Invalid credentials");
     return token;
   }

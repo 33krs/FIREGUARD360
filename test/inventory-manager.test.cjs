@@ -12,6 +12,7 @@ const access = () =>
     "../../../common/organization-scope": {},
     "./session-cookie": {},
     "./bearer-token": {},
+    "../dominio/session-token": {},
     "../aplicacion/session-service": {},
   });
 

@@ -283,10 +283,13 @@ La aplicación móvil inicia sesión con `POST /api/v1/login/token`: el mismo co
 y contraseña, sin origen que verificar. Responde `{ "token": "…" }` y no crea
 cookie. Comparte con `POST /api/v1/login` el cupo por dirección y el bloqueo por
 correo. El token se envía como `Authorization: Bearer <token>` y vence como la
-sesión de la web: tras 30 días sin uso o 90 desde el inicio. Con un token se lee
-lo que la cuenta puede leer, y lo único que se puede cambiar es cerrar su propia
-sesión con `POST /api/v1/logout`, sin origen. Si una solicitud trae un token, la
-cookie no cuenta.
+sesión de la web: tras 30 días sin uso o 90 desde el inicio. El token de la
+aplicación solo vale en `Authorization`, y el de la web solo en su cookie:
+ninguno entra por la otra vía. Con el de la aplicación se lee lo que la cuenta
+puede leer, y lo único que se puede cambiar es cerrar su propia sesión con
+`POST /api/v1/logout`: toda otra ruta que modifica datos responde 403, se envíe
+o no un origen. Si una solicitud trae un token en `Authorization`, la cookie no
+cuenta.
 
 Una ruta que exige sesión responde 403 cuando no hay una válida y 503 cuando no
 pudo comprobarla (por ejemplo, sin conexión a la base de datos); en ese caso la
