@@ -1,6 +1,8 @@
 // What the inventory is worth today, as the API works it out, and how it is said.
-import { formatClp } from "@fireguard/shared";
-import { isRecord } from "../api/answers.ts";
+import { isWhole, valuationIn } from "@fireguard/shared";
+
+export { formatValue, readAssetValue } from "@fireguard/shared";
+export type { AssetValue } from "@fireguard/shared";
 
 export interface InventoryValue {
   /** Whole Chilean pesos. */
@@ -11,33 +13,12 @@ export interface InventoryValue {
   withoutData: number;
 }
 
-export interface AssetValue {
-  /** Whole Chilean pesos; null when some of the data it needs is missing. */
-  currentValue: number | null;
-}
-
-const valuationIn = (body: unknown) =>
-  isRecord(body) && isRecord(body.valuation) ? body.valuation : undefined;
-
-const isWhole = (value: unknown): value is number =>
-  Number.isSafeInteger(value);
-
 export function readInventoryValue(body: unknown): InventoryValue | undefined {
   const { total, valued, withoutData } = valuationIn(body) ?? {};
   return isWhole(total) && isWhole(valued) && isWhole(withoutData)
     ? { total, valued, withoutData }
     : undefined;
 }
-
-export function readAssetValue(body: unknown): AssetValue | undefined {
-  const { currentValue } = valuationIn(body) ?? {};
-  return currentValue === null || isWhole(currentValue)
-    ? { currentValue }
-    : undefined;
-}
-
-export const formatValue = (value: number | null) =>
-  value === null ? "Sin datos" : formatClp(value);
 
 const assets = (count: number) =>
   count === 1 ? "1 activo" : `${count} activos`;
