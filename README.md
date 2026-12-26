@@ -1486,7 +1486,13 @@ invitación con sus archivos, y responde `index.html` en las demás direcciones,
 ## Aplicación móvil
 
 `apps/mobile` es la aplicación para iPhone y Android. Por ahora permite iniciar
-sesión, elegir la organización y cerrar la sesión.
+sesión, elegir la organización, escanear la etiqueta QR de un activo, ver su
+ficha (solo lectura) y cerrar la sesión. Fotos, movimientos y mantenciones se
+consultan en la web.
+
+La cámara se usa solo para leer etiquetas. De lo que lee, la aplicación toma
+únicamente el código del activo y lo consulta en su propio servidor: nunca abre
+la dirección escrita en la etiqueta.
 
 ### Probarla en el teléfono
 
@@ -1495,13 +1501,17 @@ que el computador. En un iPhone, Expo exige además una cuenta gratuita de
 [expo.dev](https://expo.dev/signup), la misma en el computador y en Expo Go.
 
 1. `corepack pnpm mobile:demo` levanta una base de datos descartable (necesita
-   Docker), una cuenta de prueba en dos organizaciones y la API en el puerto
-   3000, abierta a la red local. Muestra el correo y la contraseña. Ctrl+C
-   detiene todo y borra los datos.
+   Docker), una cuenta de prueba en dos organizaciones, tres activos con sus
+   etiquetas y la API en el puerto 3000, abierta a la red local. Muestra el
+   correo, la contraseña y la ruta del PDF de etiquetas. Ctrl+C detiene todo y
+   borra los datos.
 2. En otra terminal, `corepack pnpm --filter @fireguard/mobile start`. Para un
    iPhone, inicie antes la sesión de Expo una sola vez, con
    `corepack pnpm --filter @fireguard/mobile exec expo login`.
 3. Escanee el código QR con la cámara (iPhone) o desde Expo Go (Android).
+4. Abra el PDF de etiquetas en la pantalla del computador y, desde la
+   aplicación, elija «Escanear código QR» y apunte a una de ellas. Los activos
+   son de la primera organización.
 
 Si el computador tiene cortafuegos, permita los puertos 3000 y 8081 desde la red
 local. Con ufw, usando el rango de su red:

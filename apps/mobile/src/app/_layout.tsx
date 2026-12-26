@@ -38,6 +38,11 @@ function Screens() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="index" options={{ title: "Organizaciones" }} />
         <Stack.Screen name="organizations/[organizationId]" />
+        <Stack.Screen name="scan" options={{ title: "Escanear etiqueta" }} />
+        <Stack.Screen
+          name="assets/[organizationId]/[assetId]"
+          options={{ title: "Activo" }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ title: "FIREGUARD 360" }} />

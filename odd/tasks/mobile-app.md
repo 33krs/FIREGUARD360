@@ -1,7 +1,7 @@
 # Mobile app, phase 2
 
 Objective: a phone app, on iPhone and Android, to scan an asset's label, read it, and record handovers, returns and inspections, also without signal (weeks 15 to 26 of the plan).
-Branch: `feat/mobile-token-login` from `main` (`79bca9a`), then one per task; T2 on `feat/mobile-app-skeleton` from `53626c3`. Delivery strategy: `ask-on-risk`.
+Branch: `feat/mobile-token-login` from `main` (`79bca9a`), then one per task; T2 on `feat/mobile-app-skeleton` from `53626c3`, T3 on `feat/mobile-scan-asset` from `cab1565`. Delivery strategy: `ask-on-risk`.
 Test runner: `corepack pnpm test` (unit), `corepack pnpm test:integration` (containers; `--browser` adds the Chromium probes).
 
 ## Specs
@@ -13,12 +13,13 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - S3. Approved design (L2): "la API entrega un token, la app lo guarda en el almacén seguro del teléfono y lo manda como `Authorization: Bearer`. La web no cambia."
 - S4. Approved design (L2): "reusar los endpoints actuales en vez de crear `/sync/movimientos`." "Sin señal: copia local, cola y lista de discrepancias. La API hoy no recibe la hora en que se hizo la acción, así que acá hay que agregarla."
 - S5. Assumption of this design, not asked for by the user: a token reads what its account can read, and the only change it can make is signing out. Each later task enables the routes it needs.
+- S6. Assumption for T3: the sheet shows, read only, the fields of the plan's "5. Ficha del activo" and the current value, worded as on the web, with the category, the place or cart, and the day and reason of a baja. Photos, movements and contents are not part of it. The label is read with the app's own camera; only its `/q/{token}` is taken from it, and asked to the app's own server.
 
 ## Tasks
 
 - [x] T1 (S3, S5): sign in with a token in the API. Inline. `b3d416b`, `945e14e`.
 - [x] T2 (S3, S5): app skeleton: sign in, choose the organization, sign out. Inline. `0dc42fa`, `f920647`, `c1df21c`, `b036ee0`, `da5ac82`.
-- [ ] T3 (S1): scan the label and show the asset.
+- [x] T3 (S1, S6): scan the label and show the asset. Inline. `18c8608`, `4d07bd0`, `643c1ab`, `3d59a5b`, `1787488`.
 - [ ] T4 (S1, S4): hand over, return and inspect, with signal.
 - [ ] T5 (S4): local copy, queue and discrepancies; the API records when the action happened.
 - [ ] T6 (S1): push notifications.
@@ -38,3 +39,7 @@ Quoted from `docs_plan/PLAN_DE_DESARROLLO.md` unless marked otherwise.
 - L11 (2026-12-26). The verifier rechecked L10 on `da5ac82` and found both fixed. A script that signs out and tries again in the same instant still shows the organizations; a hand cannot, since the first press removes the button.
 - L12 (2026-12-26). Native review of the commits up to `c55db6f` (high; four lenses): granted by the user, approved and acknowledged, seven findings, none blocking. The lockfile was left out of what the reviewers read, because with it the change exceeds their limit: the review base was a tree holding `main` plus this branch's `pnpm-lock.yaml`. Fixed afterwards: the demo database had the default password on the local network (R1-001), the demo hung if the API died by a signal (R4-001) or left it running after an early interrupt (R3-001), a cut-off answer was worded as a server error (R3-003), and why `skipLibCheck` is on is now said (R2-001). Left for later: every failed session read says the server could not be reached, also when it answered an error (R4-002). R3-002 (no lockfile seen) follows from leaving it out.
 - L13 (2026-12-26). The fixes of L12 (`d44e140`, `8374362`, `c0e861e`) were assessed against `c55db6f`: medium, under budget, not reviewed. `test` 830 pass, 1 skipped, both builds, the app's client against the API again, and the demo by hand: it refuses the default password and ends when its API is killed. The early interrupt (R3-001) has no test.
+- L14 (2026-12-26). T2 merged as pull request 134; the user wrote "todo mergeado", which starts T3, inline. No API change is needed: `GET /api/v1/qr/{token}` and the reads of an asset already take the app's token.
+- L15 (2026-12-26). T3 written test first, inline: `18c8608` moves how an asset is read and worded to `packages/shared`; `4d07bd0` adds `expo-camera` 58.0.15 and the two screens; `643c1ab` gives the demo assets and labels. Lint, format, typecheck, architecture and audit clean, `test` 842 pass, 1 skipped, web and app bundles built. The three labels of the demo's PDF, decoded, opened their sheets with the app's own modules. The screens were walked in a browser build with a fake camera, which found a race: several refused questions could erase the notice that the session ended; covered by a test. Nothing tried with a real camera or phone.
+- L16 (2026-12-26). The independent verifier of T3 met S1's part of it, S2, S3, S5 and S6, and found one blocker: a check of an ended session answered after signing out and in again forgot the new token. Fixed test first, and the name, which the header could cut short, is now on the sheet. `test` 845 pass, 1 skipped. Left: with the camera allowed from the settings while the app stays alive, the scan screen has to be opened again; `expo-secure-store` adds an English Face ID text to the iOS build (from T2).
+- L17 (2026-12-26). Native review of the commits up to `828f084` (four lenses): the user wrote "granted"; approved and acknowledged, five findings, none blocking. The risk lens found nothing. Left for later: the camera permission is not read again on returning from the settings (R3-001, R4-001); a check still pending for an earlier sign-in is reused by a refusal under the new one, which the comment does not say (R2-001); the scan screen's own guards have no automated test (R3-002); the cart and the value are read one after the other (R4-002). `test:integration --browser` 93 of 93 on `d6b3f96`; the later fixes touch only the app's session and sheet. Push and pull request are the user's decision.

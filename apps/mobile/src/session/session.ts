@@ -1,5 +1,5 @@
 import type { SessionAnswer } from "@fireguard/shared";
-import type { Client } from "../api/client.ts";
+import { ApiError, type Client, type Reader } from "../api/client.ts";
 
 /** Where the token is kept between openings of the app. */
 export interface TokenStore {
@@ -31,7 +31,9 @@ export async function restoreSession(
     return { status: "unreachable" };
   }
   if (answer) return { status: "signed-in", ...answer };
-  await store.clear().catch(() => {});
+  // A late answer: a sign-in made while the server was asked kept another token.
+  if ((await store.read().catch(() => null)) === token)
+    await store.clear().catch(() => {});
   return { status: "signed-out", ended: true };
 }
 
@@ -61,6 +63,9 @@ export async function endSession(
   return SIGNED_OUT;
 }
 
+/** Reads from the API as the signed-in person. */
+export type Ask = <Value>(path: string, read: Reader<Value>) => Promise<Value>;
+
 /** What the screens show, and the only way to change it. */
 export interface SessionController {
   /** Null while the kept token is being checked. */
@@ -70,6 +75,7 @@ export interface SessionController {
   open(): Promise<void>;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
+  ask: Ask;
 }
 
 export function createSessionController(
@@ -90,6 +96,13 @@ export function createSessionController(
     const next = await operation();
     if (turn === asked) show(next);
   }
+  // Several questions may be refused at once. One check answers for all: a
+  // second one would find the token already forgotten, and say nothing ended.
+  let checking: Promise<void> | null = null;
+  const checkAgain = () =>
+    (checking ??= settle(() => restoreSession(api, store)).finally(() => {
+      checking = null;
+    }));
 
   return {
     current: () => session,
@@ -111,6 +124,19 @@ export function createSessionController(
       asked++;
       show(SIGNED_OUT);
       await endSession(api, store);
+    },
+    async ask<Value>(path: string, read: Reader<Value>) {
+      const token = await store.read().catch(() => null);
+      try {
+        // No token is no session: the server would refuse.
+        if (!token) throw new ApiError(403);
+        return await api.get(token, path, read);
+      } catch (error) {
+        // Refused, perhaps because the session ended: that is then shown.
+        const refused = error instanceof ApiError && error.status === 403;
+        if (refused && session?.status === "signed-in") await checkAgain();
+        throw error;
+      }
     },
   };
 }

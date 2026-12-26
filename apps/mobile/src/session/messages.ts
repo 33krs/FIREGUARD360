@@ -18,6 +18,16 @@ export function signInProblem(error: unknown): string {
     // Both the limit of requests and the block of an email.
     case 429:
       return "Demasiados intentos. Espere unos minutos e inténtelo de nuevo.";
+    default:
+      return serverProblem(error);
+  }
+}
+
+const statusOf = (error: unknown) =>
+  error instanceof ApiError ? error.status : 500;
+
+function serverProblem(error: unknown): string {
+  switch (statusOf(error)) {
     case null:
     case 502:
     case 504:
@@ -26,3 +36,13 @@ export function signInProblem(error: unknown): string {
       return BROKEN;
   }
 }
+
+/** Why a scanned label did not open. */
+export const scanProblem = (error: unknown) =>
+  statusOf(error) === 404
+    ? "No se encontró ningún activo con este código QR."
+    : serverProblem(error);
+
+/** Why the sheet of an asset could not be shown. */
+export const sheetProblem = (error: unknown) =>
+  statusOf(error) === 404 ? "No se encontró el activo." : serverProblem(error);

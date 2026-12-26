@@ -1,4 +1,4 @@
-import { Redirect, Stack, useLocalSearchParams } from "expo-router";
+import { Redirect, Stack, router, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import { Button, Screen, styles } from "../../components/ui.tsx";
 import { useSession } from "../../session/session-context.tsx";
@@ -16,7 +16,8 @@ export default function Organization() {
     <Screen>
       <Stack.Screen options={{ title: organization.name }} />
       <Text style={styles.text}>Sesión iniciada: {session.account.email}</Text>
-      <Button title="Cerrar sesión" onPress={signOut} />
+      <Button title="Escanear código QR" onPress={() => router.push("/scan")} />
+      <Button title="Cerrar sesión" onPress={signOut} quiet />
     </Screen>
   );
 }

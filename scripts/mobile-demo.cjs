@@ -1,9 +1,12 @@
 // Everything needed to try the phone app: a throwaway database with one account
-// in two organizations, and the API listening on the local network.
+// in two organizations, a few assets with their labels to scan, and the API
+// listening on the local network.
 // `corepack pnpm mobile:demo`; Ctrl+C stops it and discards the data.
 const { spawn, spawnSync } = require("node:child_process");
 const { randomBytes, randomInt } = require("node:crypto");
+const fs = require("node:fs");
 const net = require("node:net");
+const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { URL } = require("node:url");
@@ -12,6 +15,8 @@ const { PostgreSqlContainer } = require("@testcontainers/postgresql");
 const api = path.resolve(__dirname, "../apps/api");
 const dist = path.join(api, "dist");
 const PORT = 3000;
+// What the API is told its public address is; the web is not served here.
+const ORIGIN = "https://localhost";
 const EMAIL = "demo@example.test";
 const ORGANIZATIONS = ["Primera Compañía (demo)", "Segunda Compañía (demo)"];
 
@@ -80,6 +85,81 @@ async function answers(server, interrupted) {
   throw new Error("The API did not start");
 }
 
+/**
+ * Something to scan, made as the web would make it: a cart, what it carries and
+ * an asset on a shelf, in the first organization. Writes their labels to `file`.
+ */
+async function addAssets(password, file) {
+  const base = `http://127.0.0.1:${PORT}/api/v1`;
+  let cookie;
+  async function call(address, body) {
+    const response = await globalThis.fetch(base + address, {
+      method: body ? "POST" : "GET",
+      headers: {
+        ...(body && { "content-type": "application/json", origin: ORIGIN }),
+        ...(cookie && { cookie }),
+      },
+      body: body && JSON.stringify(body),
+    });
+    if (!response.ok)
+      throw new Error(`The demo data failed: ${address} ${response.status}`);
+    return response;
+  }
+  const json = async (address, body) => (await call(address, body)).json();
+
+  const signedIn = await call("/login", { email: EMAIL, password });
+  cookie = signedIn.headers.getSetCookie()[0].split(";")[0];
+  const { organizations } = await json("/session");
+  const { id } = organizations.find(({ name }) => name === ORGANIZATIONS[0]);
+  const at = `/organizations/${id}`;
+
+  const place = async (name, parentId) =>
+    (await json(`${at}/places`, { name, parentId })).place.id;
+  const station = await place("Cuartel");
+  const shelf = await place("Estante 3", station);
+  const category = async (group, name) =>
+    (await json(`${at}/categories`, { group, name })).category.id;
+  const asset = async (fields) =>
+    (await json(`${at}/assets`, { state: "OPERATIVO", ...fields })).asset.id;
+
+  const cart = await asset({
+    code: "B-1",
+    name: "Carro de demostración",
+    categoryId: await category("MaterialMayor", "Carro de demostración"),
+    placeId: station,
+    acquisitionDate: "2019-05-20",
+    cost: 250_000_000,
+    usefulLifeMonths: 240,
+    residualValue: 25_000_000,
+  });
+  const nozzle = await asset({
+    code: "PIT-01",
+    name: "Pitón de demostración",
+    categoryId: await category("MaterialMenor", "Pitones de demostración"),
+    containerId: cart,
+  });
+  const breathing = await asset({
+    code: "ERA-01",
+    name: "Equipo de respiración",
+    categoryId: await category("EppEra", "ERA de demostración"),
+    placeId: shelf,
+    brand: "Marca de prueba",
+    model: "M-200",
+    serialNumber: "SN-0001",
+    acquisitionDate: "2023-03-15",
+    expiryDate: "2030-03-15",
+    cost: 1_200_000,
+    usefulLifeMonths: 120,
+    residualValue: 100_000,
+  });
+
+  const labels = await call(`${at}/labels`, {
+    size: 5,
+    assetIds: [cart, nozzle, breathing],
+  });
+  fs.writeFileSync(file, new Uint8Array(await labels.arrayBuffer()));
+}
+
 async function main() {
   await portIsFree();
   process.stdout.write("Starting the database…\n");
@@ -88,6 +168,8 @@ async function main() {
   const container = await new PostgreSqlContainer("postgres:17.11")
     .withPassword(randomBytes(24).toString("hex"))
     .start();
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-demo-"));
+  const labels = path.join(folder, "etiquetas.pdf");
   let server;
   let stopping;
   const stop = () =>
@@ -99,6 +181,7 @@ async function main() {
         await closed;
       }
       await container.stop();
+      fs.rmSync(folder, { recursive: true, force: true });
     })());
   process.on("SIGINT", stop).on("SIGTERM", stop);
 
@@ -117,8 +200,7 @@ async function main() {
       cwd: api,
       env: environment({
         APP_DATABASE_URL: appUrl.href,
-        // The web is not served here; signing in only needs the setting.
-        APP_PUBLIC_URL: "https://localhost",
+        APP_PUBLIC_URL: `${ORIGIN}/`,
         HOST: "0.0.0.0",
         PORT: String(PORT),
       }),
@@ -130,20 +212,24 @@ async function main() {
       void stop();
     });
     if (!(await answers(server, () => stopping !== undefined))) return;
+    await addAssets(password, labels);
     process.stdout.write(
       [
         "",
         `API ready on port ${PORT}, open to your local network.`,
         `  Email:    ${EMAIL}`,
         `  Password: ${password}`,
+        `  Labels to scan (open them on this screen): ${labels}`,
         "In another terminal: corepack pnpm --filter @fireguard/mobile start",
         "Ctrl+C stops everything and discards the data.",
         "",
       ].join("\n"),
     );
   } catch (error) {
+    // An interruption also breaks what was under way, and is no failure.
+    const interrupted = stopping !== undefined;
     await stop();
-    throw error;
+    if (!interrupted) throw error;
   }
 }
 

@@ -14,12 +14,16 @@ export class ApiError extends Error {
   }
 }
 
+/** The answer when it is what was asked for, otherwise undefined. */
+export type Reader<Value> = (body: unknown) => Value | undefined;
+
 export interface Client {
   /** Answers the token to keep. */
   signIn(email: string, password: string): Promise<string>;
   /** Null when the token's session is over. */
   readSession(token: string): Promise<SessionAnswer | null>;
   signOut(token: string): Promise<void>;
+  get<Value>(token: string, path: string, read: Reader<Value>): Promise<Value>;
 }
 
 export interface ClientOptions {
@@ -78,6 +82,12 @@ export function createClient(
       if (status === 403) return null;
       if (status !== 200 || !isSessionAnswer(body)) throw new ApiError(status);
       return { account: body.account, organizations: body.organizations };
+    },
+    async get<Value>(token: string, path: string, read: Reader<Value>) {
+      const { status, body } = await request(path, { headers: bearer(token) });
+      const value = status === 200 ? read(body) : undefined;
+      if (value === undefined) throw new ApiError(status);
+      return value;
     },
     async signOut(token) {
       const { status } = await request("/logout", {
