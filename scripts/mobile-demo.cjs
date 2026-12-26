@@ -3,6 +3,7 @@
 // `corepack pnpm mobile:demo`; Ctrl+C stops it and discards the data.
 const { spawn, spawnSync } = require("node:child_process");
 const { randomBytes, randomInt } = require("node:crypto");
+const net = require("node:net");
 const path = require("node:path");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { URL } = require("node:url");
@@ -55,19 +56,32 @@ async function prepare(databaseUrl, apiPassword, password) {
   }
 }
 
-async function answers(server) {
+// Asked before anything is started: whoever holds the port would otherwise
+// answer for the API that could not take it.
+const portIsFree = () =>
+  new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", () =>
+      reject(new Error(`Port ${PORT} is already in use`)),
+    );
+    probe.listen(PORT, "0.0.0.0", () => probe.close(resolve));
+  });
+
+async function answers(server, interrupted) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (interrupted()) return false;
     if (server.exitCode !== null) break;
     const health = await globalThis
       .fetch(`http://127.0.0.1:${PORT}/api/v1/salud`)
       .catch(() => null);
-    if (health?.ok) return;
+    if (health?.ok) return true;
     await sleep(200);
   }
-  throw new Error(`The API did not start. Is port ${PORT} free?`);
+  throw new Error("The API did not start");
 }
 
 async function main() {
+  await portIsFree();
   process.stdout.write("Starting the database…\n");
   const container = await new PostgreSqlContainer("postgres:17.11").start();
   let server;
@@ -103,8 +117,12 @@ async function main() {
       }),
       stdio: "inherit",
     });
-    server.once("exit", () => void stop());
-    await answers(server);
+    // An API that ends by itself is a failure.
+    server.once("exit", () => {
+      if (!stopping) process.exitCode = 1;
+      void stop();
+    });
+    if (!(await answers(server, () => stopping !== undefined))) return;
     process.stdout.write(
       [
         "",
