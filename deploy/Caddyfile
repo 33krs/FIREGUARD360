@@ -9,10 +9,11 @@
 	}
 
 	# Reading only: the API signs each address, and nothing is written from
-	# outside. The name is the bucket's.
+	# outside. The path is taken as sent, bucket first and with nothing escaped:
+	# the storage decodes on its own, and a disguised one reached its console.
 	@photo {
 		method GET HEAD
-		path /fireguard-photos/*
+		vars_regexp {http.request.orig_uri} ^/fireguard-photos(/[A-Za-z0-9][A-Za-z0-9._-]*)+(\?.*)?$
 	}
 	handle @photo {
 		reverse_proxy storage:9000

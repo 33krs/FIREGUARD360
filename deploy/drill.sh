@@ -83,8 +83,18 @@ compose exec -T api node -e 'require("sharp")({ create: { width: 1, height: 1,
   .then(() => require("@node-rs/argon2").hash("drill"))'
 compose up --detach --wait --wait-timeout 180 backup >/dev/null ||
   fail "the daily backup is not healthy"
+[ "$(compose exec -T backup restic snapshots --json)" = "[]" ] ||
+  fail "a server with no organization yet was backed up"
+# Only the photos are read from the storage, however the path is written.
+curl -ks --path-as-is \
+  "$origin/minio/admin/v3/list-users/..%2f..%2f..%2f..%2ffireguard-photos/x" |
+  grep -q 'id="root"' || fail "a disguised path reached the storage"
 sql 'INSERT INTO "Organization" ("id", "name") VALUES (gen_random_uuid(), '\''Drill company'\'')' >/dev/null
 photo put >/dev/null
+sql 'WITH account AS (INSERT INTO "Account" ("id", "emailCanonical")
+  VALUES (gen_random_uuid(), '\''drill@example.cl'\'') RETURNING "id")
+  INSERT INTO "Session" ("id", "accountId", "tokenHash")
+  SELECT gen_random_uuid(), "id", '\''drill'\'' FROM account' >/dev/null
 check_data
 
 step "backing up, and dropping what is older than 30 days"
@@ -97,6 +107,17 @@ if compose exec -T backup restic snapshots --json | grep -q '"2020-01-01'; then
   fail "a snapshot older than 30 days was kept"
 fi
 
+step "recovering from an interrupted backup"
+compose exec -T backup sh -c '
+  (sleep 30 | restic backup --host fireguard --stdin >/dev/null 2>&1) &
+  sleep 5
+  for p in /proc/[0-9]*; do
+    head -c 6 "$p/cmdline" 2>/dev/null | grep -qa restic && kill -9 "${p#/proc/}"
+  done
+  true'
+compose exec -T backup backup.sh >/dev/null 2>&1 ||
+  fail "an interrupted backup blocks the next ones"
+
 step "losing the server"
 compose down >/dev/null
 docker volume rm "${project}_database" "${project}_photos" >/dev/null
@@ -106,6 +127,9 @@ compose --profile tools run --rm -T restore >/dev/null
 compose up --detach
 check_server
 check_data
+[ "$(sql 'SELECT count(*) FROM "Account"')" = 1 ] || fail "no account"
+[ "$(sql 'SELECT count(*) FROM "Session"')" = 0 ] ||
+  fail "a session of before the restore still works"
 
 step "finding the operator's commands"
 for command in create-organization bootstrap-administrator erase-account; do

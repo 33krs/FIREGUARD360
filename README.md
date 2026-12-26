@@ -1480,7 +1480,8 @@ Se necesita:
 - un servidor con Docker y Docker Compose, con los puertos 80 y 443 abiertos;
 - un dominio que apunte a él;
 - una cuenta SMTP para enviar las invitaciones;
-- almacenamiento compatible con S3 **de otro proveedor** para los respaldos.
+- almacenamiento compatible con S3 **de otro proveedor** para los respaldos, con
+  el bucket ya creado.
 
 ### Instalar
 
@@ -1515,7 +1516,10 @@ las fotografías, cifradas con restic antes de salir del servidor. Conserva los 
 los últimos 30 días. Si uno falla, lo intenta otra vez en una hora; si pasan 26
 horas sin ninguno, `fireguard ps` muestra el servicio como `unhealthy`. **Nadie
 recibe un aviso**: hay que mirarlo. Ante la pérdida del servidor se puede perder
-hasta un día de trabajo.
+hasta un día de trabajo. Mientras no haya ninguna organización no se guarda nada,
+para que un servidor recién instalado nunca sea el último respaldo. Si una copia
+se interrumpe, por un reinicio o un corte, la siguiente quita sola el candado que
+haya dejado, a más tardar en el intento de una hora después.
 
 ```bash
 fireguard logs backup
@@ -1533,16 +1537,19 @@ fireguard run --rm --build restore       # el último respaldo
 fireguard up --detach --build
 ```
 
-Para elegir otro respaldo, agregue su identificador después de `restore`. La
-restauración se niega si la base o las fotografías ya tienen datos. Si se
+Para elegir otro respaldo, búsquelo con
+`fireguard run --rm --build --entrypoint restic restore snapshots` y agregue su
+identificador después de `restore`. Restaurar cierra todas las sesiones, así que
+cada persona vuelve a ingresar. La restauración se niega si la base o las fotografías ya tienen datos. Si se
 interrumpe, borre los volúmenes **de ese servidor nuevo** con
 `fireguard down --volumes` y empiece de nuevo. Al terminar, apunte el dominio al
 servidor nuevo.
 
 ### Repetir las eliminaciones
 
-Lo que se eliminó después de un respaldo vuelve al restaurarlo. Por eso, cada vez
-que elimine datos personales, anote fuera del servidor la fecha y el
+Lo que se eliminó o se quitó después de un respaldo vuelve al restaurarlo:
+revise los miembros y las invitaciones. Por eso, además, cada vez que elimine
+datos personales, anote fuera del servidor la fecha y el
 identificador: el de la cuenta y los de las invitaciones los muestra
 `erase-account.js`, y el de una persona eliminada se obtiene en la base
 (`fireguard exec postgres psql -U fireguard -d fireguard`):
@@ -1553,7 +1560,9 @@ WHERE "action" = 'person.erased' ORDER BY "createdAt" DESC;
 ```
 
 Después de restaurar, y antes de avisar a los usuarios, repita las eliminaciones
-posteriores al respaldo. Los identificadores llevan de vuelta a cada dato:
+posteriores al respaldo. Si la cuenta volvió como miembro de una organización,
+`erase-account.js` se niega: un `Administrador` debe quitarla primero. Los
+identificadores llevan de vuelta a cada dato:
 
 ```sql
 -- Cuenta, o correo invitado que nunca aceptó: luego, erase-account.js.

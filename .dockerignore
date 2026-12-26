@@ -10,6 +10,6 @@
 **/.env.*
 **/*.key
 **/*.pem
-deploy/settings
+deploy/settings*
 docs_plan
 odd

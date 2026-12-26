@@ -62,6 +62,8 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
     volumes:
       - ./storage-init.sh:/storage-init.sh:ro
+    # Its image declares a volume it never uses; without this each run leaves one.
+    tmpfs: [/data]
     depends_on:
       storage:
         condition: service_healthy
@@ -89,6 +91,7 @@ services:
       - sh
       - -c
       - psql -X -v password="$$DB_API_PASSWORD" -f /usr/local/share/fireguard/roles.sql
+    tmpfs: [/var/lib/postgresql/data]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -162,6 +165,9 @@ services:
       <<: [*database, *repository]
     volumes:
       - photos:/photos:ro
+    tmpfs: [/var/lib/postgresql/data]
+    # A stop lets restic finish what it is sending and remove its lock.
+    stop_grace_period: 60s
     healthcheck:
       # Unhealthy after 26 hours without a backup.
       test:
@@ -189,6 +195,7 @@ services:
       DB_API_PASSWORD: ${DB_API_PASSWORD}
     volumes:
       - photos:/photos
+    tmpfs: [/var/lib/postgresql/data]
     depends_on:
       postgres:
         condition: service_healthy

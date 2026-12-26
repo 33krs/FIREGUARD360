@@ -19,7 +19,8 @@ SMTP_USER=
 SMTP_PASSWORD=
 SMTP_FROM=
 
-# S3-compatible storage of another provider, not this server.
+# S3-compatible storage of another provider, not this server. Create the bucket
+# first: restic is not asked to.
 RESTIC_REPOSITORY=s3:https://s3.example.com/fireguard-backups
 RESTIC_PASSWORD=
 AWS_ACCESS_KEY_ID=
