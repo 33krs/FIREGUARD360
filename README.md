@@ -1433,8 +1433,7 @@ navegador que no la ofrece se explican en pantalla, y queda siempre la opción d
 leer la etiqueta con la cámara del teléfono.
 
 El navegador solo entrega la cámara en una dirección segura: HTTPS, o
-`localhost` en desarrollo. No hay manifiesto ni funcionamiento sin conexión en
-esta entrega. La lectura usa `jsqr`, que se descarga recién al abrir la cámara;
+`localhost` en desarrollo. No hay funcionamiento sin conexión en esta entrega. La lectura usa `jsqr`, que se descarga recién al abrir la cámara;
 si no llega a cargar, la pantalla pide recargar la página.
 
 ### En desarrollo
@@ -1580,6 +1579,9 @@ restaura y comprueba que volvieron. Borra lo que crea y tarda unos minutos.
 Necesita Docker, `curl` y `openssl`. Hágalo después de cambiar el despliegue.
 
 ## Comprobaciones de calidad
+
+Antes del piloto, además, se hacen las [pruebas manuales](docs/manual-tests.md)
+con teléfonos y bomberos reales.
 
 Ejecute `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `corepack pnpm format:check`, `corepack pnpm typecheck`,
