@@ -11,6 +11,7 @@ const access = () =>
     "@nestjs/core": api("@nestjs/core"),
     "../../../common/organization-scope": {},
     "./session-cookie": {},
+    "./bearer-token": {},
     "../aplicacion/session-service": {},
   });
 

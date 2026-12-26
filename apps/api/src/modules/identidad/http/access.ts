@@ -16,6 +16,7 @@ import {
   inOrganization,
   WAIT_LIMITS,
 } from "../../../common/organization-scope";
+import { readBearerToken } from "./bearer-token";
 import { readSessionToken } from "./session-cookie";
 import { authenticateSession } from "../aplicacion/session-service";
 
@@ -41,7 +42,7 @@ export const SESSION_ACCOUNT = Symbol("sessionAccount");
 export const REQUEST_ORGANIZATION = Symbol("requestOrganization");
 
 interface SessionRequest {
-  headers: { cookie?: unknown };
+  headers: { authorization?: unknown; cookie?: unknown };
   params?: { organizationId?: unknown } | null;
   [SESSION_ACCOUNT]?: string;
   [REQUEST_ORGANIZATION]?: string;
@@ -146,7 +147,11 @@ export class AccessGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<SessionRequest>();
     delete request[SESSION_ACCOUNT];
     delete request[REQUEST_ORGANIZATION];
-    const token = readSessionToken(request.headers.cookie);
+    // The app sends its token in `Authorization`, the web its cookie. A token
+    // that was sent is the only identity, whatever the cookie says.
+    const token =
+      readBearerToken(request.headers.authorization) ??
+      readSessionToken(request.headers.cookie);
     if (token === null) return false;
     const authenticated = authenticateSession(db, token)
       .then((account) => {

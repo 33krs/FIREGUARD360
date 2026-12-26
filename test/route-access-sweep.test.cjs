@@ -19,6 +19,7 @@ const PUBLIC = [
   "InvitationPageController.script",
   "InvitationPageController.style",
   "LoginController.login",
+  "LoginController.token",
 ];
 const SESSION_ONLY = [
   "InvitationAcceptanceController.accept",

@@ -142,7 +142,25 @@ test("access foundation denies unmarked and protected routes until sessions exis
   assert.equal(request[SESSION_ACCOUNT], undefined);
   request.headers.cookie = "session=invalid";
   assert.equal(await sessionGuard.canActivate(sessionContext), false);
-  request.headers.cookie = `session=${token}`;
+  // The app sends its token in this header; the scheme is not case sensitive.
+  for (const scheme of ["Bearer", "bearer"]) {
+    request.headers = { authorization: `${scheme} ${token}` };
+    assert.equal(await sessionGuard.canActivate(sessionContext), true);
+    assert.equal(request[SESSION_ACCOUNT], "account-1");
+  }
+  // A token that was sent is the only identity: the cookie does not stand in.
+  request.headers = {
+    authorization: "Bearer invalid",
+    cookie: `session=${token}`,
+  };
+  assert.equal(await sessionGuard.canActivate(sessionContext), false);
+  // Another scheme, such as one a proxy asks for, leaves the cookie in charge.
+  request.headers = {
+    authorization: "Basic dXNlcjpwYXNz",
+    cookie: `session=${token}`,
+  };
+  assert.equal(await sessionGuard.canActivate(sessionContext), true);
+  request.headers = { cookie: `session=${token}` };
   rows = [];
   assert.equal(await sessionGuard.canActivate(sessionContext), false);
   rows = [

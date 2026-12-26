@@ -118,3 +118,44 @@ test("login controller sets a secure session cookie and keeps credentials out of
   assert.equal(invoked, beforeInvalid);
   assert.equal(cookie, undefined);
 });
+
+test("the app gets the token in the answer and no cookie, from any origin", async () => {
+  let result = "token";
+  const exports = load(
+    "apps/api/src/modules/identidad/http/login-controller.ts",
+    {
+      "@nestjs/common": nest,
+      "@nestjs/throttler": {
+        ThrottlerGuard: class {},
+        Throttle: () => () => {},
+      },
+      "./access": { PublicRoute: () => () => {} },
+      "../../../common/login-origin": {
+        isTrustedLoginOrigin: () => false,
+      },
+      "./session-cookie": load(
+        "apps/api/src/modules/identidad/http/session-cookie.ts",
+        {},
+      ),
+      "./login-http": { loginHttp: async () => result },
+    },
+    { process: { env: {} } },
+  );
+  const controller = new exports.LoginController({});
+  const credentials = { email: "a@example.test", password: "secret" };
+  const answer = await controller.token(credentials, "application/json");
+  assert.deepEqual({ ...answer }, { token: "token" });
+  await assert.rejects(
+    controller.token(credentials, "text/plain"),
+    nest.UnsupportedMediaTypeException,
+  );
+  await assert.rejects(
+    controller.token({ email: "a@example.test" }, "application/json"),
+    nest.BadRequestException,
+  );
+  result = null;
+  await assert.rejects(
+    controller.token(credentials, "application/json"),
+    nest.UnauthorizedException,
+  );
+});

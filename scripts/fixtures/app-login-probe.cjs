@@ -1,0 +1,120 @@
+if (process.env.FIREGUARD_TEST_ISOLATED !== "1") {
+  throw new Error("An explicitly isolated test database is required");
+}
+// Fail unless the last line is reached: an event loop that empties early would
+// otherwise exit as a success.
+process.exitCode = 1;
+// The app signs in for a token and sends it instead of a cookie. The API under
+// test connects as the user row-level security restricts.
+const console = require("node:console");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const path = require("node:path");
+const { ORIGIN, newMember, withApp } = require("./inventory-http.cjs");
+const root = process.env.RUNTIME_DIR;
+const { createDatabaseClient } = require(path.join(root, "common/database.js"));
+const { hashPassword } = require(
+  path.join(root, "modules/identidad/infraestructura/password.js"),
+);
+
+/** Every route the running application answers under the API. */
+const routes = (app) =>
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .router.stack.filter(({ route }) => route?.path.startsWith("/api/v1/"))
+    .flatMap(({ route }) =>
+      Object.keys(route.methods).map((method) => ({
+        method: method.toUpperCase(),
+        route: route.path.slice("/api/v1".length),
+      })),
+    );
+
+(async () => {
+  const db = createDatabaseClient(process.env.DATABASE_URL);
+  try {
+    const organization = await db.organization.create({
+      data: { name: "tau (app)" },
+    });
+    const member = await newMember(db, organization.id, "Administrador");
+    const { emailCanonical: email } = await db.account.update({
+      where: { id: member.id },
+      data: { passwordHash: await hashPassword("the-app-password") },
+    });
+    const signIns = () =>
+      db.accessEvent.count({ where: { accountId: member.id, kind: "login" } });
+
+    await withApp(async (call, server) => {
+      // The app sends no origin.
+      const signIn = (body, options) =>
+        call("POST", "/login/token", { origin: "", body, ...options });
+      const answer = await signIn({ email, password: "the-app-password" });
+      assert.equal(answer.status, 200);
+      assert.equal(answer.headers.get("set-cookie"), null);
+      assert.equal(answer.headers.get("cache-control"), "no-store");
+      const { token, ...rest } = await answer.json();
+      assert.deepEqual(rest, {});
+      assert.equal(await signIns(), 1);
+
+      const app = { origin: "", authorization: `Bearer ${token}` };
+      const session = await call("GET", "/session", app);
+      assert.equal(session.status, 200);
+      assert.equal((await session.json()).account.id, member.id);
+      const categories = `/organizations/${organization.id}/categories`;
+      assert.equal((await call("GET", categories, app)).status, 200);
+
+      // It reads, and changes nothing but its own session: every other route
+      // that changes something refuses it, whatever is added later included.
+      const changing = routes(server).filter(
+        ({ method, route }) =>
+          method !== "GET" &&
+          !["/logout", "/login", "/login/token"].includes(route),
+      );
+      assert.ok(changing.length > 20, `only ${changing.length} routes found`);
+      for (const { method, route } of changing) {
+        const filled = route
+          .replace(":organizationId", organization.id)
+          .replace(/:\w+/g, () => randomUUID());
+        const refused = await call(method, filled, { ...app, body: {} });
+        // The public invitation routes are limited per address.
+        assert.ok(
+          [403, 429].includes(refused.status),
+          `${method} ${route} answered ${refused.status}`,
+        );
+      }
+      assert.equal(await db.category.count({ where: { name: "" } }), 0);
+
+      // A bad token is not replaced by a good cookie.
+      const mixed = await call("POST", "/logout", {
+        authorization: "Bearer not-a-token",
+        cookie: member.cookie,
+      });
+      assert.equal(mixed.status, 403);
+      assert.equal((await call("GET", "/session", member)).status, 200);
+
+      // Signing out ends that session and no other.
+      assert.equal((await call("POST", "/logout", app)).status, 200);
+      assert.equal((await call("GET", "/session", app)).status, 403);
+      assert.equal((await call("GET", "/session", member)).status, 200);
+
+      // Both ways of signing in share the limit of one client address: the one
+      // above counted, so nine more are admitted and the next one is not.
+      const statuses = [];
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const body = { email: `${randomUUID()}@example.test`, password: "no" };
+        const response =
+          attempt % 2
+            ? await signIn(body)
+            : await call("POST", "/login", { origin: ORIGIN, body });
+        statuses.push(response.status);
+      }
+      assert.deepEqual(statuses, [...Array(9).fill(401), 429]);
+    });
+  } finally {
+    await db.$disconnect();
+  }
+  process.exitCode = 0;
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
