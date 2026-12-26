@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- The drawing stays inside the middle 80%, which a mask never crops. -->
+  <rect width="512" height="512" fill="#b91c1c"/>
+  <path fill="#ffffff" d="M256 104 384 150v112c0 72-52 122-128 150-76-28-128-78-128-150V150Z"/>
+  <path fill="#b91c1c" d="M262 164c8 42 64 64 60 124-2 42-30 68-66 68s-64-26-66-64c-1-30 14-52 32-66 0 22 8 34 22 38-12-42-4-76 18-100Z"/>
+</svg>

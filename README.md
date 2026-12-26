@@ -16,6 +16,7 @@ demás.
 - [Cómo empezar](#cómo-empezar)
 - [Servicios locales](#servicios-locales), con la API y su configuración
 - [Web](#web)
+- [Despliegue del piloto](#despliegue-del-piloto), con respaldos y restauración
 - [Comprobaciones de calidad](#comprobaciones-de-calidad)
 - [Seguridad](#seguridad)
 - [Contribuir](#contribuir)
@@ -54,6 +55,7 @@ demás.
   `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
   `reportes`.
 - `apps/web`: la web.
+- `deploy`: el despliegue del piloto, sus respaldos y el simulacro.
 - `packages/shared`: reglas puras compartidas, como la validación del RUT.
 - `scripts`: la verificación de arquitectura, las pruebas de integración y las
   sondas de navegador.
@@ -1091,6 +1093,17 @@ inventario, abrir un activo por su código QR y cerrar la sesión. La web y la A
 comparten un mismo origen, porque la API solo acepta cambios que vengan de
 `APP_PUBLIC_URL`.
 
+### Instalar en el teléfono
+
+La web se puede instalar como una aplicación desde su dirección `https:`. En
+Android, con Chrome, desde el menú del navegador; en iPhone, con Safari, desde el
+botón de compartir, agregándola a la pantalla de inicio. Instalada se abre sin la
+barra del navegador, pero sigue necesitando conexión: no hay uso sin conexión.
+
+El manifiesto y los íconos están en `apps/web/public`. Los PNG se generan desde
+`icons/icon.svg`, un dibujo provisorio que se puede reemplazar por el emblema del
+cuerpo de bomberos.
+
 ### Inventario
 
 Dentro de una organización, la página de inicio es la lista de activos. Las
@@ -1420,8 +1433,7 @@ navegador que no la ofrece se explican en pantalla, y queda siempre la opción d
 leer la etiqueta con la cámara del teléfono.
 
 El navegador solo entrega la cámara en una dirección segura: HTTPS, o
-`localhost` en desarrollo. No hay manifiesto ni funcionamiento sin conexión en
-esta entrega. La lectura usa `jsqr`, que se descarga recién al abrir la cámara;
+`localhost` en desarrollo. No hay funcionamiento sin conexión en esta entrega. La lectura usa `jsqr`, que se descarga recién al abrir la cámara;
 si no llega a cargar, la pantalla pide recargar la página.
 
 ### En desarrollo
@@ -1449,13 +1461,128 @@ está en otra dirección, indíquela con `API_PROXY_TARGET`, por ejemplo
 ### Compilación y producción
 
 `corepack pnpm --filter @fireguard/web build` genera los archivos estáticos en
-`apps/web/dist`. En producción, Caddy los servirá en la raíz del dominio de
-`APP_PUBLIC_URL`, reenviará a la API lo que empieza por `/api` o `/invitacion` y
-responderá `index.html` en las demás direcciones, como `/ingresar`,
-`/organizaciones` o `/q/{token}`, que es la que llevan las etiquetas. El archivo
-de Caddy llegará con el despliegue del piloto.
+`apps/web/dist`. En producción, Caddy los sirve en la raíz del dominio de
+`APP_PUBLIC_URL`, reenvía a la API lo que empieza por `/api` y la página de
+invitación con sus archivos, y responde `index.html` en las demás direcciones, como `/ingresar`,
+`/organizaciones` o `/q/{token}`, que es la que llevan las etiquetas (ver
+[Despliegue del piloto](#despliegue-del-piloto)).
+
+## Despliegue del piloto
+
+El piloto corre en un solo servidor con Docker Compose (`deploy/compose.yml`):
+PostgreSQL, el almacenamiento de fotografías, la API, la web detrás de Caddy y
+los respaldos. Caddy obtiene y renueva el certificado HTTPS, y la web, la API y
+las fotografías comparten un mismo dominio.
+
+Se necesita:
+
+- un servidor con Docker y Docker Compose, con los puertos 80 y 443 abiertos;
+- un dominio que apunte a él;
+- una cuenta SMTP para enviar las invitaciones;
+- almacenamiento compatible con S3 **de otro proveedor** para los respaldos, con
+  el bucket ya creado.
+
+### Instalar
+
+Clone el repositorio en el servidor, copie `deploy/settings.example` a
+`deploy/settings`, complételo y restrinja su lectura con `chmod 600`. Ese archivo
+no se versiona: guarde una copia fuera del servidor, porque sin
+`RESTIC_PASSWORD` no se puede abrir ningún respaldo. Las contraseñas de la base
+van dentro de una dirección, así que genérelas como indica el ejemplo.
+
+```bash
+fireguard() { docker compose -f deploy/compose.yml --env-file deploy/settings "$@"; }
+fireguard up --detach --build
+fireguard ps
+```
+
+Al arrancar se aplican las migraciones y se crean el usuario restringido de la
+API, el bucket de fotografías y la clave que solo llega a él. Después, cree la
+organización y su primer administrador:
+
+```bash
+fireguard run --rm operator node dist/cli/create-organization.js
+```
+
+Los otros comandos de operador (`bootstrap-administrator.js` y
+`erase-account.js`) se ejecutan igual. Para actualizar, haga antes un respaldo
+con `fireguard exec backup backup.sh`, traiga los cambios y repita
+`fireguard up --detach --build`.
+
+### Respaldos
+
+El servicio `backup` hace un respaldo al arrancar y luego uno al día: la base y
+las fotografías, cifradas con restic antes de salir del servidor. Conserva los de
+los últimos 30 días. Si uno falla, lo intenta otra vez en una hora; si pasan 26
+horas sin ninguno, `fireguard ps` muestra el servicio como `unhealthy`. **Nadie
+recibe un aviso**: hay que mirarlo. Ante la pérdida del servidor se puede perder
+hasta un día de trabajo. Mientras no haya ninguna organización no se guarda nada,
+para que un servidor recién instalado nunca sea el último respaldo. Si una copia
+se interrumpe, por un reinicio o un corte, la siguiente quita sola el candado que
+haya dejado, a más tardar en el intento de una hora después.
+
+```bash
+fireguard logs backup
+fireguard exec backup backup.sh          # uno ahora
+fireguard exec backup restic snapshots   # los que hay
+```
+
+### Restaurar en un servidor nuevo
+
+Con el repositorio (la misma versión o una posterior), la copia de
+`deploy/settings` y sin haber arrancado nada:
+
+```bash
+fireguard run --rm --build restore       # el último respaldo
+fireguard up --detach --build
+```
+
+Para elegir otro respaldo, búsquelo con
+`fireguard run --rm --build --entrypoint restic restore snapshots` y agregue su
+identificador después de `restore`. Restaurar cierra todas las sesiones, así que
+cada persona vuelve a ingresar. La restauración se niega si la base o las fotografías ya tienen datos. Si se
+interrumpe, borre los volúmenes **de ese servidor nuevo** con
+`fireguard down --volumes` y empiece de nuevo. Al terminar, apunte el dominio al
+servidor nuevo.
+
+### Repetir las eliminaciones
+
+Lo que se eliminó o se quitó después de un respaldo vuelve al restaurarlo:
+revise los miembros y las invitaciones. Por eso, además, cada vez que elimine
+datos personales, anote fuera del servidor la fecha y el
+identificador: el de la cuenta y los de las invitaciones los muestra
+`erase-account.js`, y el de una persona eliminada se obtiene en la base
+(`fireguard exec postgres psql -U fireguard -d fireguard`):
+
+```sql
+SELECT "createdAt", "entityId" FROM "AuditEvent"
+WHERE "action" = 'person.erased' ORDER BY "createdAt" DESC;
+```
+
+Después de restaurar, y antes de avisar a los usuarios, repita las eliminaciones
+posteriores al respaldo. Si la cuenta volvió como miembro de una organización,
+`erase-account.js` se niega: un `Administrador` debe quitarla primero. Los
+identificadores llevan de vuelta a cada dato:
+
+```sql
+-- Cuenta, o correo invitado que nunca aceptó: luego, erase-account.js.
+SELECT "emailCanonical" FROM "Account" WHERE "id" = '<identificador>';
+SELECT "emailCanonical" FROM "Invitation" WHERE "id" = '<identificador>';
+-- Persona: luego, un Administrador la elimina desde su ficha en la web.
+SELECT "name", "rut" FROM "Person" WHERE "id" = '<identificador>';
+```
+
+### Simulacro
+
+`deploy/drill.sh` ensaya en su equipo la pérdida del servidor: instala todo en
+un proyecto aparte (puertos 18080 y 18443), respalda, borra los datos, los
+restaura y comprueba que volvieron. Borra lo que crea y tarda unos minutos.
+Necesita Docker, `curl` y `openssl`. Hágalo después de cambiar el despliegue.
 
 ## Comprobaciones de calidad
+
+Antes del piloto, además, se hacen las [pruebas manuales](docs/manual-tests.md)
+con teléfonos y bomberos reales.
 
 Ejecute `corepack pnpm install --frozen-lockfile` y luego `corepack pnpm lint`,
 `corepack pnpm format:check`, `corepack pnpm typecheck`,

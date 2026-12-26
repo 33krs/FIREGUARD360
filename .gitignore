@@ -19,3 +19,7 @@ node_modules/
 *.pfx
 id_rsa
 id_ed25519
+
+# The pilot server's settings, secrets included.
+deploy/settings*
+!deploy/settings.example

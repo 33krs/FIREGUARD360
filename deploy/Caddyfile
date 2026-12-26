@@ -1,0 +1,41 @@
+# The web, the API and the photos behind one HTTPS origin. Caddy obtains and
+# renews the certificate of DOMAIN by itself.
+{$DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	# The invitation page asks for its script and style beside its own address.
+	@api path /api/* /invitacion /invitacion.js /invitacion.css /invitacion/*
+	handle @api {
+		reverse_proxy api:3000
+	}
+
+	# Reading only: the API signs each address, and nothing is written from
+	# outside. The path is taken as sent, bucket first and with nothing escaped:
+	# the storage decodes on its own, and a disguised one reached its console.
+	@photo {
+		method GET HEAD
+		vars_regexp {http.request.orig_uri} ^/fireguard-photos(/[A-Za-z0-9][A-Za-z0-9._-]*)+(\?.*)?$
+	}
+	handle @photo {
+		reverse_proxy storage:9000
+	}
+
+	# A script that is gone answers 404, never the page in its place.
+	handle /assets/* {
+		root * /srv
+		header X-Content-Type-Options nosniff
+		header X-Frame-Options DENY
+		file_server
+	}
+
+	handle {
+		root * /srv
+		header X-Content-Type-Options nosniff
+		header X-Frame-Options DENY
+		# Asked again each time: a page kept from before an update names scripts
+		# that are no longer there.
+		header Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}
