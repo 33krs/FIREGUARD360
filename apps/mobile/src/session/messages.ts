@@ -73,8 +73,9 @@ interface Wording {
 function changeProblem(error: unknown, wording: Wording): string {
   const { failed, maybe, advice, unable } = wording;
   const status = statusOf(error);
-  // Only a refusal says that nothing was recorded.
-  if (status === null || status < 400 || status >= 500)
+  // Only a refusal says that nothing was recorded. A 408 is not one, as it can
+  // come after the work was done.
+  if (status === null || status < 400 || status >= 500 || status === 408)
     return `No se pudo confirmar que ${maybe}. ${serverProblem(error)} ${advice}`;
   switch (status) {
     case 400:

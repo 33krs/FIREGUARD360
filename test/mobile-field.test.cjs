@@ -342,7 +342,8 @@ test("why a movement was not recorded is worded as on the web", async () => {
     /que la fecha de devolución no sea anterior a hoy/,
   );
   // Without an answer it may have been recorded: sending again is safe.
-  for (const status of [null, 201, 502])
+  // A 408 can come after the work was done.
+  for (const status of [null, 201, 408, 502])
     assert.match(
       movementProblem(new ApiError(status), "assignment"),
       /^No se pudo confirmar que se registró la asignación\. .* no se registrará dos veces\.$/,
