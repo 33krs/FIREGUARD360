@@ -141,6 +141,9 @@ rows=$(compose exec -T backup sh -c \
   'restic dump latest /work/database.dump | pg_restore --data-only -f -')
 grep -q 'drill@example.cl' <<<"$rows" || fail "the dump has no accounts"
 if grep -q 'drill-session' <<<"$rows"; then fail "the backup holds sessions"; fi
+# Restored below: a backup from before sessions were left out, which holds them.
+compose exec -T backup sh -c 'pg_dump --format=custom --file=/work/database.dump &&
+  restic backup --host fireguard /work/database.dump /photos' >/dev/null
 
 step "losing the server"
 compose down >/dev/null
