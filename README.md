@@ -1589,8 +1589,8 @@ ni hacia Internet. Necesita Docker, Tailscale, `jq` y `openssl`.
 1. Instale Tailscale en la computadora y en los teléfonos, con la misma cuenta.
 2. En la consola de Tailscale, sección DNS, active MagicDNS y **Enable HTTPS**.
    El nombre de la computadora queda en un registro público de certificados.
-3. Levante el sistema y publíquelo en su red (si Tailscale niega el permiso,
-   repita el segundo comando con `sudo`):
+3. Levante el sistema y publíquelo en su red. Si `tailscale` niega el permiso,
+   aquí o al terminar, repita ese comando con `sudo`:
 
 ```bash
 deploy/rehearsal.sh up --detach --build

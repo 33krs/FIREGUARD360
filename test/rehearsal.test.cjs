@@ -10,7 +10,7 @@ const script = path.resolve(__dirname, "../deploy/rehearsal.sh");
 const NAMED = `echo '{"Self":{"DNSName":"laptop.tail1234.ts.net."}}'`;
 
 // The script in a folder of its own, with stand-ins for Docker and Tailscale.
-function rehearsal(t, tailscale) {
+function rehearsal(t, tailscale, exported = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-rehearsal-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.copyFileSync(script, path.join(dir, "rehearsal.sh"));
@@ -28,7 +28,11 @@ function rehearsal(t, tailscale) {
     run: (...args) =>
       spawnSync("bash", [path.join(dir, "rehearsal.sh"), ...args], {
         encoding: "utf8",
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+        env: {
+          ...process.env,
+          ...exported,
+          PATH: `${dir}:${process.env.PATH}`,
+        },
       }),
     calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : ""),
   };
@@ -93,9 +97,23 @@ test("without a Tailscale name nothing is written or started", (t) => {
 });
 
 test("a key that cannot be generated leaves no settings behind", (t) => {
-  const { run, command, settings, calls } = rehearsal(t, NAMED);
-  command("openssl", "exit 1");
-  assert.notEqual(run("up").status, 0);
-  assert.equal(fs.existsSync(settings), false);
-  assert.equal(calls(), "");
+  // All of openssl failing, and only the passwords failing.
+  for (const openssl of ["exit 1", '[ "$2" = -base64 ] && echo key']) {
+    const { run, command, settings, calls } = rehearsal(t, NAMED);
+    command("openssl", openssl);
+    assert.notEqual(run("up").status, 0);
+    assert.equal(fs.existsSync(settings), false);
+    assert.equal(calls(), "");
+  }
+});
+
+test("what the shell exports does not override the settings", (t) => {
+  const exported = { HTTP_PORT: "80", DOMAIN: "example.cl" };
+  const { run, command, calls } = rehearsal(t, NAMED, exported);
+  command(
+    "docker",
+    'echo "${HTTP_PORT-unset} ${DOMAIN-unset}" >>"$(dirname "$0")/docker.log"',
+  );
+  assert.equal(run("up").status, 0);
+  assert.equal(calls(), "unset unset\n");
 });
