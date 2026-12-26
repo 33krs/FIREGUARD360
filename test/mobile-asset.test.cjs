@@ -65,6 +65,13 @@ test("a code leads where the API says, or says why not", async () => {
   });
 });
 
+test("a label of another host is asked to our own server only", async () => {
+  const { openLabel } = await label();
+  const { ask, asked } = asking({});
+  await openLabel(ask, `https://otro.example/q/${TOKEN}`);
+  assert.deepEqual(asked, [`/qr/${TOKEN}`]);
+});
+
 const ANSWER = {
   account: { id: "account-1", email: "ana@example.test" },
   organizations: [
@@ -177,6 +184,39 @@ test("questions refused one after another still say the session ended", async ()
 
   assert.deepEqual(sessions.current(), { status: "signed-out", ended: true });
   assert.equal(checks, 1);
+});
+
+test("a late check of an ended session keeps the next sign-in's token", async () => {
+  const { createClient } = await client();
+  const { createSessionController } = await session();
+  let over = false;
+  let answerOld;
+  const api = createClient("http://server.test", {
+    fetcher: async (url, init) => {
+      if (url.endsWith("/login/token")) return json(200, { token: "app.new" });
+      if (url.endsWith("/logout")) return json(200, {});
+      if (!url.endsWith("/session")) return json(403, {});
+      if (over && init.headers.authorization === "Bearer app.old")
+        return new Promise((resolve) => {
+          answerOld = () => resolve(json(403, {}));
+        });
+      return json(200, ANSWER);
+    },
+  });
+  const store = storeHolding("app.old");
+  const sessions = createSessionController(api, store);
+  await sessions.open();
+  over = true;
+  const asked = assert.rejects(sessions.ask("/thing", readName), {
+    status: 403,
+  });
+  await tick();
+  await sessions.signOut();
+  await sessions.signIn("ana@example.test", "secret");
+  answerOld();
+  await asked;
+  assert.equal(store.token, "app.new");
+  assert.equal(sessions.current().status, "signed-in");
 });
 
 const asset = (changes) => ({
@@ -351,6 +391,15 @@ test("a failed reading is worded for what was asked", async () => {
       "El servidor tuvo un problema. Inténtelo de nuevo en unos minutos.",
     );
   }
+});
+
+test("the app asks for the camera and never for the microphone", () => {
+  const { expo } = require("../apps/mobile/app.json");
+  const [, camera] = expo.plugins.find(
+    (plugin) => Array.isArray(plugin) && plugin[0] === "expo-camera",
+  );
+  assert.equal(camera.microphonePermission, false);
+  assert.equal(camera.recordAudioAndroid, false);
 });
 
 test("every screen is behind the guard of the session", () => {

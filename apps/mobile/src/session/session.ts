@@ -31,7 +31,9 @@ export async function restoreSession(
     return { status: "unreachable" };
   }
   if (answer) return { status: "signed-in", ...answer };
-  await store.clear().catch(() => {});
+  // A late answer: a sign-in made while the server was asked kept another token.
+  if ((await store.read().catch(() => null)) === token)
+    await store.clear().catch(() => {});
   return { status: "signed-out", ended: true };
 }
 
