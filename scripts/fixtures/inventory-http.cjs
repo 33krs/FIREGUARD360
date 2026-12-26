@@ -25,6 +25,7 @@ async function withApp(use) {
     route,
     {
       cookie,
+      authorization,
       origin = ORIGIN,
       body,
       raw = body !== undefined ? JSON.stringify(body) : undefined,
@@ -36,12 +37,13 @@ async function withApp(use) {
       headers: {
         ...(origin && { origin }),
         ...(cookie && { cookie }),
+        ...(authorization && { authorization }),
         ...(raw !== undefined && { "content-type": type }),
       },
       body: raw,
     });
   try {
-    await use(call);
+    await use(call, app);
   } finally {
     await app.close();
   }

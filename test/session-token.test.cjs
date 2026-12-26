@@ -35,3 +35,19 @@ test("session tokens are random canonical secrets with domain-separated digests"
   assert.throws(() => digestSessionToken(first.token + "="));
   assert.throws(() => digestSessionToken(first.token + "\n"));
 });
+
+test("the app's token is told apart, and stored with what tells it apart", () => {
+  const { issueSessionToken, digestSessionToken, isAppToken } = load();
+  const app = issueSessionToken(true);
+  assert.match(app.token, /^app\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(isAppToken(app.token), true);
+  assert.equal(app.tokenHash, digestSessionToken(app.token));
+  const bare = app.token.slice("app.".length);
+  assert.equal(isAppToken(bare), false);
+  assert.notEqual(digestSessionToken(bare), app.tokenHash);
+  const web = issueSessionToken();
+  assert.equal(isAppToken(web.token), false);
+  assert.notEqual(digestSessionToken(`app.${web.token}`), web.tokenHash);
+  for (const bad of ["app.", "app.app." + bare, "web." + bare])
+    assert.throws(() => digestSessionToken(bad));
+});

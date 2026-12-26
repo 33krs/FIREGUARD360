@@ -7,8 +7,9 @@ export async function loginHttp(
   db: PrismaClient,
   email: string,
   password: string,
+  forApp = false,
 ): Promise<string | null> {
-  const result = await login(db, email, password);
+  const result = await login(db, email, password, forApp);
   if (result === "rate_limited") {
     throw new HttpException("Too many requests", HttpStatus.TOO_MANY_REQUESTS);
   }

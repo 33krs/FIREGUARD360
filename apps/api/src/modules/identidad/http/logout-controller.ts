@@ -8,7 +8,8 @@ import {
   Res,
 } from "@nestjs/common";
 import type { PrismaClient } from "../../../generated/prisma/client";
-import { AuthenticatedRoute } from "./access";
+import { AppMayChange, AuthenticatedRoute } from "./access";
+import { readBearerToken } from "./bearer-token";
 import { isTrustedLoginOrigin } from "../../../common/login-origin";
 import {
   readSessionToken,
@@ -29,18 +30,24 @@ export class LogoutController {
   @Post()
   @HttpCode(200)
   @AuthenticatedRoute()
+  @AppMayChange()
   async logout(
     @Headers("cookie") cookie: string | undefined,
+    @Headers("authorization") authorization: string | undefined,
     @Headers("origin") origin: string | undefined,
     @Res({ passthrough: true }) response: CookieResponse,
   ) {
-    if (!isTrustedLoginOrigin(origin, process.env)) {
+    // This route requires a session, so a token that got here is the one the
+    // guard accepted. No browser sends one on its own: no origin to check.
+    const bearer = readBearerToken(authorization);
+    if (bearer === null && !isTrustedLoginOrigin(origin, process.env)) {
       throw new ForbiddenException("Invalid request origin");
     }
-    const token = readSessionToken(cookie);
+    const token = bearer ?? readSessionToken(cookie);
     if (token === null) throw new ForbiddenException();
     await revokeSession(this.db, token);
-    response.clearCookie(SESSION_COOKIE, SESSION_COOKIE_OPTIONS);
+    if (bearer === null)
+      response.clearCookie(SESSION_COOKIE, SESSION_COOKIE_OPTIONS);
     return { authenticated: false };
   }
 }

@@ -91,9 +91,10 @@ export function login(
   db: PrismaClient,
   email: string,
   password: string,
+  forApp = false,
 ): Promise<string | null | "rate_limited"> {
   return withPassword(db, email, password, async (tx, accountId) => {
-    const token = await createSession(tx, accountId);
+    const token = await createSession(tx, accountId, forApp);
     await recordAccess(tx, "login", accountId);
     return token;
   });

@@ -11,8 +11,9 @@ import { recordAccessAfter } from "./access-log";
 export async function createSession(
   db: Pick<PrismaClient, "session">,
   accountId: string,
+  forApp = false,
 ): Promise<string> {
-  const { token, tokenHash } = issueSessionToken();
+  const { token, tokenHash } = issueSessionToken(forApp);
   await db.session.create({ data: { accountId, tokenHash } });
   return token;
 }

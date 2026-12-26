@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   HttpCode,
+  Header,
   Headers,
   ForbiddenException,
   Inject,
@@ -33,6 +34,37 @@ interface CookieResponse {
   ): unknown;
 }
 
+/** Both ways of signing in share the attempts of a client address. */
+const LIMIT = {
+  default: {
+    limit: 10,
+    ttl: 60_000,
+    generateKey: (_context: unknown, address: string) => `login:${address}`,
+  },
+};
+
+/** The email and password of a JSON body. */
+function readCredentials(body: unknown, contentType: string | undefined) {
+  if (
+    contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/json"
+  ) {
+    throw new UnsupportedMediaTypeException(
+      "Content type must be application/json",
+    );
+  }
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !("email" in body) ||
+    !("password" in body) ||
+    typeof body.email !== "string" ||
+    typeof body.password !== "string"
+  ) {
+    throw new BadRequestException("Invalid request");
+  }
+  return { email: body.email, password: body.password };
+}
+
 /** Public: requests are limited per client address before credentials are checked. */
 @Controller("api/v1/login")
 export class LoginController {
@@ -42,7 +74,7 @@ export class LoginController {
   @HttpCode(200)
   @PublicRoute()
   @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle(LIMIT)
   async login(
     @Body() body: unknown,
     @Res({ passthrough: true }) response: CookieResponse,
@@ -52,29 +84,39 @@ export class LoginController {
     if (!isTrustedLoginOrigin(origin, process.env)) {
       throw new ForbiddenException("Invalid request origin");
     }
-    if (
-      contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/json"
-    ) {
-      throw new UnsupportedMediaTypeException(
-        "Content type must be application/json",
-      );
-    }
-    if (
-      !body ||
-      typeof body !== "object" ||
-      !("email" in body) ||
-      !("password" in body) ||
-      typeof body.email !== "string" ||
-      typeof body.password !== "string"
-    ) {
-      throw new BadRequestException("Invalid request");
-    }
-    const token = await loginHttp(this.db, body.email, body.password);
-    if (!token) throw new UnauthorizedException("Invalid credentials");
+    const token = await this.signIn(body, contentType);
     response.cookie(SESSION_COOKIE, token, {
       ...SESSION_COOKIE_OPTIONS,
       maxAge: 90 * 24 * 60 * 60 * 1000,
     });
     return { authenticated: true };
+  }
+
+  /**
+   * For the app: the same sign-in, answering with the session token. There is no
+   * origin to check: it sets no cookie, and no other site can read the answer.
+   */
+  @Post("token")
+  @HttpCode(200)
+  @PublicRoute()
+  @UseGuards(ThrottlerGuard)
+  @Throttle(LIMIT)
+  @Header("Cache-Control", "no-store")
+  async token(
+    @Body() body: unknown,
+    @Headers("content-type") contentType: string | undefined,
+  ) {
+    return { token: await this.signIn(body, contentType, true) };
+  }
+
+  private async signIn(
+    body: unknown,
+    contentType: string | undefined,
+    forApp = false,
+  ) {
+    const { email, password } = readCredentials(body, contentType);
+    const token = await loginHttp(this.db, email, password, forApp);
+    if (!token) throw new UnauthorizedException("Invalid credentials");
+    return token;
   }
 }
