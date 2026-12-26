@@ -1,12 +1,24 @@
 import type { PrismaClient } from "../../../generated/prisma/client";
 import { recordAudit } from "../../auditoria";
 import {
+  assertNotRefusedBefore,
+  GONE,
+  keepForReview,
+  KeptForReview,
+} from "../../discrepancias";
+import {
+  AssetNotFound,
+  ContainerNotFound,
+  NotACart,
+  NotContainable,
   moveAsset,
   readAssetLabels,
   readAssetPlacement,
   type AssetPlacement,
 } from "../../inventario";
 import {
+  PersonNotFound,
+  PlaceNotFound,
   assertStillRecordsMovements,
   findPerson,
   lockOrganization,
@@ -394,7 +406,7 @@ export async function recordMovement(
     throw new InvalidMovement();
   // The day it is due back is checked against the day it was handed over.
   const today = (doneAt ?? now).toISOString().slice(0, 10);
-  return inOrganization(
+  const recording = inOrganization(
     db,
     organizationId,
     async (tx) => {
@@ -420,10 +432,13 @@ export async function recordMovement(
           recorded: false,
         };
       }
+      // One refused and kept for review is never applied later.
+      if (doneAt !== null)
+        await assertNotRefusedBefore(tx, request.operationId);
       // Only a new movement needs a due day that is not behind us: a retry of
       // one recorded yesterday asks for what it asked for.
       if (isPastDue(request, today)) throw new InvalidMovement();
-      const recording = await recordingOf(
+      const found = await recordingOf(
         tx,
         organizationId,
         actorAccountId,
@@ -433,14 +448,52 @@ export async function recordMovement(
       if (doneAt !== null) await assertNotMoved(tx, assetId, after);
       const movement =
         request.kind === "assignment"
-          ? await assign(recording, request)
+          ? await assign(found, request)
           : request.kind === "return"
-            ? await giveBack(recording, request)
-            : await transfer(recording, request);
+            ? await giveBack(found, request)
+            : await transfer(found, request);
       return { movement, recorded: true };
     },
     options,
   );
+  try {
+    return await recording;
+  } catch (error) {
+    // What was done without signal and the state of things refuses is kept.
+    if (doneAt === null || request.kind === "transfer") throw error;
+    const reason = keptReason(error);
+    if (reason === null) throw error;
+    const { operationId, note } = request;
+    const kept = await keepForReview(db, {
+      organizationId,
+      actorAccountId,
+      operationId,
+      kind: request.kind,
+      assetId,
+      asked:
+        request.kind === "assignment"
+          ? { personId: request.personId, dueOn: request.dueOn, note }
+          : { ...request.to, note },
+      reason,
+      occurredAt: doneAt,
+    });
+    throw kept ? new KeptForReview(reason, error) : error;
+  }
+}
+
+/** Why the state of things refuses it, or null when it is something else. */
+function keptReason(error: unknown): string | null {
+  if (
+    error instanceof MovementRefused ||
+    error instanceof NotACart ||
+    error instanceof NotContainable
+  )
+    return error.message;
+  if (error instanceof AssetNotFound) return GONE.asset;
+  if (error instanceof PersonNotFound) return GONE.person;
+  if (error instanceof PlaceNotFound) return GONE.place;
+  if (error instanceof ContainerNotFound) return GONE.container;
+  return null;
 }
 
 /** Who holds an asset now, since when, and the day it is due back. */

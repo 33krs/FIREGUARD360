@@ -53,8 +53,8 @@ demás.
 
 ## Estructura del repositorio
 
-- `apps/api`: la API, dividida en los módulos `auditoria`, `identidad`,
-  `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
+- `apps/api`: la API, dividida en los módulos `auditoria`, `discrepancias`,
+  `identidad`, `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
   `reportes`.
 - `apps/mobile`: la aplicación para iPhone y Android.
 - `apps/web`: la web.
@@ -606,6 +606,31 @@ movimiento del activo que el teléfono conocía, o `null` si no conocía ninguno
 Si el activo tiene otro movimiento después, no se aplica y responde 409
 (`The asset has moved since`): se decidió sobre algo que ya no es así. No se
 comparan relojes, solo cuál fue el último.
+
+Lo que se hizo sin señal y el estado de las cosas rechaza (409, o 404 cuando lo
+que nombra ya no está) no se pierde: se guarda para quien gestiona el
+inventario, con lo pedido, quién, cuándo ocurrió y por qué no, y la respuesta lo
+dice con `"kept": true`. No cambia nada más. Reenviarlo responde el mismo motivo
+y queda guardado una sola vez, aunque para entonces pudiera aplicarse. No se
+guarda lo que no se puede leer (400), lo que la cuenta no puede hacer (403) ni
+lo rechazado al registrar en línea. En una inspección, `items` lleva el texto de
+cada ítem que mostró la app, para que se entienda aunque la pauta haya cambiado.
+
+Con `inventory:manage` (`Administrador` y `EncargadoMaterial`):
+
+- `GET discrepancies` responde `{ "discrepancies": [...] }`, las que no se han
+  revisado, desde la que más espera, hasta 100. Cada una lleva `id`, `kind`
+  (`assignment`, `return` o `inspection`), `asset`, `reason`, `occurredAt`,
+  `receivedAt`, `by` (`name` de la persona vinculada a la cuenta, o `null`, y su
+  `role`) y `asked` (`person`, `destination`, `dueOn`, `note` y `results`).
+- `POST discrepancies/:discrepancyId/closure` la marca como revisada (solo desde
+  la web) y responde 200, también si ya lo estaba. No registra nada más: lo que
+  haya que corregir se registra a mano.
+
+La auditoría registra `discrepancy.recorded` y `discrepancy.closed` con el
+activo y el tipo, nunca lo pedido. La migración `9q_discrepancies` crea la tabla
+con su seguridad a nivel de fila: el rol de la API no cambia ni borra lo
+guardado, solo lo marca como revisado.
 
 La migración `9p_action_time` agrega las columnas para ambas fechas; no cambia
 datos existentes. Aplique la migración y la API nueva juntas.

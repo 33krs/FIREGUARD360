@@ -215,6 +215,160 @@ const dayAgo = (days) =>
       }
       const webQueued = inspected({ secondsAgo: 60 });
       assert.equal((await send(inspections, webQueued, member)).status, 400);
+
+      // What the state of things refuses is kept for who manages the inventory;
+      // what was refused above was not, unless it was done without signal.
+      const review = "/discrepancies";
+      const open = async () => (await read(review)).discrepancies;
+      const before = await open();
+      // The three late handovers of the mask.
+      assert.equal(before.length, 3);
+      assert.deepEqual(
+        before.map(({ reason }) => reason),
+        Array(3).fill("The asset has moved since"),
+      );
+      const close = (id, who = member) =>
+        send(`${review}/${id}/closure`, {}, who);
+      for (const { id } of before) assert.equal((await close(id)).status, 200);
+      assert.deepEqual(await open(), []);
+
+      const hose = await newAsset("SYNC-3");
+      const taken = handover({ note: "Turno de noche" });
+      await make("POST", movementsOf(hose), taken);
+      const conflicting = handover({
+        secondsAgo: 2 * HOUR,
+        after: taken.operationId,
+        note: "En el incendio",
+      });
+      const refused = await send(movementsOf(hose), conflicting);
+      assert.equal(refused.status, 409);
+      assert.deepEqual(await refused.json(), {
+        statusCode: 409,
+        error: "Conflict",
+        message: "The asset is already assigned",
+        kept: true,
+      });
+      let [entry] = await open();
+      assert.equal(entry.kind, "assignment");
+      assert.deepEqual(entry.asset, {
+        id: hose.id,
+        code: "SYNC-3",
+        name: "Equipo SYNC-3",
+      });
+      assert.equal(entry.reason, "The asset is already assigned");
+      assert.ok(isAgo(entry.occurredAt, 2 * HOUR), entry.occurredAt);
+      assert.ok(isAgo(entry.receivedAt, 0), entry.receivedAt);
+      assert.deepEqual(entry.by, { name: null, role: "Administrador" });
+      assert.deepEqual(entry.asked, {
+        person: "Persona (sync)",
+        destination: null,
+        dueOn: null,
+        note: "En el incendio",
+        results: null,
+      });
+      // Sent again, when it would be applied, it is still refused, and kept once.
+      await make("POST", movementsOf(hose), takenBack());
+      const resent = await send(movementsOf(hose), {
+        ...conflicting,
+        secondsAgo: 3 * HOUR,
+      });
+      assert.equal(resent.status, 409);
+      assert.equal((await resent.json()).kept, true);
+      assert.equal((await open()).length, 1);
+      assert.equal((await read(movementsOf(hose))).movements.length, 2);
+
+      // What it names being gone is kept too; an asset that never was is not.
+      const gone = handover({
+        secondsAgo: 60,
+        after: null,
+        personId: randomUUID(),
+      });
+      const away = await newAsset("SYNC-4");
+      const missing = await send(movementsOf(away), gone);
+      assert.equal(missing.status, 404);
+      assert.equal((await missing.json()).kept, true);
+      const nowhere = await send(
+        movementsOf({ id: randomUUID() }),
+        handover({ secondsAgo: 60, after: null }),
+      );
+      assert.equal(nowhere.status, 404);
+      assert.equal((await nowhere.json()).kept, undefined);
+      // Neither is what was refused while recorded at once.
+      const atOnce = await send(movementsOf(away), takenBack(), member);
+      assert.equal(atOnce.status, 409);
+      assert.equal((await atOnce.json()).kept, undefined);
+      assert.equal((await open()).length, 2);
+
+      // An inspection refused because the checklist changed keeps what was
+      // answered, with the items the app showed.
+      await make("PUT", checklist, {
+        items: [
+          { text: "Sin daños", critical: true },
+          { text: "Con precinto", critical: false },
+        ],
+      });
+      const outdated = {
+        operationId: randomUUID(),
+        assetId: away.id,
+        version: 1,
+        results: [{ answer: "NO_CUMPLE", note: "Trizado" }],
+        items: ["Sin daños"],
+        secondsAgo: HOUR,
+      };
+      const changed = await send(inspections, outdated);
+      assert.equal(changed.status, 409);
+      assert.equal((await changed.json()).kept, true);
+      const entries = await open();
+      entry = entries.find(({ kind }) => kind === "inspection");
+      assert.equal(entry.asset.code, "SYNC-4");
+      assert.deepEqual(entry.asked, {
+        person: null,
+        destination: null,
+        dueOn: null,
+        note: null,
+        results: [{ text: "Sin daños", answer: "NO_CUMPLE", note: "Trizado" }],
+      });
+      const resigned = await send(inspections, { ...outdated, version: 2 });
+      assert.equal(resigned.status, 409);
+      assert.equal((await resigned.json()).kept, true);
+      assert.equal((await open()).length, 3);
+
+      // Only who manages the inventory, from the web, reviews them; closing
+      // twice records once.
+      const operator = await newMember(db, organization.id, "Operador");
+      const listed = (who) => call("GET", `${at}${review}`, who);
+      assert.equal((await listed(operator)).status, 403);
+      assert.equal((await close(entry.id, operator)).status, 403);
+      assert.equal((await close(entry.id, app)).status, 403);
+      const manager = await newMember(db, organization.id, "EncargadoMaterial");
+      assert.equal((await close(entry.id, manager)).status, 200);
+      assert.equal((await close(entry.id, manager)).status, 200);
+      assert.equal((await close(randomUUID())).status, 404);
+      assert.equal((await open()).length, 2);
+      const audits = (action) =>
+        db.auditEvent.findMany({
+          where: { organizationId: organization.id, action },
+        });
+      assert.equal((await audits("discrepancy.recorded")).length, 6);
+      const closures = await audits("discrepancy.closed");
+      assert.equal(closures.length, 4);
+      assert.ok(!JSON.stringify(closures).includes("Trizado"));
+      assert.ok(
+        !JSON.stringify(await audits("discrepancy.recorded")).includes(
+          "incendio",
+        ),
+      );
+      // Another organization's are not reachable under its own.
+      const other = await db.organization.create({
+        data: { name: "phi (sync)" },
+      });
+      const stranger = await newMember(db, other.id, "Administrador");
+      const foreign = await call(
+        "POST",
+        `/organizations/${other.id}${review}/${entries[0].id}/closure`,
+        { ...stranger, body: {} },
+      );
+      assert.equal(foreign.status, 404);
     });
     process.exitCode = 0;
   } finally {

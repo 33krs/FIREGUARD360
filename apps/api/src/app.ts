@@ -37,6 +37,7 @@ import {
   readObjectStorageSettings,
 } from "./modules/inventario";
 import { ExportModule, ImportModule } from "./modules/importacion";
+import { DiscrepancyModule } from "./modules/discrepancias";
 import { MaintenanceModule } from "./modules/mantenciones";
 import { MovementModule } from "./modules/movimientos";
 import { LabelModule, ValuationModule } from "./modules/reportes";
@@ -164,6 +165,7 @@ export async function createApp({ scheduledJobs = false } = {}) {
         AssetModule,
         MovementModule,
         MaintenanceModule,
+        DiscrepancyModule,
         AlertsModule,
         LabelModule,
         ValuationModule,

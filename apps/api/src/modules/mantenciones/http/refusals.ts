@@ -16,6 +16,7 @@ import {
   OrderNotFound,
   PlanNotFound,
 } from "../aplicacion/refusals";
+import { keptResponse, KeptForReview } from "../../discrepancias";
 
 export interface OrganizationRequest {
   [SESSION_ACCOUNT]?: string;
@@ -24,6 +25,7 @@ export interface OrganizationRequest {
 
 /** What the use cases refuse, as the API answers it. */
 export function refusal(error: unknown): unknown {
+  if (error instanceof KeptForReview) return keptResponse(error, refusal);
   if (
     error instanceof NotAMaintenanceManager ||
     error instanceof NotAnInspector

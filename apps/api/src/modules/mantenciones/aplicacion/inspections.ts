@@ -18,6 +18,13 @@ import {
 } from "../../../common/organization-scope";
 import { recordAudits, type AuditEntry } from "../../auditoria";
 import {
+  answeredItems,
+  assertNotRefusedBefore,
+  GONE,
+  keepForReview,
+  KeptForReview,
+} from "../../discrepancias";
+import {
   assertStillRecordsInspections,
   lockOrganization,
 } from "../../organizaciones";
@@ -177,7 +184,7 @@ export async function recordInspection(
   const now = clock();
   const doneAt = readDoneAt(input.fields.secondsAgo, now);
   if (!request || doneAt === undefined) throw new InvalidMaintenance();
-  return inOrganization(
+  const signing = inOrganization(
     db,
     organizationId,
     async (tx) => {
@@ -200,6 +207,9 @@ export async function recordInspection(
           throw new MaintenanceRefused(REFUSALS.OPERATION_REUSED);
         return (await labelled(tx, [earlier]))[0];
       }
+      // One refused and kept for review is never applied later.
+      if (doneAt !== null)
+        await assertNotRefusedBefore(tx, request.operationId);
       const asset = await tx.asset.findFirst({
         where: { id: request.assetId, organizationId, deletedAt: null },
         select: { id: true, categoryId: true, state: true },
@@ -275,6 +285,36 @@ export async function recordInspection(
     },
     options,
   );
+  try {
+    return await signing;
+  } catch (error) {
+    // What was done without signal and the state of things refuses is kept.
+    if (doneAt === null) throw error;
+    const reason = keptReason(error);
+    if (reason === null) throw error;
+    const kept = await keepForReview(db, {
+      organizationId,
+      actorAccountId,
+      operationId: request.operationId,
+      kind: "inspection",
+      assetId: request.assetId,
+      asked: {
+        results: answeredItems(input.fields.items, request.answers),
+      },
+      reason,
+      occurredAt: doneAt,
+    });
+    throw kept ? new KeptForReview(reason, error) : error;
+  }
+}
+
+/** Why the state of things refuses it, or null when it is something else. */
+function keptReason(error: unknown): string | null {
+  if (error instanceof MaintenanceAssetNotFound) return GONE.asset;
+  return error instanceof MaintenanceRefused &&
+    error.message !== REFUSALS.OPERATION_REUSED.message
+    ? error.message
+    : null;
 }
 
 /**

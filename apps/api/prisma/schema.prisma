@@ -85,6 +85,7 @@ model Organization {
   workOrders       WorkOrder[]
   checklists       Checklist[]
   inspections      Inspection[]
+  discrepancies Discrepancy[]
   alerts           Alert[]
   alertRuns        AlertRun[]
   alertEmails      AlertEmail[]
@@ -164,6 +165,7 @@ model Asset {
   maintenancePlans   MaintenancePlan[]
   workOrders         WorkOrder[]
   inspections        Inspection[]
+  discrepancies Discrepancy[]
   alerts             Alert[]
   state              AssetState
   brand              String?
@@ -449,6 +451,36 @@ enum InspectionOutcome {
 /// of `{ text, critical, outcome, note }`, a copy of the checklist of that day.
 /// A failed critical item opens `correctiveOrderId`, in the same operation. The
 /// identifier of the operation is the client's, so that a retry is safe.
+enum DiscrepancyKind {
+  ASIGNACION
+  DEVOLUCION
+  INSPECCION
+}
+
+/// What the app did without signal and was refused, kept until reviewed.
+model Discrepancy {
+  id                String          @id @default(uuid()) @db.Uuid
+  organizationId    String          @db.Uuid
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  operationId       String          @db.Uuid
+  actorAccountId    String          @db.Uuid
+  actorRole         UserRole
+  kind              DiscrepancyKind
+  assetId           String          @db.Uuid
+  asset             Asset           @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  /// What was asked, as it was read.
+  asked             Json
+  reason            String
+  occurredAt        DateTime        @db.Timestamptz(3)
+  createdAt         DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  closedAt          DateTime?       @db.Timestamptz(3)
+  closedByAccountId String?         @db.Uuid
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, operationId])
+  @@index([organizationId, closedAt, createdAt])
+}
+
 model Inspection {
   id                 String            @id @default(uuid()) @db.Uuid
   organizationId     String            @db.Uuid

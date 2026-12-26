@@ -167,6 +167,11 @@ function service({
           ({ id }) => ids.includes(id),
         ),
     },
+    "../../discrepancias": {
+      ...load("modules/discrepancias/dominio/discrepancy.ts"),
+      assertNotRefusedBefore: async () => {},
+      keepForReview: async () => false,
+    },
     "../../organizaciones": {
       PersonNotFound,
       lockOrganization: async (_tx, organizationId) => {

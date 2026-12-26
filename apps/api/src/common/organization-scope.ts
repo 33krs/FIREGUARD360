@@ -66,6 +66,11 @@ const MODELS = {
     compound: ["organizationId_categoryId", "organizationId_id"],
     owned: true,
   },
+  Discrepancy: {
+    fields: Prisma.DiscrepancyScalarFieldEnum,
+    compound: ["organizationId_id", "organizationId_operationId"],
+    owned: true,
+  },
   Inspection: {
     fields: Prisma.InspectionScalarFieldEnum,
     compound: ["organizationId_id", "organizationId_operationId"],
@@ -320,6 +325,8 @@ const DELEGATES = {
   // the log of movements does: the database refuses anything else.
   checklist: KEPT,
   inspection: ["create", "findFirst", "findMany"],
+  // What was refused is added and marked as reviewed, never removed.
+  discrepancy: KEPT,
   invitation: OPERATIONS,
   // Plans and orders are added and changed, never removed.
   maintenancePlan: KEPT,

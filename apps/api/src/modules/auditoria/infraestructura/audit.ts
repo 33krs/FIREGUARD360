@@ -300,6 +300,18 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
       actorAccountId: string;
       after: OrderState;
     }
+  /*
+   * What the app did without signal and was refused, kept and then reviewed:
+   * never what was asked, which holds free text.
+   */
+  | {
+      action: "discrepancy.recorded" | "discrepancy.closed";
+      actorAccountId: string;
+      after: {
+        assetId: string;
+        kind: "ASIGNACION" | "DEVOLUCION" | "INSPECCION";
+      };
+    }
   | {
       action: "work_order.done";
       actorAccountId: string;
@@ -346,6 +358,8 @@ const ENTITY_TYPES = {
   "work_order.opened": "WorkOrder",
   "work_order.done": "WorkOrder",
   "work_order.cancelled": "WorkOrder",
+  "discrepancy.recorded": "Discrepancy",
+  "discrepancy.closed": "Discrepancy",
 } satisfies Record<AuditEntry["action"], Prisma.ModelName>;
 
 function toRow(entry: AuditEntry) {

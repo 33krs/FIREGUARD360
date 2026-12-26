@@ -42,6 +42,7 @@ import {
   assertTrustedOrigin,
   readJsonObject,
 } from "../../../common/json-request";
+import { keptResponse, KeptForReview } from "../../discrepancias";
 import { canonicalOrganizationId as canonicalUuid } from "../../../common/organization-scope";
 import {
   InvalidMovement,
@@ -64,6 +65,7 @@ interface Answer {
 }
 
 export function refusal(error: unknown): unknown {
+  if (error instanceof KeptForReview) return keptResponse(error, refusal);
   if (
     error instanceof NotAMovementRecorder ||
     error instanceof NotAnAdministrator
