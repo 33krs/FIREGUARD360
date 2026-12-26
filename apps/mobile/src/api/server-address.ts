@@ -1,8 +1,9 @@
 /** The API's port on a machine that is developing. */
 const DEVELOPMENT_PORT = 3000;
 
-/** Scheme and host, with nothing else: no user, path or query. */
-const ORIGIN = /^(https?):\/\/[^\s/?#@]+\/?$/i;
+/** Scheme, host and port, with nothing else: no user, path or query. */
+const ORIGIN =
+  /^(https?):\/\/(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?\/?$/i;
 
 export interface ServerSettings {
   /** `EXPO_PUBLIC_API_URL`, when the app was given one. */

@@ -77,6 +77,10 @@ test("the server is the configured one, or in development the one serving the ap
     "https://user:secret@fireguard.cl",
     "https://fireguard.cl?x=1",
     "https://",
+    "https://:443",
+    "https://fireguard.cl\\api",
+    "https://fireguard.cl:port",
+    "https://[",
   ])
     assert.equal(serverAddress({ ...dev, configured }), null, configured);
 
@@ -262,9 +266,117 @@ test("a failed sign-in is worded for who is signing in", async () => {
     signInProblem(new ApiError(null)),
     "No se pudo conectar con el servidor. Revise su conexión e inténtelo de nuevo.",
   );
-  for (const error of [new ApiError(500), new Error("storage")])
-    assert.equal(
-      signInProblem(error),
-      "El servidor tuvo un problema. Inténtelo de nuevo en unos minutos.",
-    );
+  assert.equal(
+    signInProblem(new ApiError(500)),
+    "El servidor tuvo un problema. Inténtelo de nuevo en unos minutos.",
+  );
+  // What did not come from the server happened on the phone.
+  assert.equal(
+    signInProblem(new Error("keychain")),
+    "No se pudo guardar la sesión en este teléfono. Inténtelo de nuevo.",
+  );
+});
+
+/** A client whose answers are given when the test chooses. */
+async function clientWaiting() {
+  const { createClient } = await client();
+  const waiting = [];
+  const api = createClient(BASE, {
+    fetcher: (url, init) =>
+      new Promise((answer) => waiting.push({ url, init, answer })),
+  });
+  return { api, waiting };
+}
+
+// Lets what is already resolved run.
+const { setImmediate: settled } = require("node:timers/promises");
+
+test("the screens are told of each change of the session", async () => {
+  const { createSessionController } = await session();
+  const { api } = await clientAnswering(json(200, ANSWER), json(200, {}));
+  const sessions = createSessionController(api, storeHolding("app.t"));
+  const seen = [];
+  const stop = sessions.subscribe(() =>
+    seen.push(sessions.current()?.status ?? "waiting"),
+  );
+  assert.equal(sessions.current(), null);
+  await sessions.open();
+  await sessions.signOut();
+  assert.deepEqual(seen, ["waiting", "signed-in", "signed-out"]);
+  stop();
+  await sessions.open();
+  assert.equal(seen.length, 3);
+});
+
+test("signing out does not wait for the server", async () => {
+  const { createSessionController } = await session();
+  const { api, waiting } = await clientWaiting();
+  const store = storeHolding("app.t");
+  const sessions = createSessionController(api, store);
+  await sessions.signOut();
+  assert.equal(sessions.current().status, "signed-out");
+  assert.equal(store.token, null);
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].url, `${BASE}/api/v1/logout`);
+  assert.equal(waiting[0].init.headers.authorization, "Bearer app.t");
+  waiting[0].answer(json(200, {}));
+});
+
+test("signing out leaves the screen before the phone has forgotten", async () => {
+  const { createSessionController } = await session();
+  const { api } = await clientAnswering(json(200, ANSWER), json(200, {}));
+  const store = storeHolding("app.t");
+  const sessions = createSessionController(api, store);
+  await sessions.open();
+  let forget;
+  store.clear = () => new Promise((done) => (forget = done));
+  const leaving = sessions.signOut();
+  // Nothing is left to press while the keychain works.
+  assert.equal(sessions.current().status, "signed-out");
+  await settled();
+  forget();
+  await leaving;
+});
+
+test("an answer asked for before signing out cannot undo it", async () => {
+  const { createSessionController } = await session();
+  const { api, waiting } = await clientWaiting();
+  const store = storeHolding("app.t");
+  const sessions = createSessionController(api, store);
+  const opening = sessions.open();
+  await settled();
+  await sessions.signOut();
+  // The session read is answered late, as if the token were still good.
+  waiting[0].answer(json(200, ANSWER));
+  await opening;
+  assert.equal(sessions.current().status, "signed-out");
+  waiting[1].answer(json(200, {}));
+});
+
+test("a keychain that cannot forget still ends the session", async () => {
+  const { createSessionController } = await session();
+  const { api, sent } = await clientAnswering(json(200, {}));
+  const store = storeHolding("app.t");
+  store.clear = () => Promise.reject(new Error("locked"));
+  const sessions = createSessionController(api, store);
+  await sessions.signOut();
+  assert.equal(sessions.current().status, "signed-out");
+  assert.equal(sent[0].url, `${BASE}/api/v1/logout`);
+});
+
+test("a refused sign-in leaves the screen as it was", async () => {
+  const { createSessionController } = await session();
+  const { api } = await clientAnswering(
+    json(401, {}),
+    json(200, { token: "app.new" }),
+    json(200, ANSWER),
+  );
+  const sessions = createSessionController(api, storeHolding(null));
+  await sessions.open();
+  await assert.rejects(sessions.signIn("ana@example.test", "wrong"), {
+    status: 401,
+  });
+  assert.equal(sessions.current().status, "signed-out");
+  await sessions.signIn("ana@example.test", "a password");
+  assert.equal(sessions.current().status, "signed-in");
 });

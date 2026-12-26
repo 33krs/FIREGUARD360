@@ -47,15 +47,70 @@ export async function startSession(
 }
 
 /**
- * The phone forgets the token whether or not the server could be told: one it
- * was not told about ends by itself, unused.
+ * Never waits for the server: the phone forgets the token and then tells it.
+ * Untold, the forgotten token just expires there; if only the phone failed to
+ * forget it, the server ends it.
  */
 export async function endSession(
   api: Client,
   store: TokenStore,
 ): Promise<AppSession> {
   const token = await store.read().catch(() => null);
-  if (token) await api.signOut(token).catch(() => {});
-  await store.clear();
+  await store.clear().catch(() => {});
+  if (token) void api.signOut(token).catch(() => {});
   return SIGNED_OUT;
+}
+
+/** What the screens show, and the only way to change it. */
+export interface SessionController {
+  /** Null while the kept token is being checked. */
+  current(): AppSession | null;
+  subscribe(listener: () => void): () => void;
+  /** Checks the kept token; also what trying again does. */
+  open(): Promise<void>;
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
+}
+
+export function createSessionController(
+  api: Client,
+  store: TokenStore,
+): SessionController {
+  let session: AppSession | null = null;
+  let asked = 0;
+  const listeners = new Set<() => void>();
+  const show = (next: AppSession | null) => {
+    session = next;
+    for (const listener of listeners) listener();
+  };
+  // What comes out is shown only if nothing else was asked for meanwhile: a
+  // late answer must not undo what the person did since.
+  async function settle(operation: () => Promise<AppSession>) {
+    const turn = ++asked;
+    const next = await operation();
+    if (turn === asked) show(next);
+  }
+
+  return {
+    current: () => session,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    open() {
+      show(null);
+      return settle(() => restoreSession(api, store));
+    },
+    signIn: (email, password) =>
+      settle(() => startSession(api, store, email, password)),
+    // The screen leaves first, so nothing is left to press while the phone
+    // forgets the token.
+    async signOut() {
+      asked++;
+      show(SIGNED_OUT);
+      await endSession(api, store);
+    },
+  };
 }

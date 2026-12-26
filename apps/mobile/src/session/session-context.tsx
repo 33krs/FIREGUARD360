@@ -1,13 +1,18 @@
 import Constants from "expo-constants";
-import { createContext, use, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { createClient } from "../api/client.ts";
 import { serverAddress } from "../api/server-address.ts";
 import { Message } from "../components/ui.tsx";
 import {
-  endSession,
-  restoreSession,
-  startSession,
+  createSessionController,
   type AppSession,
+  type SessionController,
 } from "./session.ts";
 import { tokenStore } from "./token-store.ts";
 
@@ -16,13 +21,15 @@ const address = serverAddress({
   devServer: Constants.expoConfig?.hostUri,
   development: __DEV__,
 });
-const api = address ? createClient(address) : null;
+const sessions = address
+  ? createSessionController(createClient(address), tokenStore)
+  : null;
 
 interface SessionValue {
   /** Null while the kept token is being checked. */
   session: AppSession | null;
-  signIn(email: string, password: string): Promise<void>;
-  signOut(): Promise<void>;
+  signIn: SessionController["signIn"];
+  signOut: SessionController["signOut"];
   retry(): void;
 }
 
@@ -35,35 +42,31 @@ export function useSession(): SessionValue {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<AppSession | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!api) return;
-    let current = true;
-    void restoreSession(api, tokenStore).then((next) => {
-      if (current) setSession(next);
-    });
-    return () => {
-      current = false;
-    };
-  }, [attempt]);
-
-  if (!api)
+  if (!sessions)
     return <Message>La aplicación no tiene la dirección del servidor.</Message>;
+  return <Sessions controller={sessions}>{children}</Sessions>;
+}
+
+function Sessions({
+  controller,
+  children,
+}: {
+  controller: SessionController;
+  children: ReactNode;
+}) {
+  const session = useSyncExternalStore(
+    controller.subscribe,
+    controller.current,
+  );
+  useEffect(() => {
+    void controller.open();
+  }, [controller]);
 
   const value: SessionValue = {
     session,
-    async signIn(email, password) {
-      setSession(await startSession(api, tokenStore, email, password));
-    },
-    async signOut() {
-      setSession(await endSession(api, tokenStore));
-    },
-    retry() {
-      setSession(null);
-      setAttempt((previous) => previous + 1);
-    },
+    signIn: controller.signIn,
+    signOut: controller.signOut,
+    retry: () => void controller.open(),
   };
   return <SessionContext value={value}>{children}</SessionContext>;
 }
