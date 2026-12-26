@@ -1,4 +1,9 @@
-import { ASSET_GROUPS, type Category } from "@fireguard/shared";
+import {
+  ASSET_GROUPS,
+  cartCategoryIds,
+  holdsOthers,
+  type Category,
+} from "@fireguard/shared";
 import {
   changesOf,
   nameProblem,
@@ -9,16 +14,7 @@ import {
 
 export { ASSET_GROUPS, groupLabel, readCategories } from "@fireguard/shared";
 export type { Category };
-
-/** What may hold others, as a cart does: only what is Material Mayor. */
-const CART_GROUP = "MaterialMayor";
-
-export const holdsOthers = (category: Category | undefined) =>
-  category?.group === CART_GROUP;
-
-/** The categories whose assets may be chosen as the cart of another. */
-export const cartCategoryIds = (categories: Category[]) =>
-  categories.filter(holdsOthers).map(({ id }) => id);
+export { cartCategoryIds, holdsOthers };
 
 export const categoriesByGroup = (categories: Category[]) =>
   Object.entries(ASSET_GROUPS).map(([group, label]) => ({

@@ -1,14 +1,17 @@
 // What a person is told when maintenance cannot be saved or read. The API's
 // reasons are how its conflicts are told apart (see the tests that read them
 // from its source).
+import {
+  DECOMMISSIONED_REASON,
+  INSPECTION_CONFLICTS,
+  INSPECTION_REASONS,
+} from "@fireguard/shared";
 import { ApiError } from "../api/http.ts";
 import { isUnconfirmed, type SaveProblem } from "../inventory/messages.ts";
 import { NotSent } from "../session/session.ts";
 import { serverProblem } from "../session/messages.ts";
 
-/** The conflict of a plan, of an order and of an inspection: it is retired. */
-export const DECOMMISSIONED_REASON =
-  "A decommissioned asset has no maintenance";
+export { DECOMMISSIONED_REASON, INSPECTION_REASONS };
 
 /** How a change is told when it is not made: the words of one kind of change. */
 interface Wording {
@@ -143,13 +146,6 @@ const ORDER_WORDING: Record<OrderAction, Wording> = {
 export const orderProblem = (error: unknown, action: OrderAction) =>
   problemOf(error, { ...ORDER_WORDING[action], conflicts: ORDER_CONFLICTS });
 
-/** What the API says when it refuses a checklist or an inspection. */
-export const INSPECTION_REASONS = {
-  decommissioned: DECOMMISSIONED_REASON,
-  noChecklist: "The category of the asset has no checklist",
-  changed: "The checklist changed since it was read",
-} as const;
-
 /** What a person is told when a checklist cannot be saved. */
 export const checklistProblem = (error: unknown) =>
   problemOf(error, {
@@ -166,14 +162,7 @@ export const inspectionProblem = (error: unknown) =>
     maybe: "se registró la inspección",
     unable: "No se pudo registrar la inspección",
     missing: "el activo ya no existe.",
-    conflicts: {
-      [INSPECTION_REASONS.decommissioned]:
-        "el activo está dado de baja y ya no se inspecciona.",
-      [INSPECTION_REASONS.noChecklist]:
-        "la categoría del activo ya no tiene pauta.",
-      [INSPECTION_REASONS.changed]:
-        "la pauta cambió mientras se completaba. Se cargó la nueva: complete la inspección otra vez.",
-    },
+    conflicts: INSPECTION_CONFLICTS,
     // The operation is recorded once, however many times it is sent.
     advice:
       "Puede enviarla de nuevo sin cambiar nada: no se registrará dos veces.",
