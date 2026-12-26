@@ -135,6 +135,14 @@ alguien escribió una a mano, la migración no se detiene, pero esa fila queda s
 día ni motivo y ya no puede cambiar. Una versión anterior de la API, mientras
 tanto, responde 500 si se edita un activo `DE_BAJA`.
 
+La migración `9n_person_erasure` permite eliminar los datos personales de una
+persona. Se aplica completa o no cambia nada; si falla, corrija la causa,
+márquela como revertida con `corepack pnpm --filter @fireguard/api exec prisma
+migrate resolve --rolled-back 9n_person_erasure` y vuelva a migrar. Una vez
+eliminada una persona, no vuelva a una versión anterior: la web anterior rechaza
+la lista completa de personas cuando una no tiene RUT, y esa fila no se puede
+cambiar.
+
 Después de migrar, cree el usuario de la API una sola vez por servidor:
 
 ```sql
@@ -162,6 +170,26 @@ deshabilitado. Salud no comprueba la conexión a PostgreSQL.
 admite 10 solicitudes por minuto por dirección de cliente y bloquea durante 15
 minutos un correo tras 5 fallos consecutivos; en ambos casos responde 429. El
 contador por dirección se guarda en memoria, en cada instancia.
+
+La API anota en la tabla `AccessEvent` cada ingreso (`login`), cada salida
+(`logout`) y cada bloqueo por intentos fallidos (`lockout`), con la fecha y el
+identificador de la cuenta. No guarda correos, direcciones IP ni datos del
+dispositivo; el bloqueo de un correo sin cuenta queda sin identificador. Una
+sesión que vence sola no cuenta como salida, ni aceptar una invitación con la
+contraseña como ingreso. El servidor borra los registros de más de 12 meses al
+iniciar y una vez al día; los de una cuenta eliminada se conservan hasta cumplir
+ese plazo. No hay pantalla ni ruta para leerlos, y la API solo puede agregarlos.
+Si un ingreso no se puede anotar, se rechaza; una salida o un bloqueo se aplican
+igual, y el servidor avisa en su registro que no quedaron anotados.
+El operador los consulta en la base, con el usuario dueño:
+
+```sql
+SELECT e."createdAt", e."kind", a."emailCanonical"
+FROM "AccessEvent" e
+LEFT JOIN "Account" a ON a."id" = e."accountId"
+ORDER BY e."createdAt" DESC
+LIMIT 100;
+```
 
 De forma predeterminada no se confía en ningún proxy: la dirección del cliente
 es la de la conexión. Detrás de un proxy inverso, `TRUSTED_PROXIES` debe listar
@@ -310,7 +338,15 @@ puntos y con la K en mayúscula, como `12345678-5`; es único en la organizació
 miembro es una persona como máximo (404 si no es de la organización, 409 si ya
 es otra persona). Una persona no se elimina: se deja inactiva con
 `"active": false`, y conserva su historial. Al quitar a un miembro, su persona
-queda y solo se borra el vínculo. La auditoría registra quién creó o cambió a
+queda y solo se borra el vínculo.
+
+`POST people/:personId/erasure` elimina los datos personales de una persona
+(Ley 21.719): el nombre pasa a «Persona eliminada», el RUT queda en `null`, la
+persona queda inactiva y sus movimientos se conservan. Solo la pide un
+`Administrador` y no se puede deshacer: ni la API ni la base permiten cambiar
+después esa fila. Responde 409 si la persona tiene material asignado o está
+vinculada a un miembro; repetirlo no cambia nada. No reescribe las notas ni los
+motivos escritos a mano, que pueden contener nombres. La auditoría registra quién creó o cambió a
 una persona y qué campos cambiaron, pero nunca su nombre ni su RUT: un registro
 no se puede modificar y no podría anonimizarse después.
 
@@ -1521,6 +1557,21 @@ ya tienen un administrador. Proteja el acceso al servidor y a la variable de
 conexión; este comando no sustituye la autenticación de la aplicación.
 Las pruebas de terminal del comando requieren Python 3 y una plataforma con
 soporte de pseudoterminales POSIX.
+
+Quitar a un miembro no borra su cuenta. Para eliminarla a pedido de la persona,
+el operador ejecuta `corepack pnpm --filter @fireguard/api erase:account` en una
+terminal interactiva, con `DATABASE_URL`. El comando pide el correo y escribir
+`yes`, y **no se puede deshacer**. Elimina la cuenta, su contraseña, sus sesiones
+y el registro de intentos fallidos; en las invitaciones reemplaza el correo por
+«Persona eliminada» y revoca las que estaban pendientes. También sirve para un
+correo que fue invitado y nunca aceptó. Se niega mientras la cuenta pertenezca a
+alguna organización. No elimina el nombre ni el RUT del registro de personas,
+que elimina un `Administrador` desde la ficha de la persona.
+
+El comando muestra el identificador de la cuenta y los de las invitaciones que
+tenían el correo. Anótelos fuera de la base: si se restaura un respaldo anterior,
+el correo vuelve, y con esos identificadores se encuentra para eliminarlo otra
+vez.
 
 Las sustituciones acotadas de `minimatch` mitigan GHSA-g3hv-75wg-m249. Usan una
 versión mayor fuera de los rangos declarados por sus dependientes: deben

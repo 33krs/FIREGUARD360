@@ -80,7 +80,8 @@ test("web: the people are read whole, or refused", async () => {
   for (const wrong of [
     { id: 1 },
     { name: undefined },
-    { rut: null },
+    { rut: 5 },
+    { rut: undefined },
     { active: "true" },
     { active: undefined },
     { userId: undefined },
@@ -308,7 +309,7 @@ test("web: a failed save of a person is explained next to the form", async () =>
 });
 
 test("web: the reasons it reads are the ones the API gives", () => {
-  // The web tells two conflicts apart by their reason, so a reason reworded in
+  // The web tells conflicts apart by their reason, so a reason reworded in
   // the API would turn one message into the other without any test noticing.
   const service = fs.readFileSync(
     path.join(
@@ -320,6 +321,53 @@ test("web: the reasons it reads are the ones the API gives", () => {
   for (const reason of [
     "A person with that RUT already exists",
     "That member is already linked to another person",
+    "That person was erased",
+    "That person is linked to a member",
+    "That person still holds assets",
   ])
     assert.ok(service.includes(`"${reason}"`), reason);
+});
+
+const ERASED = {
+  id: "p-4",
+  name: "Persona eliminada",
+  rut: null,
+  active: false,
+  userId: null,
+};
+
+test("web: an erased person is read, listed and found by name only", async () => {
+  const { readPeople, matchPeople, rutLabel } = await person();
+  assert.deepEqual(readPeople({ people: [ANA, ERASED] }), [ANA, ERASED]);
+  assert.equal(rutLabel(null), "Sin RUT");
+  assert.deepEqual(matchPeople([ANA, ERASED], "eliminada"), [ERASED]);
+  assert.deepEqual(matchPeople([ANA, ERASED], "12345678"), [ANA]);
+});
+
+test("web: why a person's data cannot be erased yet is said", async () => {
+  const { erasureBlock } = await person();
+  assert.equal(erasureBlock(ANA, 0), undefined);
+  assert.match(erasureBlock(ANA, 2), /devuelva/);
+  assert.match(erasureBlock({ ...ANA, userId: "m-1" }, 0), /cuenta/);
+});
+
+test("web: a refused or unconfirmed erasure says what happened", async () => {
+  const { erasureProblem } = await messages();
+  const { ApiError } = await http();
+  const said = (status, reason) => erasureProblem(new ApiError(status, reason));
+  assert.match(said(409, "That person still holds assets"), /material/);
+  assert.match(said(409, "That person is linked to a member"), /cuenta/);
+  assert.match(said(403), /^No se eliminaron los datos: /);
+  assert.match(said(404), /no existe/);
+  assert.match(erasureProblem(new Error("x")), /No se pudo confirmar/);
+});
+
+test("web: saving a person erased meanwhile says so, not that the RUT is taken", async () => {
+  const { saveProblem } = await messages();
+  const { ApiError } = await http();
+  const error = new ApiError(409, "That person was erased");
+  assert.deepEqual(saveProblem(error, "people", true), {
+    message:
+      "No se guardó: los datos personales de esta persona fueron eliminados.",
+  });
 });

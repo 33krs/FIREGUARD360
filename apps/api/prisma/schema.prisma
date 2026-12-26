@@ -261,8 +261,10 @@ model Person {
   /// two people may have the same name.
   nameKey        String
   /// Without dots and with an upper case K, as `12345678-5` (common/chilean-rut).
-  /// A check in the migration keeps that form.
-  rut            String
+  /// A check in the migration keeps that form. Null only once erased.
+  rut            String?
+  /// When their personal data was erased; the row then cannot change.
+  erasedAt       DateTime?    @db.Timestamptz(3)
   active         Boolean      @default(true)
   /// The member this person is, if any. The foreign key includes the
   /// organization, so a member of another one cannot be referenced at all.
@@ -546,4 +548,20 @@ model AlertEmail {
   @@unique([organizationId, id])
   @@unique([organizationId, userId, day])
   @@index([sentAt, nextAttemptAt])
+}
+
+enum AccessKind {
+  login
+  logout
+  lockout
+}
+
+/// Only added to, and deleted after 12 months. The API cannot read it.
+model AccessEvent {
+  id        String     @id @default(uuid()) @db.Uuid
+  accountId String?    @db.Uuid
+  kind      AccessKind
+  createdAt DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@index([createdAt])
 }

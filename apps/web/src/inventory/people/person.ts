@@ -13,8 +13,11 @@ export const PERSON_SHEET_FILE = "hoja-de-cargo.pdf";
 export interface Person {
   id: string;
   name: string;
-  /** As the API stores it: no dots, a hyphen, an uppercase K. */
-  rut: string;
+  /**
+   * As the API stores it: no dots, a hyphen, an uppercase K. Null once their
+   * personal data was erased.
+   */
+  rut: string | null;
   active: boolean;
   /** The member of the organization this person is, when one is. */
   userId: string | null;
@@ -22,15 +25,26 @@ export interface Person {
 
 const isPerson = (value: unknown): value is Person =>
   isRecord(value) &&
-  hasStrings(value, "id", "name", "rut") &&
+  hasStrings(value, "id", "name") &&
+  (value.rut === null || typeof value.rut === "string") &&
   typeof value.active === "boolean" &&
   (value.userId === null || typeof value.userId === "string");
 
 export const readPeople = (body: unknown) => listIn(body, "people", isPerson);
 
 /** A RUT as it is written: dots and hyphen. What cannot be is left as it is. */
-export const rutLabel = (rut: string) =>
-  isValidChileanRut(rut) ? formatChileanRut(rut) : rut;
+export const rutLabel = (rut: string | null) => {
+  if (rut === null) return "Sin RUT";
+  return isValidChileanRut(rut) ? formatChileanRut(rut) : rut;
+};
+
+/** Why their personal data cannot be erased yet, when something stops it. */
+export function erasureBlock(person: Person, held: number) {
+  if (held > 0)
+    return "Para eliminar sus datos, primero devuelva el material que tiene asignado.";
+  if (person.userId !== null)
+    return "Para eliminar sus datos, primero quite el vínculo con su cuenta, desde Editar.";
+}
 
 /** Without capitals, accents or the spaces around and between the words. */
 const plain = (text: string) =>
@@ -59,7 +73,7 @@ export function matchPeople(people: Person[], search: string) {
   return people.filter(
     (person) =>
       plain(person.name).includes(name) ||
-      (rut !== "" && rutKey(person.rut).includes(rut)),
+      (rut !== "" && person.rut !== null && rutKey(person.rut).includes(rut)),
   );
 }
 

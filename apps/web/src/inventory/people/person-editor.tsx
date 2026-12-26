@@ -176,7 +176,8 @@ export function EditPersonPage() {
   });
   const person = people.data?.find(({ id }) => id === personId.toLowerCase());
   const ready = fresh(people) && (!linking || fresh(members));
-  if (ready && !person)
+  // An erased person cannot be changed.
+  if (ready && (!person || person.rut === null))
     return (
       <Unavailable
         title="Persona no encontrada"

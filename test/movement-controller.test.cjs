@@ -17,6 +17,9 @@ const { canonicalOrganizationId } = load("common/organization-scope.ts", {
 });
 
 class NotAMovementRecorder extends Error {}
+class NotAnAdministrator extends Error {}
+class PersonStillHolds extends Error {}
+class PersonStillLinked extends Error {}
 class PersonNotFound extends Error {}
 class PlaceNotFound extends Error {}
 class AssetNotFound extends Error {}
@@ -88,9 +91,13 @@ function movements() {
     },
     "../../organizaciones": {
       NotAMovementRecorder,
+      NotAnAdministrator,
       PersonNotFound,
+      PersonStillHolds,
+      PersonStillLinked,
       PlaceNotFound,
     },
+    "../aplicacion/person-erasure": {},
     "../../../common/json-request": jsonRequest,
     "../../../common/organization-scope": { canonicalOrganizationId },
     "../aplicacion/movements": module,

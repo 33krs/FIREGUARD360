@@ -11,3 +11,6 @@ export const personNameKey = displayNameKey;
 
 /** The RUT as stored, or null when the text is not one. */
 export const personRut = canonicalRut;
+
+/** What is left of the name of a person whose data was erased. */
+export const ERASED_NAME = "Persona eliminada";

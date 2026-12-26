@@ -12,32 +12,24 @@ import {
   ProvisioningRejected,
   createConfiguredOutboxCipher,
 } from "../modules/organizaciones";
+import { errorKind } from "./error-kind";
 
 function fail(message: string): void {
   process.stderr.write(`${message}\n`);
   process.exitCode = 1;
 }
 
-/** Only an error's name and code: its message may quote the connection. */
-function kind(error: unknown): string {
-  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
-  const detail = [name, code].filter(
-    (part) => typeof part === "string" && /^[A-Za-z0-9_]+$/.test(part),
-  );
-  return detail.join(" ") || "unknown error";
-}
-
 /** Only what is safe to print. */
 function describe(error: unknown): string {
   if (error instanceof CommitUnconfirmed)
-    return `Could not confirm whether it was saved (${kind(error.reason)}). Run the command again with organization ID ${error.organizationId} to find out.`;
+    return `Could not confirm whether it was saved (${errorKind(error.reason)}). Run the command again with organization ID ${error.organizationId} to find out.`;
   if (
     error instanceof ProvisioningRejected ||
     error instanceof InvitationConflict ||
     error instanceof InvitationLimitReached
   )
     return error.message.endsWith(".") ? error.message : `${error.message}.`;
-  return `Nothing was written: the operation failed (${kind(error)}).`;
+  return `Nothing was written: the operation failed (${errorKind(error)}).`;
 }
 
 async function main(): Promise<void> {

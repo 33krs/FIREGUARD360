@@ -47,6 +47,7 @@ function service(people = [], users = []) {
         fake.log.push(["lock", organizationId]);
       },
     },
+    "./administrator": { assertStillAdministrator: async () => {} },
     "./inventory-manager": {
       assertStillManagesInventory: async (_tx, organizationId, accountId) => {
         fake.log.push(["recheck", organizationId, accountId]);

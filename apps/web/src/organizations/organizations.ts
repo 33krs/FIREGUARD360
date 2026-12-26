@@ -44,6 +44,8 @@ export const canRecordMovements = (role: string) =>
  */
 export const canLinkMembers = (role: string) => role === "Administrador";
 
+export const canErasePeople = (role: string) => role === "Administrador";
+
 /** A role the web does not know yet is shown as the API names it. */
 export const roleLabel = (role: string) => ROLE_LABELS.get(role) ?? role;
 

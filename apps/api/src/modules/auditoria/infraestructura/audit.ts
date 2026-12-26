@@ -123,7 +123,8 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
     }
   | {
       action: "invitation.revoked";
-      actorAccountId: string;
+      /** Null when a server operator erased the invited email. */
+      actorAccountId: string | null;
       before: { expiresAt: string };
       after: { expiresAt: string };
     }
@@ -163,6 +164,12 @@ export type AuditEntry = { organizationId: string; entityId: string } & (
   | {
       /** `changed` names the fields, not what they held. */
       action: "person.updated";
+      actorAccountId: string;
+      before: PersonState;
+      after: PersonState & { changed: PersonField[] };
+    }
+  | {
+      action: "person.erased";
       actorAccountId: string;
       before: PersonState;
       after: PersonState & { changed: PersonField[] };
@@ -320,6 +327,7 @@ const ENTITY_TYPES = {
   "place.updated": "Place",
   "person.created": "Person",
   "person.updated": "Person",
+  "person.erased": "Person",
   "asset.created": "Asset",
   "asset.updated": "Asset",
   "asset.qr_regenerated": "Asset",

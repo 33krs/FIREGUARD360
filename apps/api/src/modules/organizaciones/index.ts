@@ -16,11 +16,15 @@ export {
   NotAMovementRecorder,
   assertStillRecordsMovements,
 } from "./aplicacion/movement-recorder";
+export { NotAnAdministrator } from "./aplicacion/administrator";
 export { lockOrganization } from "./aplicacion/organization-lock";
 export { readOrganizationName } from "./aplicacion/organization-name";
 export { placePaths } from "./dominio/place-path";
 export {
   PersonNotFound,
+  erasePerson,
+  PersonStillHolds,
+  PersonStillLinked,
   findPeopleByRut,
   findPerson,
 } from "./aplicacion/people";
@@ -33,6 +37,12 @@ export {
   InvitationConflict,
   InvitationLimitReached,
 } from "./aplicacion/invitation-outbox";
+export {
+  AccountStillBelongs,
+  ErasureUnconfirmed,
+  NothingToErase,
+  eraseAccount,
+} from "./aplicacion/account-erasure";
 export {
   CommitUnconfirmed,
   ProvisioningRejected,

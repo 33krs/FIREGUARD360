@@ -44,6 +44,7 @@ const PERMISSIONS = [
   "DocumentController.assetHistory: inventory:manage",
   "DocumentController.personSheet: inventory:manage",
   "DueController.list: read",
+  "ErasureController.erase: users:manage",
   "ExportController.inventory: inventory:manage",
   "HoldingController.list: read",
   "ImportController.create: inventory:manage",
@@ -88,6 +89,7 @@ const CLOSED = [];
 const ENTRY_POINTS = [
   "cli/bootstrap-administrator.ts",
   "cli/create-organization.ts",
+  "cli/erase-account.ts",
   "main.ts",
 ];
 const ORGANIZATION = "api/v1/organizations/:organizationId";

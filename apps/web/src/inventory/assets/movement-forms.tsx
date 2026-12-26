@@ -147,7 +147,7 @@ function MovementForm({
       <Field
         name="note"
         label="Nota"
-        hint="Opcional. Hasta 500 caracteres."
+        hint="Opcional. Hasta 500 caracteres. No escriba nombres ni RUT: queda en el historial y no se puede borrar."
         error={wrong.note}
       >
         {(control) => <Textarea {...control} />}

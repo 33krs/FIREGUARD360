@@ -51,7 +51,8 @@ export async function expireInvitations(
   tx: OrganizationTransaction,
   input: {
     organizationId: string;
-    revokedByAccountId: string;
+    /** Null for a server operator. */
+    revokedByAccountId: string | null;
     now: Date;
     invitations: { id: string; expiresAt: Date }[];
   },

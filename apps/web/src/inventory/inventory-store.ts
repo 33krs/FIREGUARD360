@@ -322,6 +322,27 @@ export function movementsQuery(organizationId: string, assetId: string) {
   };
 }
 
+/** Erases a person's name and RUT, for good. */
+export async function erasePerson(
+  client: QueryClient,
+  organizationId: string,
+  { account, personId }: { account: string; personId: string },
+): Promise<void> {
+  await confirmAccount(client, account);
+  const answer = await call(
+    client,
+    `${address(organizationId, "people", personId)}/erasure`,
+    { method: "POST" },
+  );
+  // Anything else, such as a proxy's page, does not show that it was erased.
+  if (
+    !isRecord(answer) ||
+    !isRecord(answer.person) ||
+    answer.person.rut !== null
+  )
+    throw new ApiError(200);
+}
+
 /** What a person holds now: the assets assigned to them. */
 export function holdingsQuery(organizationId: string, personId: string) {
   const id = personId.toLowerCase();
