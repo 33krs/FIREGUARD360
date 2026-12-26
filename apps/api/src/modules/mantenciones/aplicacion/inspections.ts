@@ -8,6 +8,8 @@ import type {
   PrismaClient,
   UserRole,
 } from "../../../generated/prisma/client";
+import { systemClock, type Clock } from "../../../common/clock";
+import { readDoneAt } from "../../../common/queued";
 import {
   canonicalOrganizationId as canonicalUuid,
   inOrganization,
@@ -168,10 +170,13 @@ export async function recordInspection(
     actorAccountId: string;
     fields: Readonly<Record<string, unknown>>;
   },
+  clock: Clock = systemClock,
 ): Promise<InspectionView> {
   const { organizationId, actorAccountId } = input;
   const request = readRequest(input.fields, { id: canonicalUuid });
-  if (!request) throw new InvalidMaintenance();
+  const now = clock();
+  const doneAt = readDoneAt(input.fields.secondsAgo, now);
+  if (!request || doneAt === undefined) throw new InvalidMaintenance();
   return inOrganization(
     db,
     organizationId,
@@ -249,6 +254,8 @@ export async function recordInspection(
           outcome: found.outcome,
           results: found.results,
           correctiveOrderId: order?.id ?? null,
+          // One done without signal is dated when it was done.
+          ...(doneAt && { inspectedAt: doneAt, receivedAt: now }),
         },
         select: SELECT,
       });

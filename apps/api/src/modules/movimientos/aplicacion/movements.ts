@@ -12,6 +12,7 @@ import {
   lockOrganization,
 } from "../../organizaciones";
 import { systemClock, type Clock } from "../../../common/clock";
+import { readDoneAt } from "../../../common/queued";
 import {
   canonicalOrganizationId as canonicalUuid,
   inOrganization,
@@ -65,6 +66,7 @@ const SELECT = {
   dueOn: true,
   note: true,
   createdAt: true,
+  occurredAt: true,
 } as const;
 
 interface Row {
@@ -79,6 +81,7 @@ interface Row {
   dueOn: Date | null;
   note: string | null;
   createdAt: Date;
+  occurredAt: Date | null;
 }
 
 /** A movement as the API answers it: never the account that recorded it. */
@@ -94,6 +97,7 @@ export interface MovementView {
   /** `YYYY-MM-DD`. */
   dueOn: string | null;
   note: string | null;
+  /** When it happened: for one done without signal, before it arrived. */
   recordedAt: string;
 }
 
@@ -116,8 +120,13 @@ function view(row: Row, personId: string | null = row.personId): MovementView {
       : null,
     dueOn: day(row.dueOn),
     note: row.note,
-    recordedAt: row.createdAt.toISOString(),
+    recordedAt: happenedAt(row),
   };
+}
+
+/** When it happened: as it is recorded, unless it was done without signal. */
+function happenedAt(row: { createdAt: Date; occurredAt: Date | null }) {
+  return (row.occurredAt ?? row.createdAt).toISOString();
 }
 
 const stored = (row: Row): StoredMovement => ({
@@ -147,6 +156,8 @@ interface Recording {
   asset: AssetPlacement;
   /** The assignment that has not been closed: someone holds the asset. */
   held: { id: string; personId: string } | null;
+  /** When it was done, for one done without signal; otherwise null. */
+  occurredAt: Date | null;
 }
 
 /** The assignment of an asset that is not closed, if someone holds it. */
@@ -173,7 +184,7 @@ function refuse(reason: string | null): void {
 }
 
 async function assign(
-  { tx, organizationId, actorAccountId, asset, held }: Recording,
+  { tx, organizationId, actorAccountId, asset, held, occurredAt }: Recording,
   request: Extract<MovementRequest, { kind: "assignment" }>,
 ) {
   const person = await findPerson(tx, organizationId, request.personId);
@@ -182,6 +193,7 @@ async function assign(
     data: {
       organizationId,
       operationId: request.operationId,
+      ...(occurredAt && { occurredAt }),
       kind: STORED_KINDS.assignment,
       assetId: asset.id,
       personId: request.personId,
@@ -216,7 +228,7 @@ async function assign(
 }
 
 async function giveBack(
-  { tx, organizationId, actorAccountId, asset, held }: Recording,
+  { tx, organizationId, actorAccountId, asset, held, occurredAt }: Recording,
   request: Extract<MovementRequest, { kind: "return" }>,
 ) {
   const reason = returnRefusal(asHeld(asset, held !== null));
@@ -232,6 +244,7 @@ async function giveBack(
     data: {
       organizationId,
       operationId: request.operationId,
+      ...(occurredAt && { occurredAt }),
       kind: STORED_KINDS.return,
       assetId: asset.id,
       fromPlaceId: from.placeId,
@@ -260,7 +273,7 @@ async function giveBack(
 }
 
 async function transfer(
-  { tx, organizationId, actorAccountId, asset, held }: Recording,
+  { tx, organizationId, actorAccountId, asset, held, occurredAt }: Recording,
   request: Extract<MovementRequest, { kind: "transfer" }>,
 ) {
   refuse(transferRefusal(asHeld(asset, held !== null), request.to));
@@ -270,6 +283,7 @@ async function transfer(
     data: {
       organizationId,
       operationId: request.operationId,
+      ...(occurredAt && { occurredAt }),
       kind: STORED_KINDS.transfer,
       assetId: asset.id,
       fromPlaceId: from.placeId,
@@ -298,10 +312,29 @@ async function recordingOf(
   organizationId: string,
   actorAccountId: string,
   assetId: string,
+  occurredAt: Date | null = null,
 ): Promise<Recording> {
   const asset = await readAssetPlacement(tx, organizationId, assetId);
   const held = await findHolder(tx, assetId);
-  return { tx, organizationId, actorAccountId, asset, held };
+  return { tx, organizationId, actorAccountId, asset, held, occurredAt };
+}
+
+/**
+ * Refuse one done without signal when the asset's last movement is not the one
+ * the phone knew: what it did was decided on what is no longer so. The order is
+ * that of recording, so no clock is compared.
+ */
+async function assertNotMoved(
+  tx: Pick<OrganizationTransaction, "movement">,
+  assetId: string,
+  after: string | null,
+) {
+  const last = await tx.movement.findFirst({
+    where: { assetId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { operationId: true },
+  });
+  refuse((last?.operationId ?? null) === after ? null : REFUSALS.MOVED);
 }
 
 /**
@@ -349,8 +382,18 @@ export async function recordMovement(
 ): Promise<{ movement: MovementView; recorded: boolean }> {
   const { organizationId, actorAccountId, assetId } = input;
   const request = readMovement(input.fields, { id: canonicalUuid });
-  if (!request) throw new InvalidMovement();
-  const today = clock().toISOString().slice(0, 10);
+  const now = clock();
+  const doneAt = readDoneAt(input.fields.secondsAgo, now);
+  // One done without signal also says which movement of the asset was the last
+  // the phone knew, or null when it knew of none.
+  const after =
+    doneAt === null || input.fields.after === null
+      ? null
+      : (canonicalUuid(input.fields.after) ?? undefined);
+  if (!request || doneAt === undefined || after === undefined)
+    throw new InvalidMovement();
+  // The day it is due back is checked against the day it was handed over.
+  const today = (doneAt ?? now).toISOString().slice(0, 10);
   return inOrganization(
     db,
     organizationId,
@@ -385,7 +428,9 @@ export async function recordMovement(
         organizationId,
         actorAccountId,
         assetId,
+        doneAt,
       );
+      if (doneAt !== null) await assertNotMoved(tx, assetId, after);
       const movement =
         request.kind === "assignment"
           ? await assign(recording, request)
@@ -446,7 +491,7 @@ export async function listMovements(
           open && opening
             ? {
                 personId: open.personId,
-                since: opening.createdAt.toISOString(),
+                since: happenedAt(opening),
                 dueOn: day(open.dueOn),
               }
             : null,
@@ -489,14 +534,14 @@ export async function listHoldings(
       if (assignments.length === 0) return [];
       const opened = await tx.movement.findMany({
         where: { id: { in: assignments.map(({ openedById }) => openedById) } },
-        select: { id: true, createdAt: true },
+        select: { id: true, createdAt: true, occurredAt: true },
       });
       const labels = await readAssetLabels(
         tx,
         organizationId,
         assignments.map(({ assetId }) => assetId),
       );
-      const since = new Map(opened.map(({ id, createdAt }) => [id, createdAt]));
+      const since = new Map(opened.map((row) => [row.id, happenedAt(row)]));
       return assignments
         .flatMap(({ assetId, openedById, dueOn }) => {
           const label = labels.find(({ id }) => id === assetId);
@@ -507,7 +552,7 @@ export async function listHoldings(
                   assetId,
                   code: label.code,
                   name: label.name,
-                  since: at.toISOString(),
+                  since: at,
                   dueOn: day(dueOn),
                 },
               ]

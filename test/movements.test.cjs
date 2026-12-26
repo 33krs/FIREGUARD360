@@ -136,6 +136,7 @@ function service({
       canonicalOrganizationId,
     },
     "../../../common/clock": load("common/clock.ts"),
+    "../../../common/queued": load("common/queued.ts"),
     "../dominio/movement": domain,
     "../../inventario": {
       AssetNotFound,

@@ -137,6 +137,9 @@ export class MovementController {
     const fields = readJsonObject(contentType, body);
     if (app && !APP_KINDS.includes(fields.kind))
       throw new ForbiddenException("The app does not record this movement");
+    // Only the app records without signal, so only it says how long ago.
+    if (!app && fields.secondsAgo !== undefined)
+      throw new BadRequestException("Invalid request");
     try {
       const { movement, recorded } = await recordMovement(this.db, {
         organizationId,

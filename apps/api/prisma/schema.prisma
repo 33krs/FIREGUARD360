@@ -315,6 +315,9 @@ model Movement {
   actorAccountId  String       @db.Uuid
   /// The moment of the insert, to the microsecond, so that the order is exact.
   createdAt       DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  /// When it was done, for one done without signal and sent later: null when it
+  /// was recorded at once.
+  occurredAt      DateTime?    @db.Timestamptz(6)
   opens           Assignment?  @relation("AssignmentOpened")
   closes          Assignment?  @relation("AssignmentClosed")
 
@@ -460,6 +463,9 @@ model Inspection {
   correctiveOrderId  String?           @db.Uuid
   correctiveOrder    WorkOrder?        @relation(fields: [organizationId, correctiveOrderId], references: [organizationId, id], onDelete: Restrict)
   inspectedAt        DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  /// When it arrived, for one done without signal: `inspectedAt` is then when
+  /// it was done. Null when it was recorded at once.
+  receivedAt         DateTime?         @db.Timestamptz(3)
 
   @@unique([organizationId, id])
   @@unique([organizationId, operationId])

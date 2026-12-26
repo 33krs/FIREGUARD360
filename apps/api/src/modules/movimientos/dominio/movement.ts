@@ -209,6 +209,8 @@ export const REFUSALS = {
   RETIRED: "A decommissioned asset cannot be transferred",
   HELD: "An assigned asset cannot be transferred until it is returned",
   THERE: "The asset is already there",
+  /** For one done without signal: the phone had not seen the last movement. */
+  MOVED: "The asset has moved since",
 } as const;
 
 /**

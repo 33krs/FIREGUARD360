@@ -545,7 +545,8 @@ pierde mientras tanto recibe 403. Leer necesita `read`.
 `POST assets/:assetId/movements` registra uno. El cuerpo lleva `operationId`, un
 UUID que elige el cliente, y `kind`, que es `assignment`, `return` o `transfer`.
 Responde 201 con `{ "movement": { ... } }`. La fecha es la del servidor y nunca
-se envía; tampoco se responde quién lo registró.
+se envía, salvo en lo hecho sin señal (abajo); tampoco se responde quién lo
+registró.
 
 - `assignment`: pide `personId`, y admite `dueOn`, el día comprometido para
   devolverlo (`AAAA-MM-DD`, no anterior a hoy según el día UTC del servidor, lo
@@ -590,6 +591,24 @@ completar la columna que la cierra. Un activo asignado a alguien tiene una sola 
 para quien escriba en la tabla sin pasar por la API. La auditoría registra
 `movement.assigned`, `movement.returned` y `movement.transferred` solo con
 identificadores: nunca la nota, que es texto libre y puede nombrar personas.
+
+Lo que la app hace sin señal llega más tarde. En esos movimientos e
+inspecciones el cuerpo lleva además `secondsAgo`, los segundos enteros que
+pasaron desde que se hizo, como los cuenta el teléfono al enviar, hasta 30 días.
+El servidor resta ese tiempo a su propio reloj, de modo que un teléfono con la
+hora mal puesta no cambia nada, y guarda también cuándo llegó. Solo el token de
+la app puede enviarlo; desde la web responde 400. Las fechas que se muestran
+(`recordedAt`, `since`, `signedAt`, la pantalla, el PDF) son las de cuando
+ocurrió, y el día de devolución se compara con el día en que se entregó.
+
+Un movimiento hecho sin señal lleva también `after`: el `operationId` del último
+movimiento del activo que el teléfono conocía, o `null` si no conocía ninguno.
+Si el activo tiene otro movimiento después, no se aplica y responde 409
+(`The asset has moved since`): se decidió sobre algo que ya no es así. No se
+comparan relojes, solo cuál fue el último.
+
+La migración `9p_action_time` agrega las columnas para ambas fechas; no cambia
+datos existentes. Aplique la migración y la API nueva juntas.
 
 La migración `9i_movements` crea las tablas `Movement` y `Assignment` con su
 seguridad a nivel de fila; no cambia datos existentes. Se aplica completa o no

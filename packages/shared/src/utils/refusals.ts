@@ -22,6 +22,7 @@ export const MOVEMENT_CONFLICTS: Record<string, string> = {
   "An assigned asset cannot be transferred until it is returned":
     "el activo está asignado. Devuélvalo antes de trasladarlo.",
   "The asset is already there": "el activo ya está ahí.",
+  "The asset has moved since": "el activo tuvo otro movimiento mientras tanto.",
   [NOT_A_CART_REASON]:
     "el carro elegido no puede contener otros. Un carro es un activo de Material Mayor, en un lugar y sin baja.",
   [NOT_CONTAINABLE_REASON]:
