@@ -537,6 +537,43 @@ test("warnings that cannot be read do not keep the copy from being taken", async
   });
 });
 
+test("slow warnings do not cost the copy when the signal is lost meanwhile", async () => {
+  const { state, open } = await phone();
+  const sessions = await open();
+  state.before = async (path) => {
+    if (path !== `${BASE}/alerts`) return;
+    // The rest of the copy has the time to arrive before the signal is lost.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    state.down = true;
+  };
+  assert.equal(await sessions.takeCopy(ORGANIZATION), taken);
+});
+
+test("signing out overwrites the warnings kept", async () => {
+  const { open, file } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  assert.ok(fs.readFileSync(file).includes("Prueba hidrostática"));
+  await sessions.signOut();
+  assert.ok(!fs.readFileSync(file).includes("Prueba hidrostática"));
+});
+
+test("warnings that answer after signing out are not written", async () => {
+  const { state, open, file } = await phone();
+  const sessions = await open();
+  let release;
+  state.before = async (path) => {
+    if (path === `${BASE}/alerts`)
+      await new Promise((resolve) => (release = resolve));
+  };
+  const taking = sessions.takeCopy(ORGANIZATION);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await sessions.signOut();
+  release();
+  assert.equal(await taking, null);
+  assert.ok(!fs.readFileSync(file).includes("Prueba hidrostática"));
+});
+
 test("an address that names no organization is not asked about", async () => {
   const { loadNotices } = await notices();
   const { state, open } = await phone();

@@ -462,14 +462,14 @@ export function createCopy(
       const turn = ++takes;
       const base = `/organizations/${organizationId}`;
       try {
-        const [assets, categories, places, people, alerts] = await Promise.all([
+        // Nothing recorded depends on the warnings: the rest does not wait for
+        // them to be asked, and without them the copy is still taken.
+        const warnings = ask(`${base}/alerts`, readAlerts).catch(() => null);
+        const [assets, categories, places, people] = await Promise.all([
           ask(`${base}/offline/assets`, readCopiedAssets),
           ask(`${base}/categories`, readCategories),
           ask(`${base}/places`, readPlaces),
           ask(`${base}/people`, readPeople),
-          // Nothing recorded depends on the warnings: without them the rest of
-          // the copy is still taken.
-          ask(`${base}/alerts`, readAlerts).catch(() => null),
         ]);
         const checklists = await Promise.all(
           categories.map(async ({ id }) => ({
@@ -482,6 +482,7 @@ export function createCopy(
             },
           })),
         );
+        const alerts = await warnings;
         const answers = [
           { path: `${base}/categories`, body: { categories } },
           { path: `${base}/places`, body: { places } },
