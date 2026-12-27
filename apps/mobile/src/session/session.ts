@@ -376,10 +376,15 @@ export function createSessionController(
     },
     pending: () => pending,
     async discard(operationId) {
-      await copy.outbox.discard(operationId);
+      const stuck = pending.find(
+        (action) => action.operationId === operationId && action.stuck,
+      );
+      await sender.discard(operationId);
       await refresh();
       // What waited behind it can go now.
       void sender.send();
+      // The server may have recorded one it failed on.
+      if (stuck) void takeCopy(stuck.organizationId);
     },
     takeCopy,
   };

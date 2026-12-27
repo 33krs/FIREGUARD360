@@ -333,6 +333,133 @@ test("one stuck does not make the next record of another asset a late one", asyn
   assert.equal(behind.status, "waiting");
 });
 
+test("discarding stuck ones one by one keeps the order of what is left", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(giveBack(AXE, "op-r1"));
+  await sessions.record(assignment(AXE, "op-a"));
+  await sessions.record(giveBack(AXE, "op-r2"));
+  failing(state, "op-r1", "op-a");
+  signalBack(state);
+  await sessions.sync();
+  // What only waits behind is not discarded.
+  await sessions.discard("op-a");
+  assert.equal(sessions.pending().length, 3);
+
+  await sessions.discard("op-r1");
+  await settled();
+  await sessions.discard("op-a");
+  await settled();
+  assert.deepEqual(waiting(sessions), []);
+  assert.equal(state.posts.at(-1).body.operationId, "op-r2");
+  assert.equal(state.posts.at(-1).body.after, "op-1");
+});
+
+test("one being sent is not discarded until what comes of it is known", async () => {
+  for (const failsAgain of [false, true]) {
+    const { state, sessions } = await away();
+    await sessions.record(giveBack(AXE, "op-r"));
+    await sessions.record(assignment(AXE, "op-a"));
+    const recover = failing(state, "op-r");
+    signalBack(state);
+    await sessions.sync();
+    if (!failsAgain) recover();
+    // The answer to the next try is slow.
+    let answer;
+    const slow = new Promise((resolve) => (answer = resolve));
+    state.before = (path) => (path === moves(AXE) ? slow : undefined);
+    const sending = sessions.sync();
+    await settled();
+    const discarding = sessions.discard("op-r");
+    await settled();
+    state.before = async () => {};
+    answer();
+    await Promise.all([sending, discarding]);
+    await settled();
+    assert.deepEqual(posted(state).slice(1), ["op-r", "op-a"], `${failsAgain}`);
+    // Taken after all, what came after it still goes after it.
+    assert.equal(
+      state.posts.at(-1).body.after,
+      failsAgain ? "op-1" : "op-r",
+      `${failsAgain}`,
+    );
+    assert.deepEqual(waiting(sessions), []);
+  }
+});
+
+test("after a try with no answer it may have been taken: it is not discarded", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(giveBack(AXE, "op-r"));
+  failing(state, "op-r");
+  signalBack(state);
+  await sessions.sync();
+  state.down = true;
+  await sessions.sync();
+  assert.deepEqual(stuck(sessions), []);
+  await sessions.discard("op-r");
+  assert.deepEqual(waiting(sessions), [["op-r", "waiting"]]);
+  // Failing again, it can be.
+  signalBack(state);
+  await sessions.sync();
+  assert.deepEqual(stuck(sessions), ["op-r"]);
+});
+
+test("discarding one the server may have taken takes the copy anew", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(giveBack(AXE, "op-r"));
+  state.reply = () => [201, {}];
+  signalBack(state);
+  await sessions.sync();
+  await settled();
+  const before = state.asked.length;
+  await sessions.discard("op-r");
+  await settled();
+  assert.ok(state.asked.slice(before).includes(`${BASE}/offline/assets`));
+});
+
+test("behind a stuck one, what cannot be sent goes late, saying what was known", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(assignment(MASK, "op-a"));
+  let status = 500;
+  const taking = state.reply;
+  state.reply = (path, sent) =>
+    sent.operationId === "op-a" ? [status, {}] : taking(path, sent);
+  signalBack(state);
+  await sessions.sync();
+
+  status = 503;
+  const outcome = await sessions.record(giveBack(AXE, "op-r"));
+  assert.equal(outcome.status, "waiting");
+
+  status = 500;
+  state.time += 5_000;
+  await sessions.sync();
+  const sent = state.posts.find(({ body }) => body.operationId === "op-r");
+  assert.equal(sent.body.secondsAgo, 5);
+  assert.equal(sent.body.after, "op-1");
+});
+
+test("a stuck one stays its own account's", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(assignment(MASK, "op-a"));
+  state.reply = () => [500, {}];
+  signalBack(state);
+  await sessions.sync();
+  await sessions.signOut();
+
+  state.account = "account-2";
+  await sessions.signIn("b@example.test", "x");
+  await settled();
+  await sessions.sync();
+  assert.deepEqual(sessions.pending(), []);
+  assert.ok(state.posts.every(({ account }) => account === "account-1"));
+
+  await sessions.signOut();
+  state.account = "account-1";
+  await sessions.signIn("a@example.test", "x");
+  await settled();
+  assert.deepEqual(stuck(sessions), ["op-a"]);
+});
+
 test("what waits is told as such, and why when the server fails on it", async () => {
   const { waitingSaid } =
     await import("../apps/mobile/src/session/messages.ts");

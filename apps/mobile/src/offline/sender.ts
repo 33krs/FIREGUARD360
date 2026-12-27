@@ -42,6 +42,8 @@ export interface Sender {
   record(accountId: string, action: NewAction): Promise<Outcome>;
   /** Sends what waits for whoever is signed in. */
   send(): Promise<void>;
+  /** Discards one, once what comes of it is known if it is being sent. */
+  discard(operationId: string): Promise<void>;
 }
 
 /** One whose form is still open: what comes of it is told there. */
@@ -89,6 +91,9 @@ export function createSender({
 }: SenderOptions): Sender {
   const watched = new Map<string, Watch>();
   let running: Promise<void> = Promise.resolve();
+  // The one being sent and when it is done with, and those being discarded.
+  let sending: { operationId: string; done: Promise<unknown> } | null = null;
+  const discarding = new Set<string>();
   // A round asked for and not begun yet: it covers whoever asks meanwhile.
   let next: Promise<void> | null = null;
 
@@ -113,7 +118,17 @@ export function createSender({
           ({ status, assetId }) => status === "waiting" && !held.has(assetId),
         );
         if (!action || account() !== accountId) return;
-        const came = await sendOne(accountId, action);
+        // Being discarded: what is of its asset waits for that.
+        if (discarding.has(action.operationId)) {
+          held.add(action.assetId);
+          continue;
+        }
+        const attempted = sendOne(accountId, action);
+        sending = {
+          operationId: action.operationId,
+          done: attempted.catch(() => {}),
+        };
+        const came = await attempted;
         if (came === "stop") return;
         if (came === "held") held.add(action.assetId);
         // Taken or not, what the server has is not what the copy says.
@@ -147,13 +162,17 @@ export function createSender({
       return "done";
     } catch (error) {
       // Signed out or another account: it stays for its own.
-      if (account() !== accountId) return "stop";
-      if (failsOn(error)) {
+      const own = account() === accountId;
+      if (own && failsOn(error)) {
         // Noting it helps the person; the round goes on without the note.
         await outbox.hold(action.operationId, error.status).catch(() => {});
         return "held";
       }
-      if (!isRefusal(error)) return "stop";
+      if (!own || !isRefusal(error)) {
+        // Nothing was said of it this time: it may have been taken.
+        if (action.stuck) await outbox.hold(action.operationId).catch(() => {});
+        return "stop";
+      }
       const refusal: Refusal = {
         status: error.status,
         ...(error.reason !== undefined && { reason: error.reason }),
@@ -192,6 +211,15 @@ export function createSender({
 
   return {
     send,
+    async discard(operationId) {
+      discarding.add(operationId);
+      try {
+        if (sending?.operationId === operationId) await sending.done;
+        await outbox.discard(operationId);
+      } finally {
+        discarding.delete(operationId);
+      }
+    },
     async record(accountId, action) {
       const watch: Watch = { direct: false };
       try {

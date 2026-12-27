@@ -1592,8 +1592,9 @@ acepta, o deja para revisión en la web, queda en «Registros del teléfono», c
 el motivo, hasta que se descarta. Si el servidor falla con un registro (un error
 500, o una respuesta que la aplicación no puede leer), los de otros activos se
 envían igual y los del mismo activo esperan detrás; el que falla se vuelve a
-intentar, lo dice en la lista y se puede descartar, con una confirmación. El
-resto de lo que espera no se puede descartar. El
+intentar, lo dice en la lista y se puede descartar, con una confirmación; si un
+intento queda sin respuesta, vuelve a ser uno que espera. El resto de lo que
+espera no se puede descartar. El
 servidor no recibe nada hecho hace más de 30 días. Lo que espera es de la cuenta
 que lo hizo: cerrar sesión avisa cuánto queda sin enviar, lo conserva y solo esa
 cuenta lo envía.

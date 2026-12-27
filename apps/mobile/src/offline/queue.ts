@@ -34,7 +34,10 @@ export interface Action extends NewAction {
   asset: string;
   status: "waiting" | "review" | "refused";
   refusal: Refusal | null;
-  /** While it waits: the status the server last failed on it with. */
+  /**
+   * While it waits: the status the server failed on it with, the last time it
+   * was sent.
+   */
   stuck?: number;
 }
 
@@ -58,8 +61,11 @@ export interface Outbox {
   /** The server took it: the copy knows it too, and it waits no more. */
   confirm(operationId: string): Promise<void>;
   remove(operationId: string): Promise<void>;
-  /** The server failed on it: it waits, and can be discarded. */
-  hold(operationId: string, status: number): Promise<void>;
+  /**
+   * Notes the status the server failed on it with, or that nothing is known of
+   * it any more. It waits, and only with a status can it be discarded.
+   */
+  hold(operationId: string, status?: number): Promise<void>;
   /**
    * Removes one that was not taken, or that the server fails on; the rest of
    * what waits is not discarded.
