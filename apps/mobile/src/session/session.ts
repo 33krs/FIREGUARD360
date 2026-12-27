@@ -185,13 +185,19 @@ export function createSessionController(
   }
   // Several questions may be refused at once. One check answers for all: a
   // second one would find the token already forgotten, and say nothing ended.
-  let checking: Promise<void> | null = null;
+  let checking: Promise<boolean> | null = null;
+  /** Whether the server said who is signed in. */
   const checkAgain = () =>
-    (checking ??= settle(async () => {
-      const next = await restoreSession(api, store);
-      // Not answered, it tells nothing: what is shown stays.
-      return next.status === "unreachable" ? (session ?? next) : next;
-    }).finally(() => {
+    (checking ??= (async () => {
+      let told = false;
+      await settle(async () => {
+        const next = await restoreSession(api, store);
+        told = next.status !== "unreachable";
+        // Not answered, it tells nothing: what is shown stays.
+        return told ? next : (session ?? next);
+      });
+      return told;
+    })().finally(() => {
       checking = null;
     }));
 
@@ -222,8 +228,13 @@ export function createSessionController(
       // Refused because the session ended, or not found as one who is no longer
       // a member is answered: the session says if so, and what may be kept.
       const status = error instanceof ApiError ? error.status : null;
-      if ((status === 403 || status === 404) && session?.status === "signed-in")
-        await checkAgain();
+      if (
+        (status === 403 || status === 404) &&
+        session?.status === "signed-in"
+      ) {
+        // What waits is not refused while the session cannot be asked about.
+        if (!(await checkAgain()) && byQueue) throw new ApiError(null);
+      }
       throw error;
     }
   }

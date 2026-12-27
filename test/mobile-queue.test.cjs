@@ -712,3 +712,20 @@ test("a late answer does not undo what the server has taken since", async () => 
   await sessions.record(giveBack(MASK, "op-r"));
   assert.equal(sessions.pending()[0].after, "op-a");
 });
+
+test("a refusal that may be an ended session waits until the server says", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(assignment(MASK, "op-a"));
+  signalBack(state);
+  state.reply = () => refusal(403, "Forbidden");
+  // The signal drops before the session can be asked about.
+  state.before = async (path) => {
+    if (path === "/session") throw new TypeError("Network request failed");
+  };
+  await sessions.sync();
+  assert.deepEqual(waiting(sessions), [["op-a", "waiting"]]);
+  // Answered and still signed in: the account may not record it.
+  state.before = async () => {};
+  await sessions.sync();
+  assert.deepEqual(waiting(sessions), [["op-a", "refused"]]);
+});
