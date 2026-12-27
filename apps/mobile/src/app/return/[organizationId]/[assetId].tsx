@@ -7,6 +7,7 @@ import {
   type Destinations,
 } from "../../../asset/field.ts";
 import { NotRead, useAssetRead } from "../../../components/asset-read.tsx";
+import { CopyFrom } from "../../../components/copy-notice.tsx";
 import { Choices, TextField } from "../../../components/fields.tsx";
 import { Recorded, useRecording } from "../../../components/recording.tsx";
 import { Button, Screen, styles } from "../../../components/ui.tsx";
@@ -18,12 +19,14 @@ export default function Return() {
   if (!read || "problem" in read)
     return <NotRead problem={read?.problem} retry={retry} />;
   return (
-    <ReturnForm
-      {...read.value}
-      organizationId={organizationId}
-      assetId={assetId}
-      record={(body) => recordMovement(send, organizationId, assetId, body)}
-    />
+    <CopyFrom value={read.from}>
+      <ReturnForm
+        {...read.value}
+        organizationId={organizationId}
+        assetId={assetId}
+        record={(body) => recordMovement(send, organizationId, assetId, body)}
+      />
+    </CopyFrom>
   );
 }
 

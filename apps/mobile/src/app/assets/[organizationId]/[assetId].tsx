@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import { loadSheet } from "../../../asset/sheet.ts";
 import { NotRead, useAssetRead } from "../../../components/asset-read.tsx";
+import { CopyFrom } from "../../../components/copy-notice.tsx";
 import { Button, Screen, colors } from "../../../components/ui.tsx";
 
 const FORMS = [
@@ -18,39 +19,41 @@ export default function Asset() {
   const { name, rows, actions } = read.value;
 
   return (
-    <Screen>
-      {organization && <Text style={local.label}>{organization.name}</Text>}
-      {/* Here and not in the header, which would cut a long one short. */}
-      <Text accessibilityRole="header" style={local.name}>
-        {name}
-      </Text>
-      {rows.map(({ label, value }) => (
-        <View key={label}>
-          <Text style={local.label}>{label}</Text>
-          <Text style={local.value}>{value}</Text>
-        </View>
-      ))}
-      {FORMS.map(
-        ([action, title, pathname]) =>
-          actions[action] && (
-            <Button
-              key={action}
-              title={title}
-              onPress={() =>
-                router.push({
-                  pathname,
-                  params: { organizationId, assetId },
-                })
-              }
-            />
-          ),
-      )}
-      <Button
-        title="Escanear otra etiqueta"
-        onPress={() => router.replace("/scan")}
-        quiet
-      />
-    </Screen>
+    <CopyFrom value={read.from}>
+      <Screen>
+        {organization && <Text style={local.label}>{organization.name}</Text>}
+        {/* Here and not in the header, which would cut a long one short. */}
+        <Text accessibilityRole="header" style={local.name}>
+          {name}
+        </Text>
+        {rows.map(({ label, value }) => (
+          <View key={label}>
+            <Text style={local.label}>{label}</Text>
+            <Text style={local.value}>{value}</Text>
+          </View>
+        ))}
+        {FORMS.map(
+          ([action, title, pathname]) =>
+            actions[action] && (
+              <Button
+                key={action}
+                title={title}
+                onPress={() =>
+                  router.push({
+                    pathname,
+                    params: { organizationId, assetId },
+                  })
+                }
+              />
+            ),
+        )}
+        <Button
+          title="Escanear otra etiqueta"
+          onPress={() => router.replace("/scan")}
+          quiet
+        />
+      </Screen>
+    </CopyFrom>
   );
 }
 
