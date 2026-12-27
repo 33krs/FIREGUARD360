@@ -137,10 +137,10 @@ export function createSessionController(
         next = { status: "signed-in", ...kept };
       }
     } else if (turn !== asked) return;
-    else if (next.status === "signed-in")
+    else if (next.status === "signed-in") {
+      unanswered = null;
       await copy.keepSession(next).catch(failed);
-    else if (next.status === "signed-out" && next.ended)
-      await copy.erase().catch(failed);
+    } else if (next.status === "signed-out") await copy.erase().catch(failed);
     if (turn === asked) show(next);
   }
   // Several questions may be refused at once. One check answers for all: a
@@ -156,8 +156,13 @@ export function createSessionController(
     try {
       // No token is no session: the server would refuse.
       if (!token) throw new ApiError(403);
-      return await run(token);
+      const value = await run(token);
+      unanswered = null;
+      return value;
     } catch (error) {
+      // A refusal is an answer too.
+      if (token && error instanceof ApiError && error.status !== null)
+        unanswered = null;
       // Refused, perhaps because the session ended: that is then shown.
       const refused = error instanceof ApiError && error.status === 403;
       if (refused && session?.status === "signed-in") await checkAgain();
@@ -174,8 +179,10 @@ export function createSessionController(
         try {
           return await askServer(path, read);
         } catch (error) {
-          if (error instanceof ApiError && error.status === null)
-            unanswered = now();
+          const status = error instanceof ApiError ? error.status : 0;
+          if (status === null) unanswered = now();
+          // What one who is no longer a member gets: the session says so.
+          else if (status === 404) await checkAgain();
           throw error;
         }
       })
@@ -207,9 +214,7 @@ export function createSessionController(
       }
     }
     try {
-      const value = await askServer(path, read);
-      unanswered = null;
-      return value;
+      return await askServer(path, read);
     } catch (error) {
       // No answer at all, or only that the server could not give one.
       const status = error instanceof ApiError ? error.status : 0;

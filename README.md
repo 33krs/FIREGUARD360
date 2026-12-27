@@ -1573,7 +1573,8 @@ esa pantalla y después de cada registro. Sin respuesta del servidor, la
 aplicación se abre con la última sesión conocida, y las etiquetas, las fichas y
 los formularios se leen de la copia, con un aviso de cuándo se guardó; el valor
 actual no se guarda. Cerrar sesión, o que el servidor dé la sesión por
-terminada, borra la copia. Mientras no haya señal, el teléfono no puede saber
+terminada, borra la copia, y dejar de pertenecer a una organización borra la
+suya cuando la aplicación vuelve a preguntarle al servidor. Mientras no haya señal, el teléfono no puede saber
 que a la cuenta se le quitó el acceso. En Android la aplicación queda fuera de
 las copias de seguridad; en un iPhone la copia puede entrar en el respaldo del
 teléfono.

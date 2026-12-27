@@ -461,3 +461,81 @@ test("what is erased is not left in the database file", async () => {
   assert.equal(kept().includes("Ana Soto"), false);
   assert.equal(kept().includes("account-1@example.test"), false);
 });
+
+test("a second organization of the account is kept beside the first", async () => {
+  const { state, open, copy } = await phone();
+  const other = "0190a1b2-0000-4000-8000-0000000000a1";
+  state.organizations = [
+    ...answerFor("account-1").organizations,
+    { id: other, name: "Segunda Compañía", role: "Operador" },
+  ];
+  for (const [name, body] of Object.entries({
+    "offline/assets": { assets: [] },
+    categories: { categories: [] },
+    places: { places: [] },
+    people: { people: [] },
+  }))
+    state.answers[`/organizations/${other}/${name}`] = body;
+  const sessions = await open();
+  assert.equal(await sessions.takeCopy(ORGANIZATION), taken);
+  assert.equal(await sessions.takeCopy(other), taken);
+  assert.equal(await copy.takenAt("account-1", ORGANIZATION), taken);
+});
+
+test("a server that has answered since is asked again at once", async () => {
+  const { loadSheet } = await sheet();
+  const { state, open } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  state.down = true;
+  await loadSheet(sessions.ask, ORGANIZATION, AXE, "Operador");
+  state.down = false;
+  const moves = `${BASE}/assets/${MASK}/movements`;
+  state.answers[moves] = { done: true };
+  await sessions.send(moves, {}, (body) => body);
+  const reading = sessions.reading();
+  await loadSheet(reading.ask, ORGANIZATION, AXE, "Operador");
+  assert.equal(reading.from(), null);
+});
+
+test("an organization the server no longer gives loses its copy", async () => {
+  const { state, open, copy } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  // Removed from it: the API answers 404 to a non member.
+  state.organizations = [];
+  delete state.answers[`${BASE}/offline/assets`];
+  await sessions.takeCopy(ORGANIZATION);
+  assert.equal(await copy.takenAt("account-1", ORGANIZATION), null);
+});
+
+test("a copy of an organization left while it was taken is not written", async () => {
+  const { state, open, copy } = await phone();
+  const sessions = await open();
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  state.before = async (path) => {
+    if (path === `${BASE}/maintenance/checklists/trucks`) await held;
+  };
+  const taking = sessions.takeCopy(ORGANIZATION);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  state.organizations = [];
+  await open();
+  release();
+  await taking;
+  state.organizations = undefined;
+  await open();
+  assert.equal(await copy.takenAt("account-1", ORGANIZATION), null);
+});
+
+test("opening without a token leaves no copy", async () => {
+  const { state, open, copy } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  state.token = null;
+  assert.equal((await open()).current().status, "signed-out");
+  assert.equal(await copy.takenAt("account-1", ORGANIZATION), null);
+  assert.equal(await copy.keptSession(), null);
+});

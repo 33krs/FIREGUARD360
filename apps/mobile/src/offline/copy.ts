@@ -82,8 +82,9 @@ CREATE TABLE IF NOT EXISTS copy (
 );
 CREATE TABLE IF NOT EXISTS answer (
   organization_id TEXT NOT NULL,
-  path TEXT PRIMARY KEY NOT NULL,
-  body TEXT NOT NULL
+  path TEXT NOT NULL,
+  body TEXT NOT NULL,
+  PRIMARY KEY (organization_id, path)
 );
 CREATE TABLE IF NOT EXISTS asset (
   organization_id TEXT NOT NULL,
@@ -304,8 +305,14 @@ export function createCopy(
         ];
         const moment = new Date(now()).toISOString();
         await write(async (statements) => {
-          // Signed out, or another account, while it was being asked for.
-          if ((await sessionIn(statements))?.account.id !== accountId) return;
+          // Signed out, another account or no longer a member, while it was
+          // being asked for.
+          const kept = await sessionIn(statements);
+          if (
+            kept?.account.id !== accountId ||
+            !kept.organizations.some(({ id }) => id === organizationId)
+          )
+            return;
           if (turn < (writtenBy.get(organizationId) ?? 0)) return;
           writtenBy.set(organizationId, turn);
           await forget(statements, organizationId);
