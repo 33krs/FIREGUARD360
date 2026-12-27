@@ -8,12 +8,15 @@ export class ApiError extends Error {
   status: number | null;
   /** Why the API refused, by the message it gave, when it gave one. */
   reason: string | undefined;
+  /** Refused, and kept by the API to be reviewed on the web. */
+  kept: boolean;
 
-  constructor(status: number | null, reason?: string) {
+  constructor(status: number | null, reason?: string, kept = false) {
     super(status === null ? "No answer from the API" : `HTTP ${status}`);
     this.name = "ApiError";
     this.status = status;
     this.reason = reason;
+    this.kept = kept;
   }
 }
 
@@ -43,10 +46,12 @@ export interface ClientOptions {
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 function refusal(status: number, body: unknown) {
-  const message = (body as { message?: unknown } | undefined)?.message;
+  const { message, kept } =
+    (body as { message?: unknown; kept?: unknown } | undefined) ?? {};
   return new ApiError(
     status,
     typeof message === "string" ? message : undefined,
+    kept === true,
   );
 }
 

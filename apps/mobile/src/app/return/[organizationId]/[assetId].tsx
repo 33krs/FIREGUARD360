@@ -11,10 +11,11 @@ import { CopyFrom } from "../../../components/copy-notice.tsx";
 import { Choices, TextField } from "../../../components/fields.tsx";
 import { Recorded, useRecording } from "../../../components/recording.tsx";
 import { Button, Screen, styles } from "../../../components/ui.tsx";
-import { movementProblem } from "../../../session/messages.ts";
+import type { Outcome } from "../../../offline/sender.ts";
+import { movementProblem, outcomeSaid } from "../../../session/messages.ts";
 
 export default function Return() {
-  const { organizationId, assetId, send, read, retry } =
+  const { organizationId, assetId, record, read, retry } =
     useAssetRead(loadDestinations);
   if (!read || "problem" in read)
     return <NotRead problem={read?.problem} retry={retry} />;
@@ -24,7 +25,7 @@ export default function Return() {
         {...read.value}
         organizationId={organizationId}
         assetId={assetId}
-        record={(body) => recordMovement(send, organizationId, assetId, body)}
+        record={(body) => recordMovement(record, organizationId, assetId, body)}
       />
     </CopyFrom>
   );
@@ -40,7 +41,7 @@ function ReturnForm({
 }: Destinations & {
   organizationId: string;
   assetId: string;
-  record: (body: object) => Promise<unknown>;
+  record: (body: Record<string, unknown>) => Promise<Outcome>;
 }) {
   const [location, setLocation] = useState("kept");
   const [placeId, setPlaceId] = useState("");
@@ -53,7 +54,7 @@ function ReturnForm({
   if (done)
     return (
       <Recorded
-        said="Se registró la devolución."
+        said={outcomeSaid(done.result, () => "Se registró la devolución.")}
         organizationId={organizationId}
         assetId={assetId}
       />

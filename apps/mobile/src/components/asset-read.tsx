@@ -17,7 +17,7 @@ type Load<Value> = (
 ) => Promise<Value>;
 
 export function useAssetRead<Value>(load: Load<Value>) {
-  const { session, reading, send } = useSession();
+  const { session, reading, record, pending } = useSession();
   const { organizationId, assetId } = useLocalSearchParams<{
     organizationId: string;
     assetId: string;
@@ -61,7 +61,14 @@ export function useAssetRead<Value>(load: Load<Value>) {
     organizationId: organizationId ?? "",
     assetId: assetId ?? "",
     organization,
-    send,
+    record,
+    /** How many records of this asset are still to be sent. */
+    waiting: pending.filter(
+      (action) =>
+        action.status === "waiting" &&
+        action.organizationId === organizationId &&
+        action.assetId === assetId,
+    ).length,
     read,
     reload,
     retry() {

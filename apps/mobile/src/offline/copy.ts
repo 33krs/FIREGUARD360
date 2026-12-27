@@ -17,15 +17,17 @@ import {
   type SessionAnswer,
 } from "@fireguard/shared";
 import type { Reader } from "../api/client.ts";
+import {
+  actionOf,
+  actionsOf,
+  applied,
+  QUEUE_SCHEMA,
+  type Action,
+  type Outbox,
+} from "./queue.ts";
+import type { CopyStatements } from "./statements.ts";
 
 type Ask = <Value>(path: string, read: Reader<Value>) => Promise<Value>;
-
-/** The part of an `expo-sqlite` database the copy uses. */
-export interface CopyStatements {
-  runAsync(sql: string, params: string[]): Promise<unknown>;
-  getFirstAsync<Row>(sql: string, params: string[]): Promise<Row | null>;
-  getAllAsync<Row>(sql: string, params: string[]): Promise<Row[]>;
-}
 
 export interface CopyDatabase extends CopyStatements {
   execAsync(sql: string): Promise<void>;
@@ -48,17 +50,20 @@ export interface Copy {
   keepSession(session: SessionAnswer): Promise<void>;
   erase(): Promise<void>;
   /**
-   * Takes the copy of an organization anew, whole, or leaves the one there.
-   * Answers when the one there was taken.
+   * Takes the copy of an organization anew, whole, or leaves the one there and
+   * says it failed. Answers when the one there was taken.
    */
   take(
     accountId: string,
     organizationId: string,
     ask: Ask,
+    failed?: () => void,
   ): Promise<string | null>;
   takenAt(accountId: string, organizationId: string): Promise<string | null>;
   /** Undefined for an address the copy does not cover. */
   answer(accountId: string, path: string): Promise<Kept | undefined>;
+  /** What waits to be sent, which the copy shows done. */
+  outbox: Outbox;
 }
 
 /** For where there is nothing to keep a copy in. */
@@ -69,6 +74,16 @@ export const NO_COPY: Copy = {
   take: async () => null,
   takenAt: async () => null,
   answer: async () => undefined,
+  outbox: {
+    add: async () => {
+      throw new Error("There is nowhere to keep it");
+    },
+    all: async () => [],
+    settle: async () => {},
+    confirm: async () => {},
+    remove: async () => {},
+    discard: async () => {},
+  },
 };
 
 const SCHEMA = `
@@ -97,6 +112,8 @@ CREATE TABLE IF NOT EXISTS asset (
 `;
 const OF_AN_ORGANIZATION = ["copy", "answer", "asset"];
 
+const WAITING_SCHEMA = SCHEMA + QUEUE_SCHEMA;
+
 /** An asset as the copy route answers it. */
 interface CopiedAsset extends Asset {
   qrToken: string;
@@ -116,8 +133,8 @@ const readCopiedAssets = (body: unknown) =>
   listIn(body, "assets", isCopiedAsset);
 
 /** The asset as it is answered by itself. */
-function alone(body: string) {
-  const asset: Partial<CopiedAsset> = JSON.parse(body);
+function alone(copied: CopiedAsset) {
+  const asset: Partial<CopiedAsset> = { ...copied };
   delete asset.holder;
   delete asset.lastOperationId;
   return asset;
@@ -135,7 +152,7 @@ export function createCopy(
   let database: Promise<CopyDatabase> | null = null;
   const opened = () =>
     (database ??= open().then(async (db) => {
-      await db.execAsync(SCHEMA);
+      await db.execAsync(WAITING_SCHEMA);
       return db;
     })).catch((error: unknown) => {
       database = null;
@@ -210,23 +227,44 @@ export function createCopy(
     return row?.body;
   }
 
+  /** The asset with what waits to be sent of it already done. */
+  async function shownAsset(
+    db: CopyStatements,
+    accountId: string,
+    organizationId: string,
+    assetId: string,
+  ) {
+    const body = await assetBody(db, organizationId, assetId);
+    if (body === undefined) return undefined;
+    return (await actionsOf(db, accountId))
+      .filter(
+        (action) =>
+          action.status === "waiting" &&
+          action.organizationId === organizationId &&
+          action.assetId === assetId,
+      )
+      .reduce<CopiedAsset>(
+        (asset, action) => applied(asset, action),
+        JSON.parse(body),
+      );
+  }
+
   async function bodyAt(
     db: CopyStatements,
+    accountId: string,
     organizationId: string,
     path: string,
   ): Promise<{ body: unknown } | undefined> {
     const [, assetId, part] = ASSET.exec(path) ?? [];
     if (assetId) {
-      const body = await assetBody(db, organizationId, assetId);
-      if (body === undefined) return undefined;
+      const asset = await shownAsset(db, accountId, organizationId, assetId);
+      if (asset === undefined) return undefined;
       // The current value is worked out by the server, on its own day.
       if (part === "/valuation") return { body: undefined };
       // No history is kept: only who holds it, which is what the app reads.
       if (part === "/movements")
-        return {
-          body: { holder: JSON.parse(body).holder, movements: [] },
-        };
-      return { body: { asset: alone(body) } };
+        return { body: { holder: asset.holder, movements: [] } };
+      return { body: { asset: alone(asset) } };
     }
     const [, categoryId] = CARTS.exec(path) ?? [];
     if (categoryId) {
@@ -237,7 +275,7 @@ export function createCopy(
       );
       return {
         body: {
-          assets: rows.map(({ body }) => alone(body)),
+          assets: rows.map(({ body }) => alone(JSON.parse(body))),
           containers: [],
           nextCursor: null,
         },
@@ -250,7 +288,94 @@ export function createCopy(
     return row ? { body: JSON.parse(row.body) } : undefined;
   }
 
+  const save = (statements: CopyStatements, action: Action) =>
+    statements.runAsync("UPDATE queue SET body = ? WHERE operation_id = ?", [
+      JSON.stringify(action),
+      action.operationId,
+    ]);
+  const drop = (statements: CopyStatements, operationId: string) =>
+    statements.runAsync("DELETE FROM queue WHERE operation_id = ?", [
+      operationId,
+    ]);
+
+  const outbox: Outbox = {
+    add: (accountId, action, placed) =>
+      write(async (statements) => {
+        const waiting = (await actionsOf(statements, accountId)).filter(
+          ({ status }) => status === "waiting",
+        );
+        const body = await assetBody(
+          statements,
+          action.organizationId,
+          action.assetId,
+        );
+        const copied: CopiedAsset | undefined = body && JSON.parse(body);
+        // The one before it, or the last the copy knows of.
+        const before = waiting
+          .filter(
+            ({ assetId, kind }) =>
+              assetId === action.assetId && kind !== "inspection",
+          )
+          .at(-1);
+        const kept: Action = {
+          ...action,
+          doneAt: now(),
+          after:
+            action.kind === "inspection"
+              ? null
+              : (before?.operationId ?? copied?.lastOperationId ?? null),
+          asset: copied ? `${copied.code} ${copied.name}` : "",
+          status: "waiting",
+          refusal: null,
+        };
+        await statements.runAsync(
+          "INSERT INTO queue (operation_id, account_id, body) VALUES (?, ?, ?)",
+          [action.operationId, accountId, JSON.stringify(kept)],
+        );
+        placed(waiting.length > 0);
+      }),
+
+    all: (accountId) => inTurn((db) => actionsOf(db, accountId)),
+
+    settle: (operationId, status, refusal) =>
+      write(async (statements) => {
+        const action = await actionOf(statements, operationId);
+        if (action) await save(statements, { ...action, status, refusal });
+      }),
+
+    confirm: (operationId) =>
+      write(async (statements) => {
+        const action = await actionOf(statements, operationId);
+        if (!action) return;
+        const { organizationId, assetId } = action;
+        const body = await assetBody(statements, organizationId, assetId);
+        if (body !== undefined) {
+          const asset = applied<CopiedAsset>(JSON.parse(body), action);
+          await statements.runAsync(
+            "UPDATE asset SET state = ?, body = ? WHERE organization_id = ? AND id = ?",
+            [asset.state, JSON.stringify(asset), organizationId, assetId],
+          );
+          // A copy still being taken may have been asked for before this.
+          writtenBy.set(organizationId, ++takes);
+        }
+        await drop(statements, operationId);
+      }),
+
+    remove: (operationId) =>
+      write(async (statements) => {
+        await drop(statements, operationId);
+      }),
+
+    discard: (operationId) =>
+      write(async (statements) => {
+        const action = await actionOf(statements, operationId);
+        if (action && action.status !== "waiting")
+          await drop(statements, operationId);
+      }),
+  };
+
   return {
+    outbox,
     keptSession: () => inTurn((db) => sessionIn(db)),
 
     keepSession: ({ account, organizations }) =>
@@ -277,7 +402,7 @@ export function createCopy(
           await statements.runAsync(`DELETE FROM ${table}`, []);
       }),
 
-    async take(accountId, organizationId, ask) {
+    async take(accountId, organizationId, ask, failed) {
       const turn = ++takes;
       const base = `/organizations/${organizationId}`;
       try {
@@ -341,6 +466,7 @@ export function createCopy(
         });
       } catch {
         // Not all of it came, or it could not be written: the one there stays.
+        failed?.();
       }
       return takenAt(accountId, organizationId);
     },
@@ -369,7 +495,7 @@ export function createCopy(
         if (!organizationId) return undefined;
         const moment = await takenIn(db, accountId, organizationId);
         if (!moment) return undefined;
-        const found = await bodyAt(db, organizationId, rest);
+        const found = await bodyAt(db, accountId, organizationId, rest);
         return found && { takenAt: moment, ...found };
       }),
   };

@@ -13,7 +13,7 @@ import { Text } from "react-native";
 import { Button, Message, styles } from "./ui.tsx";
 
 export function useRecording<Result>(
-  record: (body: object) => Promise<Result>,
+  record: (body: Record<string, unknown>) => Promise<Result>,
   failed: (error: unknown) => void,
 ) {
   const [errors, setErrors] = useState<FieldErrors>({});

@@ -1,9 +1,14 @@
 import {
   INSPECTION_CONFLICTS,
   MOVEMENT_CONFLICTS,
+  lateReasonText,
+  type Inspection,
+  type Movement,
   type MovementKind,
 } from "@fireguard/shared";
 import { ApiError } from "../api/client.ts";
+import type { Action, ActionKind } from "../offline/queue.ts";
+import type { Outcome } from "../offline/sender.ts";
 
 export const UNREACHABLE =
   "No se pudo conectar con el servidor. Revise su conexión e inténtelo de nuevo.";
@@ -141,3 +146,56 @@ export const inspectionProblem = (error: unknown) =>
     conflicts: INSPECTION_CONFLICTS,
     changed: "el servidor la rechazó. Vuelva a la ficha e inténtelo de nuevo.",
   });
+
+export const ACTION_NAMES: Record<ActionKind, string> = {
+  assignment: "Asignación",
+  return: "Devolución",
+  inspection: "Inspección",
+};
+
+const records = (count: number) =>
+  count === 1 ? "1 registro" : `${count} registros`;
+
+export const unsentSaid = (count: number) => `${records(count)} sin enviar`;
+
+export const notAppliedSaid = (count: number) =>
+  count === 1
+    ? "1 registro no se aplicó"
+    : `${count} registros no se aplicaron`;
+
+/** What is said once a form is done with: recorded, or kept for later. */
+export function outcomeSaid(
+  outcome: Outcome,
+  recorded: (value: Movement | Inspection) => string,
+): string {
+  switch (outcome.status) {
+    case "sent":
+      return recorded(outcome.value);
+    case "waiting":
+      return "Quedó guardado en este teléfono. Se enviará cuando haya conexión con el servidor.";
+    case "review":
+      return "No se pudo aplicar y quedó para revisión en la web.";
+  }
+}
+
+/** Why something recorded on the phone was not applied. */
+export function actionProblem({
+  status,
+  refusal,
+}: Pick<Action, "status" | "refusal">): string {
+  if (!refusal) return "";
+  const reason = refusal.reason ?? "";
+  if (status === "review")
+    return `${lateReasonText(reason)} Quedó para revisión en la web.`;
+  if (reason === "too-old")
+    return "No se envió: pasaron más de 30 días sin poder enviarlo.";
+  const why =
+    refusal.status === 403
+      ? "Su cuenta no tiene permiso para registrarlo."
+      : refusal.status === 404
+        ? "Ya no existe en el servidor."
+        : refusal.status === 409
+          ? lateReasonText(reason)
+          : "El servidor no aceptó los datos.";
+  return `No se registró. ${why}`;
+}

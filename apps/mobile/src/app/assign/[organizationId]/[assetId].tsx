@@ -13,10 +13,11 @@ import { CopyFrom } from "../../../components/copy-notice.tsx";
 import { Choices, TextField } from "../../../components/fields.tsx";
 import { Recorded, useRecording } from "../../../components/recording.tsx";
 import { Button, Message, Screen, styles } from "../../../components/ui.tsx";
-import { movementProblem } from "../../../session/messages.ts";
+import type { Outcome } from "../../../offline/sender.ts";
+import { movementProblem, outcomeSaid } from "../../../session/messages.ts";
 
 export default function Assign() {
-  const { organizationId, assetId, send, read, retry } =
+  const { organizationId, assetId, record, read, retry } =
     useAssetRead(loadPeople);
   if (!read || "problem" in read)
     return <NotRead problem={read?.problem} retry={retry} />;
@@ -33,7 +34,7 @@ export default function Assign() {
         people={read.value}
         organizationId={organizationId}
         assetId={assetId}
-        record={(body) => recordMovement(send, organizationId, assetId, body)}
+        record={(body) => recordMovement(record, organizationId, assetId, body)}
       />
     </CopyFrom>
   );
@@ -48,7 +49,7 @@ function AssignForm({
   people: Person[];
   organizationId: string;
   assetId: string;
-  record: (body: object) => Promise<unknown>;
+  record: (body: Record<string, unknown>) => Promise<Outcome>;
 }) {
   const [search, setSearch] = useState("");
   const [personId, setPersonId] = useState("");
@@ -61,7 +62,7 @@ function AssignForm({
   if (done)
     return (
       <Recorded
-        said="Se registró la asignación."
+        said={outcomeSaid(done.result, () => "Se registró la asignación.")}
         organizationId={organizationId}
         assetId={assetId}
       />

@@ -1,223 +1,24 @@
 // Reading without signal: the copy the phone app keeps.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { after, test } = require("node:test");
-const { DatabaseSync } = require("node:sqlite");
-const { Response, setTimeout } = globalThis;
-
-const mobile = "../apps/mobile/src";
-const client = () => import(`${mobile}/api/client.ts`);
-const session = () => import(`${mobile}/session/session.ts`);
-const copies = () => import(`${mobile}/offline/copy.ts`);
-const sheet = () => import(`${mobile}/asset/sheet.ts`);
-const field = () => import(`${mobile}/asset/field.ts`);
-const label = () => import(`${mobile}/asset/label-code.ts`);
-
-const ORGANIZATION = "0190a1b2-0000-4000-8000-000000000001";
-const AXE = "0190a1b2-0000-4000-8000-000000000002";
-const CART = "0190a1b2-0000-4000-8000-000000000003";
-const MASK = "0190a1b2-0000-4000-8000-000000000004";
-const TOKEN = "abcdefghijklmnopqrstuQ";
-const BASE = `/organizations/${ORGANIZATION}`;
-const START = Date.parse("2026-12-27T13:00:00.000Z");
-
-const answerFor = (id) => ({
-  account: { id, email: `${id}@example.test` },
-  organizations: [
-    { id: ORGANIZATION, name: "Primera Compañía", role: "Operador" },
-  ],
-});
-const json = (status, body) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-
-const folder = fs.mkdtempSync(path.join(os.tmpdir(), "fireguard-copy-"));
-after(() => fs.rmSync(folder, { recursive: true, force: true }));
-let databases = 0;
-
-/**
- * A database with the part of `expo-sqlite` the copy uses, where a transaction
- * has a connection of its own, as on the phone.
- */
-function database() {
-  const file = path.join(folder, `${(databases += 1)}.db`);
-  const statements = (db) => ({
-    runAsync: async (sql, params) => {
-      db.prepare(sql).run(...params);
-    },
-    getFirstAsync: async (sql, params) =>
-      db.prepare(sql).get(...params) ?? null,
-    getAllAsync: async (sql, params) => db.prepare(sql).all(...params),
-  });
-  const main = new DatabaseSync(file);
-  return {
-    file,
-    ...statements(main),
-    execAsync: async (sql) => main.exec(sql),
-    async withExclusiveTransactionAsync(task) {
-      const own = new DatabaseSync(file);
-      try {
-        own.exec("BEGIN");
-        await task(statements(own));
-        own.exec("COMMIT");
-      } finally {
-        // Closing without a commit undoes what was written.
-        own.close();
-      }
-    },
-  };
-}
-
-const record = (id, changes) => ({
-  id,
-  code: "H-01",
-  name: "Hacha",
-  categoryId: "tools",
-  placeId: "shelf",
-  containerId: null,
-  state: "OPERATIVO",
-  brand: "Stihl",
-  model: null,
-  serialNumber: null,
-  acquisitionDate: "2026-01-15",
-  expiryDate: null,
-  cost: 45000,
-  usefulLifeMonths: 60,
-  residualValue: 0,
-  qrToken: `${id.slice(-1)}`.padStart(21, "x") + "Q",
-  ...changes,
-});
-const HELD = {
-  personId: "ana",
-  since: "2026-03-09T15:00:00.000Z",
-  dueOn: "2026-04-01",
-};
-const axe = record(AXE, {
-  containerId: CART,
-  placeId: null,
-  qrToken: TOKEN,
-});
-const cart = record(CART, {
-  code: "B-1",
-  name: "Carro 1",
-  categoryId: "trucks",
-});
-const mask = record(MASK, { code: "M-01", name: "Máscara" });
-const person = (id, name, active = true) => ({
-  id,
-  name,
-  rut: "11111111-1",
-  active,
-  userId: null,
-});
-const checklist = {
-  categoryId: "tools",
-  version: 2,
-  updatedAt: "2026-12-01T10:00:00.000Z",
-  items: [{ text: "Sin daños", critical: true }],
-};
-
-/** A server that can stop answering, and the phone that asks it. */
-function world() {
-  const state = {
-    down: false,
-    broken: false,
-    ended: false,
-    account: "account-1",
-    time: START,
-    token: "app.t",
-    asked: [],
-    /** Runs before an address is answered. */
-    before: async () => {},
-    answers: {
-      [`${BASE}/offline/assets`]: {
-        assets: [
-          { ...axe, holder: HELD, lastOperationId: "op-1" },
-          { ...cart, holder: null, lastOperationId: null },
-          { ...mask, holder: null, lastOperationId: null },
-        ],
-      },
-      [`${BASE}/categories`]: {
-        categories: [
-          { id: "tools", group: "MaterialMenor", name: "Hachas" },
-          { id: "trucks", group: "MaterialMayor", name: "Carros" },
-        ],
-      },
-      [`${BASE}/places`]: {
-        places: [{ id: "shelf", parentId: null, name: "Estante 3" }],
-      },
-      [`${BASE}/people`]: {
-        people: [person("ana", "Ana Soto"), person("luis", "Luis Paz", false)],
-      },
-      [`${BASE}/maintenance/checklists/tools`]: { checklist },
-      [`${BASE}/maintenance/checklists/trucks`]: { checklist: null },
-      [`${BASE}/assets/${AXE}`]: { asset: axe },
-      [`${BASE}/assets/${CART}`]: { asset: cart },
-      [`${BASE}/assets/${AXE}/movements`]: { holder: HELD, movements: [] },
-      [`${BASE}/assets/${AXE}/valuation`]: {
-        valuation: { currentValue: 36000 },
-      },
-      [`/qr/${TOKEN}`]: { organizationId: ORGANIZATION, assetId: AXE },
-    },
-  };
-  const fetcher = async (url) => {
-    const path = url.slice("http://server.test/api/v1".length);
-    state.asked.push(path);
-    await state.before(path);
-    if (state.down) throw new TypeError("Network request failed");
-    if (state.broken) return json(502, {});
-    if (path === "/login/token") return json(200, { token: "app.t" });
-    if (state.ended) return json(403, {});
-    if (path === "/session") {
-      const answer = answerFor(state.account);
-      return json(200, {
-        ...answer,
-        organizations: state.organizations ?? answer.organizations,
-      });
-    }
-    if (path === "/logout") return json(200, {});
-    const body = state.answers[path];
-    return body === undefined ? json(404, {}) : json(200, body);
-  };
-  const store = {
-    read: async () => {
-      if (state.locked) throw new Error("The keychain is locked");
-      return state.token;
-    },
-    save: async (token) => {
-      state.token = token;
-    },
-    clear: async () => {
-      state.token = null;
-    },
-  };
-  return { state, fetcher, store };
-}
-
-/** A phone, with what it keeps from one opening of the app to the next. */
-async function phone() {
-  const { createClient } = await client();
-  const { createSessionController } = await session();
-  const { createCopy } = await copies();
-  const { state, fetcher, store } = world();
-  const db = database();
-  const now = () => state.time;
-  const copy = createCopy(async () => db, now);
-  const open = async () => {
-    const sessions = createSessionController(
-      createClient("http://server.test", { fetcher }),
-      store,
-      { copy, now },
-    );
-    await sessions.open();
-    return sessions;
-  };
-  return { state, copy, open, file: db.file };
-}
+const { test } = require("node:test");
+const {
+  sheet,
+  field,
+  label,
+  ORGANIZATION,
+  AXE,
+  CART,
+  MASK,
+  TOKEN,
+  BASE,
+  START,
+  answerFor,
+  axe,
+  checklist,
+  phone,
+} = require("../scripts/fixtures/mobile-phone.cjs");
+const { setTimeout } = globalThis;
 
 const taken = new Date(START).toISOString();
 const rows = (read) =>
@@ -409,10 +210,14 @@ test("what was recorded is in the copy without opening anything again", async ()
   const { state, open, copy } = await phone();
   const sessions = await open();
   await sessions.takeCopy(ORGANIZATION);
-  const moves = `${BASE}/assets/${MASK}/movements`;
-  state.answers[moves] = { done: true };
   state.time += 60_000;
-  await sessions.send(moves, {}, (body) => body);
+  await sessions.record({
+    operationId: "op-new",
+    organizationId: ORGANIZATION,
+    assetId: MASK,
+    kind: "assignment",
+    body: { operationId: "op-new", kind: "assignment", personId: "ana" },
+  });
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(
     await copy.takenAt("account-1", ORGANIZATION),
@@ -493,9 +298,7 @@ test("a server that has answered since is asked again at once", async () => {
   state.down = true;
   await loadSheet(sessions.ask, ORGANIZATION, AXE, "Operador");
   state.down = false;
-  const moves = `${BASE}/assets/${MASK}/movements`;
-  state.answers[moves] = { done: true };
-  await sessions.send(moves, {}, (body) => body);
+  await sessions.takeCopy(ORGANIZATION);
   const reading = sessions.reading();
   await loadSheet(reading.ask, ORGANIZATION, AXE, "Operador");
   assert.equal(reading.from(), null);

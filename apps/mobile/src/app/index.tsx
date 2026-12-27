@@ -1,5 +1,7 @@
 import { Redirect, router, type Href } from "expo-router";
 import { Text } from "react-native";
+import { PendingSummary } from "../components/pending-summary.tsx";
+import { SignOut } from "../components/sign-out.tsx";
 import { Button, Screen, styles } from "../components/ui.tsx";
 import { useSession } from "../session/session-context.tsx";
 
@@ -10,7 +12,7 @@ const organizationScreen = (organizationId: string): Href => ({
 
 /** Which organization to work in; with only one there is nothing to choose. */
 export default function Organizations() {
-  const { session, signOut } = useSession();
+  const { session } = useSession();
   if (session?.status !== "signed-in") return null;
   const { organizations } = session;
   const [first] = organizations;
@@ -32,7 +34,8 @@ export default function Organizations() {
           title={organization.name}
         />
       ))}
-      <Button title="Cerrar sesión" onPress={signOut} />
+      <PendingSummary />
+      <SignOut />
     </Screen>
   );
 }

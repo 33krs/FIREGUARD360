@@ -22,16 +22,18 @@ import {
   colors,
   styles,
 } from "../../../components/ui.tsx";
-import { inspectionProblem } from "../../../session/messages.ts";
+import type { Outcome } from "../../../offline/sender.ts";
+import { inspectionProblem, outcomeSaid } from "../../../session/messages.ts";
 
 const ANSWERS: Answer[] = ["CUMPLE", "NO_CUMPLE", "NO_APLICA"];
 
 export default function Inspect() {
-  const { organizationId, assetId, send, read, retry, reload } =
+  const { organizationId, assetId, record, read, retry, reload } =
     useAssetRead(loadChecklist);
   if (!read || "problem" in read)
     return <NotRead problem={read?.problem} retry={retry} />;
-  if (read.value === null)
+  const checklist = read.value;
+  if (checklist === null)
     return (
       <Message>
         La categoría de este activo no tiene pauta de inspección, así que no se
@@ -41,11 +43,13 @@ export default function Inspect() {
   return (
     <CopyFrom value={read.from}>
       <InspectionForm
-        checklist={read.value}
+        checklist={checklist}
         organizationId={organizationId}
         assetId={assetId}
         reload={reload}
-        record={(body) => recordInspection(send, organizationId, body)}
+        record={(body) =>
+          recordInspection(record, organizationId, assetId, body, checklist)
+        }
       />
     </CopyFrom>
   );
@@ -62,7 +66,7 @@ function InspectionForm({
   organizationId: string;
   assetId: string;
   reload: () => void;
-  record: (body: object) => Promise<Inspection>;
+  record: (body: Record<string, unknown>) => Promise<Outcome>;
 }) {
   // Kept by version: a new checklist starts the answers again.
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -78,7 +82,9 @@ function InspectionForm({
   if (done)
     return (
       <Recorded
-        said={inspectionSaid(done.result)}
+        said={outcomeSaid(done.result, (value) =>
+          inspectionSaid(value as Inspection),
+        )}
         organizationId={organizationId}
         assetId={assetId}
       />
