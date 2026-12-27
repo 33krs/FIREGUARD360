@@ -383,7 +383,7 @@ export function createSessionController(
       await refresh();
       // What waited behind it can go now.
       void sender.send();
-      // The server may have recorded one it failed on.
+      // It may have recorded one whose answer could not be read.
       if (stuck) void takeCopy(stuck.organizationId);
     },
     takeCopy,
