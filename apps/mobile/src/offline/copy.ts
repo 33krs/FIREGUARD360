@@ -9,6 +9,7 @@ import {
   listIn,
   readCategories,
   readChecklistOf,
+  readAlerts,
   readAsset,
   readHistory,
   readPeople,
@@ -461,11 +462,14 @@ export function createCopy(
       const turn = ++takes;
       const base = `/organizations/${organizationId}`;
       try {
-        const [assets, categories, places, people] = await Promise.all([
+        const [assets, categories, places, people, alerts] = await Promise.all([
           ask(`${base}/offline/assets`, readCopiedAssets),
           ask(`${base}/categories`, readCategories),
           ask(`${base}/places`, readPlaces),
           ask(`${base}/people`, readPeople),
+          // Nothing recorded depends on the warnings: without them the rest of
+          // the copy is still taken.
+          ask(`${base}/alerts`, readAlerts).catch(() => null),
         ]);
         const checklists = await Promise.all(
           categories.map(async ({ id }) => ({
@@ -482,6 +486,7 @@ export function createCopy(
           { path: `${base}/categories`, body: { categories } },
           { path: `${base}/places`, body: { places } },
           { path: `${base}/people`, body: { people } },
+          ...(alerts ? [{ path: `${base}/alerts`, body: { alerts } }] : []),
           ...checklists,
         ];
         const moment = new Date(now()).toISOString();

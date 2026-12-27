@@ -138,6 +138,8 @@ async function addAssets(password, file) {
     name: "Pitón de demostración",
     categoryId: await category("MaterialMenor", "Pitones de demostración"),
     containerId: cart,
+    // Past, for the warnings to show one.
+    expiryDate: "2025-06-30",
   });
   const sets = await category("EppEra", "ERA de demostración");
   const breathing = await asset({

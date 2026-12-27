@@ -56,6 +56,16 @@ export default function Organization() {
       )}
       <PendingSummary />
       <Button title="Escanear código QR" onPress={() => router.push("/scan")} />
+      <Button
+        title="Avisos"
+        onPress={() =>
+          router.push({
+            pathname: "/alerts/[organizationId]",
+            params: { organizationId },
+          })
+        }
+        quiet
+      />
       <SignOut quiet />
     </Screen>
   );

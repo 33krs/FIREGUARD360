@@ -40,6 +40,10 @@ function Screens() {
         <Stack.Screen name="organizations/[organizationId]" />
         <Stack.Screen name="scan" options={{ title: "Escanear etiqueta" }} />
         <Stack.Screen
+          name="alerts/[organizationId]"
+          options={{ title: "Avisos" }}
+        />
+        <Stack.Screen
           name="pending"
           options={{ title: "Registros del teléfono" }}
         />
