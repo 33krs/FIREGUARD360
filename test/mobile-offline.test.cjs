@@ -184,7 +184,10 @@ function world() {
     return body === undefined ? json(404, {}) : json(200, body);
   };
   const store = {
-    read: async () => state.token,
+    read: async () => {
+      if (state.locked) throw new Error("The keychain is locked");
+      return state.token;
+    },
     save: async (token) => {
       state.token = token;
     },
@@ -538,4 +541,53 @@ test("opening without a token leaves no copy", async () => {
   assert.equal((await open()).current().status, "signed-out");
   assert.equal(await copy.takenAt("account-1", ORGANIZATION), null);
   assert.equal(await copy.keptSession(), null);
+});
+
+test("a refusal that arrives after signing out does not undo signing in", async () => {
+  const { state, open } = await phone();
+  const sessions = await open();
+  const hold = () => {
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    return { held, release };
+  };
+  const copying = hold();
+  const signing = hold();
+  delete state.answers[`${BASE}/offline/assets`];
+  state.before = async (path) => {
+    if (path === `${BASE}/offline/assets`) await copying.held;
+    if (path === "/login/token") await signing.held;
+  };
+  const taking = sessions.takeCopy(ORGANIZATION);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await sessions.signOut();
+  const signed = sessions.signIn("a@example.test", "secret");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  copying.release();
+  await taking;
+  signing.release();
+  await signed;
+  assert.equal(sessions.current().status, "signed-in");
+});
+
+test("any read that finds the person gone drops the copy", async () => {
+  const { openLabel } = await label();
+  const { state, open, copy } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  state.organizations = [];
+  delete state.answers[`/qr/${TOKEN}`];
+  await openLabel(sessions.ask, `https://x.test/q/${TOKEN}`);
+  assert.equal(await copy.takenAt("account-1", ORGANIZATION), null);
+});
+
+test("a keychain that does not answer does not cost the copy", async () => {
+  const { state, open, copy } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  state.locked = true;
+  assert.equal((await open()).current().status, "signed-out");
+  assert.equal(await copy.takenAt("account-1", ORGANIZATION), taken);
 });

@@ -130,6 +130,7 @@ export function createSessionController(
   async function settle(operation: () => Promise<AppSession>, orKept = true) {
     const turn = ++asked;
     let next = await operation();
+    if (next === session) return;
     if (next.status === "unreachable" && orKept) {
       const kept = await copy.keptSession().catch(() => null);
       if (kept) {
@@ -140,14 +141,27 @@ export function createSessionController(
     else if (next.status === "signed-in") {
       unanswered = null;
       await copy.keepSession(next).catch(failed);
-    } else if (next.status === "signed-out") await copy.erase().catch(failed);
+    } else if (next.status === "signed-out") {
+      // A keychain that did not answer may answer next time: the copy stays.
+      const gone =
+        next.ended ||
+        (await store.read().then(
+          (token) => !token,
+          () => false,
+        ));
+      if (gone && turn === asked) await copy.erase().catch(failed);
+    }
     if (turn === asked) show(next);
   }
   // Several questions may be refused at once. One check answers for all: a
   // second one would find the token already forgotten, and say nothing ended.
   let checking: Promise<void> | null = null;
   const checkAgain = () =>
-    (checking ??= settle(() => restoreSession(api, store)).finally(() => {
+    (checking ??= settle(async () => {
+      const next = await restoreSession(api, store);
+      // Not answered, it tells nothing: what is shown stays.
+      return next.status === "unreachable" ? (session ?? next) : next;
+    }).finally(() => {
       checking = null;
     }));
 
@@ -163,9 +177,11 @@ export function createSessionController(
       // A refusal is an answer too.
       if (token && error instanceof ApiError && error.status !== null)
         unanswered = null;
-      // Refused, perhaps because the session ended: that is then shown.
-      const refused = error instanceof ApiError && error.status === 403;
-      if (refused && session?.status === "signed-in") await checkAgain();
+      // Refused because the session ended, or not found as one who is no longer
+      // a member is answered: the session says if so, and what may be kept.
+      const status = error instanceof ApiError ? error.status : null;
+      if ((status === 403 || status === 404) && session?.status === "signed-in")
+        await checkAgain();
       throw error;
     }
   }
@@ -179,10 +195,8 @@ export function createSessionController(
         try {
           return await askServer(path, read);
         } catch (error) {
-          const status = error instanceof ApiError ? error.status : 0;
-          if (status === null) unanswered = now();
-          // What one who is no longer a member gets: the session says so.
-          else if (status === 404) await checkAgain();
+          if (error instanceof ApiError && error.status === null)
+            unanswered = now();
           throw error;
         }
       })
