@@ -161,6 +161,9 @@ importers:
       expo-secure-store:
         specifier: 58.0.4
         version: 58.0.4(expo@58.1.5)
+      expo-sqlite:
+        specifier: 58.0.20
+        version: 58.0.20(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
       expo-status-bar:
         specifier: 58.0.6
         version: 58.0.6(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
@@ -4005,6 +4008,12 @@ packages:
         integrity: sha512-htCUDlxyyCLMgaM3xXg0C0LW2xqfuQ6p05pCEIsXuyQ+a1koYKTuBMzRNwmybfLgvJDMd0r1LTn4+E0Ti6C2AA==,
       }
 
+  await-lock@2.2.2:
+    resolution:
+      {
+        integrity: sha512-aDczADvlvTGajTDjcjpJMqRkOF6Qdz3YbPZm/PyW6tKPkx2hlYBzxMhEywM/tU72HrVZjgl5VCdRuMlA7pZ8Gw==,
+      }
+
   aws-ssl-profiles@1.1.2:
     resolution:
       {
@@ -5376,6 +5385,16 @@ packages:
         integrity: sha512-scpiqNAaRtWYfLIgRPECPg5qsclbLZrdGyVCZH7yFZPZBA1jEwxswyOqo6cNUlr0kfjL/4RpENldrvxYqvrJIg==,
       }
     engines: { node: ^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0 }
+
+  expo-sqlite@58.0.20:
+    resolution:
+      {
+        integrity: sha512-78ERmsx81Ckxk+RWbjQp/01u0zdeFMZwwvOjDzcRZL3qp4kksD5cYMUzxk1czZZtiPo7e8NEfrl7weLNpwqvLQ==,
+      }
+    peerDependencies:
+      expo: "*"
+      react: "*"
+      react-native: "*"
 
   expo-status-bar@58.0.6:
     resolution:
@@ -11677,6 +11696,8 @@ snapshots:
 
   async@3.2.6: {}
 
+  await-lock@2.2.2: {}
+
   aws-ssl-profiles@1.1.2: {}
 
   b4a@1.9.0: {}
@@ -12544,6 +12565,13 @@ snapshots:
       expo: 58.1.5(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.1.2)(react-dom@19.3.1(react@19.3.0))(react-native-worklets@0.15.0(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(metro-runtime@0.88.2)(metro@0.88.2)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
 
   expo-server@58.1.2: {}
+
+  expo-sqlite@58.0.20(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0):
+    dependencies:
+      await-lock: 2.2.2
+      expo: 58.1.5(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.1.2)(react-dom@19.3.1(react@19.3.0))(react-native-worklets@0.15.0(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(metro-runtime@0.88.2)(metro@0.88.2)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      react: 19.3.0
+      react-native: 0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0)
 
   expo-status-bar@58.0.6(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0):
     dependencies:

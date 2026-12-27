@@ -12,6 +12,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { ApiError } from "../../../api/client.ts";
 import { loadChecklist, recordInspection } from "../../../asset/field.ts";
 import { NotRead, useAssetRead } from "../../../components/asset-read.tsx";
+import { CopyFrom } from "../../../components/copy-notice.tsx";
 import { Choices, TextField } from "../../../components/fields.tsx";
 import { Recorded, useRecording } from "../../../components/recording.tsx";
 import {
@@ -38,13 +39,15 @@ export default function Inspect() {
       </Message>
     );
   return (
-    <InspectionForm
-      checklist={read.value}
-      organizationId={organizationId}
-      assetId={assetId}
-      reload={reload}
-      record={(body) => recordInspection(send, organizationId, body)}
-    />
+    <CopyFrom value={read.from}>
+      <InspectionForm
+        checklist={read.value}
+        organizationId={organizationId}
+        assetId={assetId}
+        reload={reload}
+        record={(body) => recordInspection(send, organizationId, body)}
+      />
+    </CopyFrom>
   );
 }
 

@@ -6,6 +6,9 @@
     "scheme": "fireguard360",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "android": {
+      "allowBackup": false
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store",

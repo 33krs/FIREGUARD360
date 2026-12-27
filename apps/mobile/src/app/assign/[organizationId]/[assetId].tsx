@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Text } from "react-native";
 import { loadPeople, recordMovement, typedDay } from "../../../asset/field.ts";
 import { NotRead, useAssetRead } from "../../../components/asset-read.tsx";
+import { CopyFrom } from "../../../components/copy-notice.tsx";
 import { Choices, TextField } from "../../../components/fields.tsx";
 import { Recorded, useRecording } from "../../../components/recording.tsx";
 import { Button, Message, Screen, styles } from "../../../components/ui.tsx";
@@ -27,12 +28,14 @@ export default function Assign() {
       </Message>
     );
   return (
-    <AssignForm
-      people={read.value}
-      organizationId={organizationId}
-      assetId={assetId}
-      record={(body) => recordMovement(send, organizationId, assetId, body)}
-    />
+    <CopyFrom value={read.from}>
+      <AssignForm
+        people={read.value}
+        organizationId={organizationId}
+        assetId={assetId}
+        record={(body) => recordMovement(send, organizationId, assetId, body)}
+      />
+    </CopyFrom>
   );
 }
 

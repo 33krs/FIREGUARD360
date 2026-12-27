@@ -14,6 +14,7 @@ export {
   readAsset,
   readAssetLabels,
   readAssetPlacement,
+  readAssetsWithTokens,
   type AssetLocation,
   type AssetPlacement,
   type AssetToExport,

@@ -7,14 +7,10 @@ import {
   View,
   type TextStyle,
 } from "react-native";
+import { colors } from "./colors.ts";
+import { CopyNotice } from "./copy-notice.tsx";
 
-export const colors = {
-  accent: "#b91c1c",
-  border: "#d4d4d8",
-  muted: "#52525b",
-  surface: "#ffffff",
-  text: "#18181b",
-};
+export { colors };
 
 /** A screen's content, scrollable and clear of the header and the keyboard. */
 export function Screen({ children }: { children: ReactNode }) {
@@ -25,6 +21,7 @@ export function Screen({ children }: { children: ReactNode }) {
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
     >
+      <CopyNotice />
       {children}
     </ScrollView>
   );

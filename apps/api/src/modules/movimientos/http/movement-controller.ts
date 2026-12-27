@@ -48,6 +48,7 @@ import {
   InvalidMovement,
   listHoldings,
   listMovements,
+  listOfflineAssets,
   MovementRefused,
   OperationReused,
   recordMovement,
@@ -172,6 +173,25 @@ export class MovementController {
     } catch (error) {
       throw refusal(error);
     }
+  }
+}
+
+@Controller("api/v1/organizations/:organizationId/offline/assets")
+export class OfflineController {
+  constructor(@Inject("LOGIN_DATABASE") private readonly db: PrismaClient) {}
+
+  /**
+   * Every asset with what the app needs to show it without signal. Each of
+   * those is already answered, one asset at a time, to who may read.
+   */
+  @Get()
+  @RequirePermission("read")
+  // It carries the QR tokens, which can be replaced at any time.
+  @Header("Cache-Control", "no-store")
+  async list(@Req() request: OrganizationRequest) {
+    return {
+      assets: await listOfflineAssets(this.db, organization(request)),
+    };
   }
 }
 

@@ -1,5 +1,9 @@
 import type { SessionAnswer } from "@fireguard/shared";
 import { ApiError, type Client, type Reader } from "../api/client.ts";
+import { NO_COPY, type Copy } from "../offline/copy.ts";
+
+/** A server that did not answer is not waited for again this soon. */
+const UNANSWERED_MS = 30_000;
 
 /** Where the token is kept between openings of the app. */
 export interface TokenStore {
@@ -73,6 +77,13 @@ export type Send = <Value>(
   read: Reader<Value>,
 ) => Promise<Value>;
 
+/** The reads of one screen. */
+export interface Reading {
+  ask: Ask;
+  /** When the copy that answered any of them was taken; null if none did. */
+  from(): string | null;
+}
+
 /** What the screens show, and the only way to change it. */
 export interface SessionController {
   /** Null while the kept token is being checked. */
@@ -82,13 +93,26 @@ export interface SessionController {
   open(): Promise<void>;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
+  /** Asks the server, and the copy kept on the phone when it does not answer. */
   ask: Ask;
+  reading(): Reading;
   send: Send;
+  /**
+   * Takes the copy of an organization anew, to read it without signal. Answers
+   * when the one kept was taken.
+   */
+  takeCopy(organizationId: string): Promise<string | null>;
+}
+
+export interface SessionOptions {
+  copy?: Copy;
+  now?: () => number;
 }
 
 export function createSessionController(
   api: Client,
   store: TokenStore,
+  { copy = NO_COPY, now = Date.now }: SessionOptions = {},
 ): SessionController {
   let session: AppSession | null = null;
   let asked = 0;
@@ -97,32 +121,133 @@ export function createSessionController(
     session = next;
     for (const listener of listeners) listener();
   };
+  // When the server last gave no answer, unless it has answered since.
+  let unanswered: number | null = null;
+  // Whether what is shown is the kept session, which the server has not said yet.
+  let fromKept = false;
+  // The copy is a help: the session goes on without it if the phone fails.
+  const failed = () => {};
   // What comes out is shown only if nothing else was asked for meanwhile: a
   // late answer must not undo what the person did since.
-  async function settle(operation: () => Promise<AppSession>) {
+  async function settle(operation: () => Promise<AppSession>, orKept = true) {
     const turn = ++asked;
-    const next = await operation();
+    let next = await operation();
+    if (next === session) return;
+    if (next.status === "unreachable" && orKept) {
+      const kept = await copy.keptSession().catch(() => null);
+      if (kept) {
+        unanswered = now();
+        fromKept = true;
+        next = { status: "signed-in", ...kept };
+      }
+    } else if (turn !== asked) return;
+    else if (next.status === "signed-in") {
+      unanswered = null;
+      fromKept = false;
+      await copy.keepSession(next).catch(failed);
+    } else if (next.status === "signed-out") {
+      // A keychain that did not answer may answer next time: the copy stays.
+      const gone =
+        next.ended ||
+        (await store.read().then(
+          (token) => !token,
+          () => false,
+        ));
+      if (gone && turn === asked) await copy.erase().catch(failed);
+    }
     if (turn === asked) show(next);
   }
   // Several questions may be refused at once. One check answers for all: a
   // second one would find the token already forgotten, and say nothing ended.
   let checking: Promise<void> | null = null;
   const checkAgain = () =>
-    (checking ??= settle(() => restoreSession(api, store)).finally(() => {
+    (checking ??= settle(async () => {
+      const next = await restoreSession(api, store);
+      // Not answered, it tells nothing: what is shown stays.
+      return next.status === "unreachable" ? (session ?? next) : next;
+    }).finally(() => {
       checking = null;
     }));
+
+  // The server answers: it is asked for the session if it has not said it yet.
+  function answered() {
+    unanswered = null;
+    if (fromKept) void checkAgain();
+  }
 
   async function withToken<Value>(run: (token: string) => Promise<Value>) {
     const token = await store.read().catch(() => null);
     try {
       // No token is no session: the server would refuse.
       if (!token) throw new ApiError(403);
-      return await run(token);
+      const value = await run(token);
+      answered();
+      return value;
     } catch (error) {
-      // Refused, perhaps because the session ended: that is then shown.
-      const refused = error instanceof ApiError && error.status === 403;
-      if (refused && session?.status === "signed-in") await checkAgain();
+      // A refusal is an answer too.
+      if (token && error instanceof ApiError && error.status !== null)
+        answered();
+      // Refused because the session ended, or not found as one who is no longer
+      // a member is answered: the session says if so, and what may be kept.
+      const status = error instanceof ApiError ? error.status : null;
+      if ((status === 403 || status === 404) && session?.status === "signed-in")
+        await checkAgain();
       throw error;
+    }
+  }
+
+  const askServer = <Value>(path: string, read: Reader<Value>) =>
+    withToken((token) => api.get(token, path, read));
+  const takeCopy = async (organizationId: string) => {
+    if (session?.status !== "signed-in") return null;
+    return copy
+      .take(session.account.id, organizationId, async (path, read) => {
+        try {
+          return await askServer(path, read);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === null)
+            unanswered = now();
+          throw error;
+        }
+      })
+      .catch(() => null);
+  };
+
+  /** Asks the server; without an answer, what the copy says. */
+  async function answer<Value>(
+    path: string,
+    read: Reader<Value>,
+    copied: (takenAt: string) => void,
+  ): Promise<Value> {
+    const fromCopy = async () => {
+      if (session?.status !== "signed-in") return undefined;
+      return copy.answer(session.account.id, path).catch(() => undefined);
+    };
+    const taken = (kept: { takenAt: string; body: unknown }) => {
+      const value = read(kept.body);
+      if (value !== undefined) copied(kept.takenAt);
+      return value;
+    };
+    if (unanswered !== null && now() - unanswered < UNANSWERED_MS) {
+      const kept = await fromCopy();
+      if (kept) {
+        const value = taken(kept);
+        // Covered and not there: the copy never keeps it.
+        if (value === undefined) throw new ApiError(null);
+        return value;
+      }
+    }
+    try {
+      return await askServer(path, read);
+    } catch (error) {
+      // No answer at all, or only that the server could not give one.
+      const status = error instanceof ApiError ? error.status : 0;
+      if (status !== null && status < 500) throw error;
+      if (status === null) unanswered = now();
+      const kept = await fromCopy();
+      const value = kept && taken(kept);
+      if (value === undefined) throw error;
+      return value;
     }
   }
 
@@ -139,17 +264,39 @@ export function createSessionController(
       return settle(() => restoreSession(api, store));
     },
     signIn: (email, password) =>
-      settle(() => startSession(api, store, email, password)),
+      settle(async () => {
+        // What another session left must not open under this one.
+        await copy.erase().catch(failed);
+        return startSession(api, store, email, password);
+      }, false),
     // The screen leaves first, so nothing is left to press while the phone
     // forgets the token.
     async signOut() {
       asked++;
       show(SIGNED_OUT);
-      await endSession(api, store);
+      await Promise.all([endSession(api, store), copy.erase().catch(failed)]);
     },
     ask: <Value>(path: string, read: Reader<Value>) =>
-      withToken((token) => api.get(token, path, read)),
-    send: <Value>(path: string, body: object, read: Reader<Value>) =>
-      withToken((token) => api.post(token, path, body, read)),
+      answer(path, read, () => {}),
+    reading() {
+      let from: string | null = null;
+      return {
+        ask: <Value>(path: string, read: Reader<Value>) =>
+          answer(path, read, (takenAt) => {
+            from = takenAt;
+          }),
+        from: () => from,
+      };
+    },
+    async send<Value>(path: string, body: object, read: Reader<Value>) {
+      const value = await withToken((token) =>
+        api.post(token, path, body, read),
+      );
+      // What was just recorded changed what the copy says.
+      const [, organizationId] = /^\/organizations\/([^/]+)\//.exec(path) ?? [];
+      if (organizationId) void takeCopy(organizationId);
+      return value;
+    },
+    takeCopy,
   };
 }

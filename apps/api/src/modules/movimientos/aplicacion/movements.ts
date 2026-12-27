@@ -14,6 +14,7 @@ import {
   moveAsset,
   readAssetLabels,
   readAssetPlacement,
+  readAssetsWithTokens,
   type AssetPlacement,
 } from "../../inventario";
 import {
@@ -569,6 +570,61 @@ export interface Holding {
   name: string;
   since: string;
   dueOn: string | null;
+}
+
+/**
+ * Every asset with what the app keeps of it to show it without signal: what
+ * reading it and its history would say, all read at one instant. The caller
+ * must authorize first.
+ */
+export async function listOfflineAssets(
+  db: PrismaClient,
+  organizationId: string,
+) {
+  return inOrganization(
+    db,
+    organizationId,
+    async (tx) => {
+      const assets = await readAssetsWithTokens(tx, organizationId);
+      const open = await tx.assignment.findMany({
+        where: { closedById: null },
+        select: {
+          assetId: true,
+          personId: true,
+          openedById: true,
+          dueOn: true,
+        },
+      });
+      const opened = await tx.movement.findMany({
+        where: { id: { in: open.map(({ openedById }) => openedById) } },
+        select: { id: true, createdAt: true, occurredAt: true },
+      });
+      // The last of each asset, in the order its history has.
+      const last = await tx.movement.findMany({
+        distinct: ["assetId"],
+        orderBy: [{ assetId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+        select: { assetId: true, operationId: true },
+      });
+      const since = new Map(opened.map((row) => [row.id, happenedAt(row)]));
+      const holders = new Map(
+        open.flatMap(({ assetId, personId, openedById, dueOn }) => {
+          const at = since.get(openedById);
+          return at
+            ? [[assetId, { personId, since: at, dueOn: day(dueOn) }] as const]
+            : [];
+        }),
+      );
+      const operations = new Map(
+        last.map(({ assetId, operationId }) => [assetId, operationId]),
+      );
+      return assets.map((asset) => ({
+        ...asset,
+        holder: holders.get(asset.id) ?? null,
+        lastOperationId: operations.get(asset.id) ?? null,
+      }));
+    },
+    { isolationLevel: "RepeatableRead", ...WAIT_LIMITS },
+  );
 }
 
 /**
