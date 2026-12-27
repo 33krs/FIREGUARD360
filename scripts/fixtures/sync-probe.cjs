@@ -450,6 +450,46 @@ const dayAgo = (days) =>
         );
         assert.equal(unsaid.status, 400, JSON.stringify(items));
       }
+
+      // A return that is refused is kept with where it was to go.
+      const pump = await newAsset("SYNC-8");
+      await make("POST", movementsOf(pump), handover());
+      const [held] = (await read(movementsOf(pump))).movements;
+      for (const [status, changes] of [
+        [409, { after: null, placeId: place.id, note: "Al cuartel" }],
+        [404, { after: held.operationId, placeId: randomUUID() }],
+        [409, { after: held.operationId, containerId: mask.id }],
+      ]) {
+        const lost = await send(
+          movementsOf(pump),
+          takenBack({ secondsAgo: 60, ...changes }),
+        );
+        assert.equal(lost.status, status);
+        assert.equal((await lost.json()).kept, true);
+      }
+      const returns = (await open()).filter(
+        ({ asset }) => asset.code === "SYNC-8",
+      );
+      assert.deepEqual(
+        returns.map(({ kind, reason }) => [kind, reason]),
+        [
+          ["return", "The asset has moved since"],
+          ["return", "The place was not found"],
+          [
+            "return",
+            "The asset cannot hold others: a cart is a Material Mayor asset in a place, not retired nor deleted",
+          ],
+        ],
+      );
+      assert.deepEqual(returns[0].asked, {
+        person: null,
+        destination: "Cuartel",
+        dueOn: null,
+        note: "Al cuartel",
+        results: null,
+      });
+      // None of them took it back.
+      assert.equal((await read(movementsOf(pump))).movements.length, 1);
     });
     process.exitCode = 0;
   } finally {

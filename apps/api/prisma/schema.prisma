@@ -444,13 +444,6 @@ enum InspectionOutcome {
   REPROBADA
 }
 
-/// An inspection of an asset, kept for good: the database rejects changes and
-/// removals, as it does with the movements. It is signed by the account that
-/// records it, with the role it had and the server's time; the name is read
-/// from the person linked to the account, never copied here. `results` is a list
-/// of `{ text, critical, outcome, note }`, a copy of the checklist of that day.
-/// A failed critical item opens `correctiveOrderId`, in the same operation. The
-/// identifier of the operation is the client's, so that a retry is safe.
 enum DiscrepancyKind {
   ASIGNACION
   DEVOLUCION
@@ -481,6 +474,13 @@ model Discrepancy {
   @@index([organizationId, closedAt, createdAt])
 }
 
+/// An inspection of an asset, kept for good: the database rejects changes and
+/// removals, as it does with the movements. It is signed by the account that
+/// records it, with the role it had and the server's time; the name is read
+/// from the person linked to the account, never copied here. `results` is a list
+/// of `{ text, critical, outcome, note }`, a copy of the checklist of that day.
+/// A failed critical item opens `correctiveOrderId`, in the same operation. The
+/// identifier of the operation is the client's, so that a retry is safe.
 model Inspection {
   id                 String            @id @default(uuid()) @db.Uuid
   organizationId     String            @db.Uuid

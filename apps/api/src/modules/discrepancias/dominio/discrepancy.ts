@@ -44,6 +44,7 @@ export interface Asked {
   results?: AnsweredItem[];
 }
 
+/** Above any checklist item: what is longer is not one, and is not stored. */
 const MAX_ITEM_TEXT = 500;
 
 /** The answers with the text the app says it showed for each, if it says. */
