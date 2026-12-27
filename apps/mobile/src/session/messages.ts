@@ -161,6 +161,16 @@ const records = (count: number) =>
 
 export const unsentSaid = (count: number) => `${records(count)} sin enviar`;
 
+/** What is said of one still to be sent. */
+export function waitingSaid({ stuck }: Pick<Action, "stuck">): string {
+  if (!stuck) return "Sin enviar.";
+  const why =
+    stuck === 500
+      ? "el servidor no pudo procesarlo"
+      : "no se pudo leer la respuesta del servidor";
+  return `Sin enviar: ${why}. Se volverá a intentar. Si sigue igual, puede descartarlo.`;
+}
+
 export const notAppliedSaid = (count: number) =>
   count === 1
     ? "1 registro no se aplicó"

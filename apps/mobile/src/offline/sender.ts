@@ -42,6 +42,8 @@ export interface Sender {
   record(accountId: string, action: NewAction): Promise<Outcome>;
   /** Sends what waits for whoever is signed in. */
   send(): Promise<void>;
+  /** Discards one, once what comes of it is known if it is being sent. */
+  discard(operationId: string): Promise<void>;
 }
 
 /** One whose form is still open: what comes of it is told there. */
@@ -69,6 +71,15 @@ const isRefusal = (error: unknown): error is ApiError & { status: number } =>
   error.status !== 408 &&
   error.status !== 429;
 
+/**
+ * The server failed on this one, and may still take others. Anything else
+ * without an answer that settles it says the server cannot be asked.
+ */
+const failsOn = (error: unknown): error is ApiError & { status: number } =>
+  error instanceof ApiError &&
+  (error.status === 500 ||
+    ((error.status === 200 || error.status === 201) && !error.blank));
+
 export function createSender({
   outbox,
   post,
@@ -80,6 +91,9 @@ export function createSender({
 }: SenderOptions): Sender {
   const watched = new Map<string, Watch>();
   let running: Promise<void> = Promise.resolve();
+  // The one being sent and when it is done with, and those being discarded.
+  let sending: { operationId: string; done: Promise<unknown> } | null = null;
+  const discarding = new Set<string>();
   // A round asked for and not begun yet: it covers whoever asks meanwhile.
   let next: Promise<void> | null = null;
 
@@ -96,15 +110,29 @@ export function createSender({
     const accountId = account();
     if (accountId === null) return;
     const organizations = new Set<string>();
+    // The assets of what the server failed on: the rest of theirs waits behind.
+    const held = new Set<string>();
     try {
       for (;;) {
         const action = (await outbox.all(accountId)).find(
-          ({ status }) => status === "waiting",
+          ({ status, assetId }) => status === "waiting" && !held.has(assetId),
         );
         if (!action || account() !== accountId) return;
-        if (!(await sendOne(accountId, action))) return;
+        // Being discarded: what is of its asset waits for that.
+        if (discarding.has(action.operationId)) {
+          held.add(action.assetId);
+          continue;
+        }
+        const attempted = sendOne(accountId, action);
+        sending = {
+          operationId: action.operationId,
+          done: attempted.catch(() => {}),
+        };
+        const came = await attempted;
+        if (came === "stop") return;
+        if (came === "held") held.add(action.assetId);
         // Taken or not, what the server has is not what the copy says.
-        organizations.add(action.organizationId);
+        else organizations.add(action.organizationId);
       }
     } finally {
       for (const organizationId of organizations) taken(organizationId);
@@ -112,23 +140,39 @@ export function createSender({
     }
   }
 
-  /** Whether it waits no more; if it does, the rest waits behind it. */
-  async function sendOne(accountId: string, action: Action) {
+  /**
+   * "done" when it waits no more; "held" when only what is of its asset waits
+   * behind it; "stop" when all of it does.
+   */
+  async function sendOne(
+    accountId: string,
+    action: Action,
+  ): Promise<"done" | "held" | "stop"> {
     const watch = watched.get(action.operationId);
     const late = !watch?.direct;
     if (late && now() - action.doneAt > MAX_AGE_MS) {
       const refusal = { status: 400, reason: "too-old" };
       await outbox.settle(action.operationId, "refused", refusal);
-      return true;
+      return "done";
     }
     try {
       const value = await attempt(accountId, action, late);
       await outbox.confirm(action.operationId);
       if (watch) watch.outcome = { status: "sent", value };
-      return true;
+      return "done";
     } catch (error) {
       // Signed out or another account: it stays for its own.
-      if (account() !== accountId || !isRefusal(error)) return false;
+      const own = account() === accountId;
+      if (own && failsOn(error)) {
+        // Noting it helps the person; the round goes on without the note.
+        await outbox.hold(action.operationId, error.status).catch(() => {});
+        return "held";
+      }
+      if (!own || !isRefusal(error)) {
+        // Nothing was said of it this time: it may have been taken.
+        if (action.stuck) await outbox.hold(action.operationId).catch(() => {});
+        return "stop";
+      }
       const refusal: Refusal = {
         status: error.status,
         ...(error.reason !== undefined && { reason: error.reason }),
@@ -141,7 +185,7 @@ export function createSender({
         await outbox.remove(action.operationId);
         watch.refused = error;
       } else await outbox.settle(action.operationId, "refused", refusal);
-      return true;
+      return "done";
     }
   }
 
@@ -167,6 +211,15 @@ export function createSender({
 
   return {
     send,
+    async discard(operationId) {
+      discarding.add(operationId);
+      try {
+        if (sending?.operationId === operationId) await sending.done;
+        await outbox.discard(operationId);
+      } finally {
+        discarding.delete(operationId);
+      }
+    },
     async record(accountId, action) {
       const watch: Watch = { direct: false };
       try {
