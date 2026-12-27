@@ -123,6 +123,8 @@ export function createSessionController(
   };
   // When the server last gave no answer, unless it has answered since.
   let unanswered: number | null = null;
+  // Whether what is shown is the kept session, which the server has not said yet.
+  let fromKept = false;
   // The copy is a help: the session goes on without it if the phone fails.
   const failed = () => {};
   // What comes out is shown only if nothing else was asked for meanwhile: a
@@ -135,11 +137,13 @@ export function createSessionController(
       const kept = await copy.keptSession().catch(() => null);
       if (kept) {
         unanswered = now();
+        fromKept = true;
         next = { status: "signed-in", ...kept };
       }
     } else if (turn !== asked) return;
     else if (next.status === "signed-in") {
       unanswered = null;
+      fromKept = false;
       await copy.keepSession(next).catch(failed);
     } else if (next.status === "signed-out") {
       // A keychain that did not answer may answer next time: the copy stays.
@@ -165,18 +169,24 @@ export function createSessionController(
       checking = null;
     }));
 
+  // The server answers: it is asked for the session if it has not said it yet.
+  function answered() {
+    unanswered = null;
+    if (fromKept) void checkAgain();
+  }
+
   async function withToken<Value>(run: (token: string) => Promise<Value>) {
     const token = await store.read().catch(() => null);
     try {
       // No token is no session: the server would refuse.
       if (!token) throw new ApiError(403);
       const value = await run(token);
-      unanswered = null;
+      answered();
       return value;
     } catch (error) {
       // A refusal is an answer too.
       if (token && error instanceof ApiError && error.status !== null)
-        unanswered = null;
+        answered();
       // Refused because the session ended, or not found as one who is no longer
       // a member is answered: the session says if so, and what may be kept.
       const status = error instanceof ApiError ? error.status : null;

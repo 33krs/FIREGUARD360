@@ -591,3 +591,23 @@ test("a keychain that does not answer does not cost the copy", async () => {
   assert.equal((await open()).current().status, "signed-out");
   assert.equal(await copy.takenAt("account-1", ORGANIZATION), taken);
 });
+
+test("the session is asked again once the server answers after opening without it", async () => {
+  const { state, open } = await phone();
+  await open();
+  state.down = true;
+  const sessions = await open();
+  state.down = false;
+  state.organizations = [
+    { id: ORGANIZATION, name: "Primera Compañía", role: "Consulta" },
+  ];
+  await sessions.ask(`${BASE}/places`, (body) => body);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(sessions.current().organizations[0].role, "Consulta");
+
+  // Once it has been said, it is not asked about at every read.
+  state.asked.length = 0;
+  await sessions.ask(`${BASE}/places`, (body) => body);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(state.asked, [`${BASE}/places`]);
+});

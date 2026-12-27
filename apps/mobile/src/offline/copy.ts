@@ -221,6 +221,7 @@ export function createCopy(
       if (body === undefined) return undefined;
       // The current value is worked out by the server, on its own day.
       if (part === "/valuation") return { body: undefined };
+      // No history is kept: only who holds it, which is what the app reads.
       if (part === "/movements")
         return {
           body: { holder: JSON.parse(body).holder, movements: [] },
