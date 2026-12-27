@@ -1,5 +1,5 @@
-// What a screen about one asset does before it has something to show: reads it,
-// says why it could not and offers to try again.
+// What a screen does before it has something to show: reads it, says why it could
+// not and offers to try again.
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Text } from "react-native";
@@ -16,18 +16,15 @@ type Load<Value> = (
   role?: string,
 ) => Promise<Value>;
 
-export function useAssetRead<Value>(load: Load<Value>) {
-  const { session, reading, record, pending } = useSession();
-  const { organizationId, assetId } = useLocalSearchParams<{
-    organizationId: string;
-    assetId: string;
-  }>();
-  // A label may belong to another of the person's organizations.
-  const organization =
-    session?.status === "signed-in"
-      ? session.organizations.find(({ id }) => id === organizationId)
-      : undefined;
-  const role = organization?.role;
+/** Reads when the screen is come to, and again on coming back to it. */
+export function useRead<Value>(
+  load: Load<Value>,
+  problemOf: (error: unknown) => string,
+  organizationId: string | undefined,
+  assetId?: string,
+  role?: string,
+) {
+  const { reading } = useSession();
   const [read, setRead] = useState<
     { value: Value; from: string | null } | { problem: string } | null
   >(null);
@@ -47,16 +44,53 @@ export function useAssetRead<Value>(load: Load<Value>) {
     const { ask, from } = reading();
     load(ask, organizationId, assetId, role).then(
       (value) => current && setRead({ value, from: from() }),
-      (error: unknown) => current && setRead({ problem: sheetProblem(error) }),
+      (error: unknown) => current && setRead({ problem: problemOf(error) }),
     );
     return () => {
       current = false;
     };
-  }, [load, reading, organizationId, assetId, role, focused, attempt]);
+  }, [
+    load,
+    problemOf,
+    reading,
+    organizationId,
+    assetId,
+    role,
+    focused,
+    attempt,
+  ]);
 
   /** Reads again, showing what there is until the answer comes. */
   const reload = () => setAttempt((tried) => tried + 1);
 
+  return {
+    read,
+    reload,
+    retry() {
+      setRead(null);
+      reload();
+    },
+  };
+}
+
+export function useAssetRead<Value>(load: Load<Value>) {
+  const { session, record, pending } = useSession();
+  const { organizationId, assetId } = useLocalSearchParams<{
+    organizationId: string;
+    assetId: string;
+  }>();
+  // A label may belong to another of the person's organizations.
+  const organization =
+    session?.status === "signed-in"
+      ? session.organizations.find(({ id }) => id === organizationId)
+      : undefined;
+  const { read, reload, retry } = useRead(
+    load,
+    sheetProblem,
+    organizationId,
+    assetId,
+    organization?.role,
+  );
   return {
     organizationId: organizationId ?? "",
     assetId: assetId ?? "",
@@ -71,10 +105,7 @@ export function useAssetRead<Value>(load: Load<Value>) {
     ).length,
     read,
     reload,
-    retry() {
-      setRead(null);
-      reload();
-    },
+    retry,
   };
 }
 

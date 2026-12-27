@@ -120,6 +120,23 @@ const checklist = {
   items: [{ text: "Sin daños", critical: true }],
 };
 
+/** One warning, as the alerts route answers it. */
+const warning = (kind, stage, asset, referenceOn, planName = null) => ({
+  kind,
+  stage,
+  assetId: asset.id,
+  assetCode: asset.code,
+  assetName: asset.name,
+  subjectId: `${kind}-of-${asset.id}`,
+  referenceOn,
+  planName,
+});
+// As the server lists them: from the earliest day.
+const ALERTS = [
+  warning("PRESTAMO", "VENCIDO", axe, "2026-04-01"),
+  warning("MANTENCION", "DIAS_7", mask, "2026-12-30", "Prueba hidrostática"),
+];
+
 /** What the server answers for a change it takes. */
 function accepted(path, sent) {
   if (path.endsWith("/maintenance/inspections"))
@@ -196,6 +213,7 @@ function world() {
       [`${BASE}/people`]: {
         people: [person("ana", "Ana Soto"), person("luis", "Luis Paz", false)],
       },
+      [`${BASE}/alerts`]: { alerts: ALERTS },
       [`${BASE}/maintenance/checklists/tools`]: { checklist },
       [`${BASE}/maintenance/checklists/trucks`]: { checklist: null },
       [`${BASE}/assets/${AXE}`]: { asset: axe },
@@ -292,6 +310,7 @@ module.exports = {
   mask,
   person,
   checklist,
+  warning,
   world,
   phone,
 };

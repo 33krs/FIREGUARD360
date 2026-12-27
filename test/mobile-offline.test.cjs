@@ -16,6 +16,8 @@ const {
   answerFor,
   axe,
   checklist,
+  mask,
+  warning,
   phone,
 } = require("../scripts/fixtures/mobile-phone.cjs");
 const { setTimeout } = globalThis;
@@ -413,4 +415,178 @@ test("the session is asked again once the server answers after opening without i
   await sessions.ask(`${BASE}/places`, (body) => body);
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(state.asked, [`${BASE}/places`]);
+});
+
+const notices = () => import("../apps/mobile/src/alerts/notices.ts");
+
+test("the warnings are worded and grouped as on the web", async () => {
+  const { loadNotices } = await notices();
+  const { state, open } = await phone();
+  const sessions = await open();
+  const sections = await loadNotices(sessions.ask, ORGANIZATION);
+  assert.deepEqual(
+    sections.map(({ title, count, notices }) => ({
+      title,
+      count,
+      notices: notices.map(({ assetId, asset, plan, said }) => ({
+        assetId,
+        asset,
+        plan,
+        said,
+      })),
+    })),
+    [
+      {
+        title: "Mantenciones",
+        count: "1 aviso",
+        notices: [
+          {
+            assetId: MASK,
+            asset: "M-01 — Máscara",
+            plan: "Prueba hidrostática",
+            said: "Vence el 30-12-2026.",
+          },
+        ],
+      },
+      {
+        title: "Préstamos no devueltos",
+        count: "1 aviso",
+        notices: [
+          {
+            assetId: AXE,
+            asset: "H-01 — Hacha",
+            plan: null,
+            said: "Debía devolverse el 01-04-2026.",
+          },
+        ],
+      },
+    ],
+  );
+
+  // With signal they are asked anew each time.
+  state.answers[`${BASE}/alerts`] = {
+    alerts: [
+      warning("INSPECCION", "VENCIDO", mask, "2026-12-27"),
+      warning("VENCIMIENTO", "DIAS_15", mask, "2027-01-05"),
+      warning("VENCIMIENTO", "VENCIDO", axe, "2026-12-01"),
+    ],
+  };
+  assert.deepEqual(
+    (await loadNotices(sessions.ask, ORGANIZATION)).map(
+      ({ title, count, notices }) => [
+        title,
+        count,
+        notices.map(({ said }) => said),
+      ],
+    ),
+    [
+      [
+        "Inspecciones con falla crítica",
+        "1 aviso",
+        ["Falló la inspección del 27-12-2026."],
+      ],
+      [
+        "Activos por vencer o vencidos",
+        "2 avisos",
+        ["Vence el 05-01-2027.", "Venció el 01-12-2026."],
+      ],
+    ],
+  );
+  const keys = (await loadNotices(sessions.ask, ORGANIZATION)).flatMap(
+    ({ notices }) => notices.map(({ key }) => key),
+  );
+  assert.equal(new Set(keys).size, 3);
+});
+
+test("without signal the warnings are those taken with the copy", async () => {
+  const { loadNotices } = await notices();
+  const { state, open } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  const online = await loadNotices(sessions.ask, ORGANIZATION);
+  state.down = true;
+  const reading = sessions.reading();
+  assert.deepEqual(await loadNotices(reading.ask, ORGANIZATION), online);
+  assert.equal(reading.from(), taken);
+});
+
+test("warnings that cannot be read do not keep the copy from being taken", async () => {
+  const { loadSheet } = await sheet();
+  const { loadNotices } = await notices();
+  const { state, open } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+
+  delete state.answers[`${BASE}/alerts`];
+  state.time += 60_000;
+  const anew = new Date(state.time).toISOString();
+  let failed = false;
+  assert.equal(
+    await sessions.takeCopy(ORGANIZATION, () => (failed = true)),
+    anew,
+  );
+  assert.equal(failed, false);
+
+  state.down = true;
+  const reading = sessions.reading();
+  await loadSheet(reading.ask, ORGANIZATION, AXE, "Operador");
+  assert.equal(reading.from(), anew);
+  // Those of the copy before would pass for current: none are kept.
+  await assert.rejects(loadNotices(sessions.ask, ORGANIZATION), {
+    status: null,
+  });
+});
+
+test("slow warnings do not cost the copy when the signal is lost meanwhile", async () => {
+  const { state, open } = await phone();
+  const sessions = await open();
+  state.before = async (path) => {
+    if (path !== `${BASE}/alerts`) return;
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 1));
+    // The signal is lost once the rest of the copy has been answered, the
+    // checklists last. Given up on, so that a copy that waits for the warnings
+    // before asking for them fails and does not hang.
+    const last = `${BASE}/maintenance/checklists/trucks`;
+    for (let tries = 0; tries < 500 && !state.asked.includes(last); tries += 1)
+      await pause();
+    await pause();
+    state.down = true;
+  };
+  assert.equal(await sessions.takeCopy(ORGANIZATION), taken);
+});
+
+test("signing out overwrites the warnings kept", async () => {
+  const { open, file } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  assert.ok(fs.readFileSync(file).includes("Prueba hidrostática"));
+  await sessions.signOut();
+  assert.ok(!fs.readFileSync(file).includes("Prueba hidrostática"));
+});
+
+test("warnings that answer after signing out are not written", async () => {
+  const { state, open, file } = await phone();
+  const sessions = await open();
+  let release;
+  state.before = async (path) => {
+    if (path === `${BASE}/alerts`)
+      await new Promise((resolve) => (release = resolve));
+  };
+  const taking = sessions.takeCopy(ORGANIZATION);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await sessions.signOut();
+  release();
+  assert.equal(await taking, null);
+  assert.ok(!fs.readFileSync(file).includes("Prueba hidrostática"));
+});
+
+test("an address that names no organization is not asked about", async () => {
+  const { loadNotices } = await notices();
+  const { state, open } = await phone();
+  const sessions = await open();
+  state.asked.length = 0;
+  await assert.rejects(loadNotices(sessions.ask, "../session"), {
+    status: 404,
+  });
+  assert.deepEqual(state.asked, []);
 });

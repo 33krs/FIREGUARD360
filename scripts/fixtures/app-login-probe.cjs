@@ -128,6 +128,8 @@ const routes = (app) =>
         categoryId: era.id,
         placeId: place.id,
         state: "OPERATIVO",
+        // Past, for there to be a warning to read.
+        expiryDate: "2025-06-30",
       });
       const { person } = await make("POST", "/people", {
         name: "Persona (app)",
@@ -260,6 +262,24 @@ const routes = (app) =>
       assert.deepEqual((await phone.readSession(own)).organizations, [
         { id: organization.id, name: "tau (app)", role: "Administrador" },
       ]);
+      const { loadNotices } =
+        await import("../../apps/mobile/src/alerts/notices.ts");
+      const sections = await loadNotices(
+        (address, read) => phone.get(own, address, read),
+        organization.id,
+      );
+      assert.deepEqual(
+        sections.map(({ title, notices }) => [
+          title,
+          notices.map(({ assetId, said }) => [assetId, said]),
+        ]),
+        [
+          [
+            "Activos por vencer o vencidos",
+            [[asset.id, "Venció el 30-06-2025."]],
+          ],
+        ],
+      );
       await phone.signOut(own);
       assert.equal(await phone.readSession(own), null);
 

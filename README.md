@@ -35,7 +35,7 @@ demás.
   inspección por categoría.
 - **Alertas**: cada día el servidor registra lo que vence, lo atrasado y las
   fallas críticas, y envía un resumen por correo al encargado de material.
-  La web las muestra en «Avisos».
+  La web y la aplicación móvil las muestran en «Avisos».
 - **Valorización**: cuánto vale hoy cada activo y el inventario, por depreciación
   lineal.
 - **Cuentas y organizaciones**, con roles, invitaciones, sesiones y auditoría.
@@ -1129,7 +1129,8 @@ la corrida anterior (en la primera corrida de una organización, desde ayer). Ca
 causa avisa una sola vez por etapa. Los activos eliminados o dados de baja no
 avisan.
 
-La web muestra en «Avisos», a cualquier integrante, lo que sigue vigente hoy:
+La web y la aplicación móvil muestran en «Avisos», a cualquier integrante, lo que
+sigue vigente hoy:
 `GET /api/v1/organizations/{id}/alerts` lo calcula al consultarlo, con las reglas
 de arriba, así que un aviso desaparece al devolver el activo, hacer la
 mantención, cambiar la fecha de vencimiento o cerrar la orden correctiva. Una
@@ -1563,12 +1564,14 @@ invitación con sus archivos, y responde `index.html` en las demás direcciones,
 sesión, elegir la organización, escanear la etiqueta QR de un activo, ver su
 ficha y, según el rol y el estado del activo, asignarlo a una persona, registrar
 su devolución e inspeccionarlo con la pauta de su categoría, también sin señal.
+«Avisos», en cada organización, muestra los avisos vigentes como la web, y cada
+uno abre la ficha de su activo; no envía notificaciones push.
 Los traslados, las fotos, el historial y el resto de las mantenciones
 siguen en la web, igual que crear o editar fichas.
 
 Al abrir una organización con señal, la aplicación guarda en el teléfono una
 copia de sus activos (con quién tiene cada uno y el código de su etiqueta),
-categorías, lugares, personas (con su RUT) y pautas, y la renueva al volver a
+categorías, lugares, personas (con su RUT), pautas y avisos, y la renueva al volver a
 esa pantalla y después de cada registro. Sin respuesta del servidor, la
 aplicación se abre con la última sesión conocida, y las etiquetas, las fichas y
 los formularios se leen de la copia, con un aviso de cuándo se guardó; el valor
@@ -1577,7 +1580,9 @@ terminada, borra la copia, y dejar de pertenecer a una organización borra la
 suya cuando la aplicación vuelve a preguntarle al servidor. Mientras no haya señal, el teléfono no puede saber
 que a la cuenta se le quitó el acceso. En Android la aplicación queda fuera de
 las copias de seguridad; en un iPhone la copia puede entrar en el respaldo del
-teléfono.
+teléfono. Sin señal, «Avisos» es el de la copia: devolver un activo no quita su
+aviso hasta la siguiente. Si los avisos no se pueden leer, la copia se guarda sin
+ellos.
 
 Lo que se registra sin respuesta del servidor (o con una respuesta 408, 429 o
 5xx) queda guardado en el teléfono, y la copia lo muestra como hecho. Se envía
@@ -1602,7 +1607,7 @@ que el computador. En un iPhone, Expo exige además una cuenta gratuita de
 1. `corepack pnpm mobile:demo` levanta una base de datos descartable (necesita
    Docker), una cuenta de prueba en dos organizaciones, tres activos con sus
    etiquetas, una persona a quien asignarlos, una pauta para inspeccionar el
-   equipo de respiración y la API en el puerto 3000, abierta a la red local.
+   equipo de respiración, un activo vencido para «Avisos» y la API en el puerto 3000, abierta a la red local.
    Muestra el correo, la contraseña y la ruta del PDF de etiquetas. Ctrl+C
    detiene todo y borra los datos.
 2. En otra terminal, `corepack pnpm --filter @fireguard/mobile start`. Para un

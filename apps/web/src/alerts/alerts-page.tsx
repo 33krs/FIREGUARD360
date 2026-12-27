@@ -3,10 +3,8 @@ import { Link } from "react-router";
 import { LoadProblem, Pending } from "../inventory/load-state.tsx";
 import { PageHeading } from "../inventory/page.tsx";
 import { useOrganization } from "../organizations/organization-layout.tsx";
-import { alertSections, alertText } from "./alerts.ts";
+import { alertCount, alertSections, alertText } from "./alerts.ts";
 import { alertsQuery } from "./alerts-store.ts";
-
-const count = (shown: number) => (shown === 1 ? "1 aviso" : `${shown} avisos`);
 
 /** What there is to act on today. Nothing is marked as read. */
 export function AlertsPage() {
@@ -33,7 +31,7 @@ export function AlertsPage() {
                 {title}
               </h2>
               <p role="status" className="text-sm text-muted-foreground">
-                {count(items.length)}
+                {alertCount(items.length)}
               </p>
               <ul className="divide-y rounded-lg border">
                 {items.map((alert) => (

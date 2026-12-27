@@ -39,7 +39,7 @@ export function signInProblem(error: unknown): string {
 const statusOf = (error: unknown) =>
   error instanceof ApiError ? error.status : 500;
 
-function serverProblem(error: unknown): string {
+export function serverProblem(error: unknown): string {
   switch (statusOf(error)) {
     case null:
     case 502:
