@@ -66,10 +66,11 @@ export interface Copy {
   /** What waits to be sent, which the copy shows done. */
   outbox: Outbox;
   /**
-   * Notes what the server has just said of an asset, so that what is recorded
-   * next goes by it, and not by an older copy or by none.
+   * Called before asking, and what it returns with the answer: notes what the
+   * server says of an asset, so that what is recorded next goes by it, and not
+   * by an older copy or by none.
    */
-  learn(accountId: string, path: string, body: unknown): Promise<void>;
+  learner(accountId: string, path: string): (body: unknown) => Promise<void>;
 }
 
 /** For where there is nothing to keep a copy in. */
@@ -80,7 +81,7 @@ export const NO_COPY: Copy = {
   take: async () => null,
   takenAt: async () => null,
   answer: async () => undefined,
-  learn: async () => {},
+  learner: () => async () => {},
   outbox: {
     add: async () => {
       throw new Error("There is nowhere to keep it");
@@ -206,6 +207,9 @@ export function createCopy(
   // must not replace what a later one brought.
   let takes = 0;
   const writtenBy = new Map<string, number>();
+  // When something done to each asset was last taken: an answer asked for
+  // before that is older than what is kept.
+  const takenOf = new Map<string, number>();
   // What the server said of an asset there is no copy of.
   const learned = new Map<string, Partial<CopiedAsset>>();
   const learnOf = (assetId: string, said: Partial<CopiedAsset>) =>
@@ -407,6 +411,7 @@ export function createCopy(
           learnOf(assetId, { lastOperationId: operationId });
         // A copy still being taken may have been asked for before this.
         writtenBy.set(organizationId, ++takes);
+        takenOf.set(assetId, takes);
         await drop(statements, operationId);
       }),
 
@@ -523,21 +528,25 @@ export function createCopy(
 
     takenAt,
 
-    async learn(accountId, path, body) {
-      const [, organizationId, rest] = ORGANIZATION.exec(path) ?? [];
-      const [, assetId, part] = ASSET.exec(rest ?? "") ?? [];
-      const said = assetId ? saidOf(part, body) : undefined;
-      if (!said) return;
-      await write(async (statements) => {
-        if ((await sessionIn(statements))?.account.id !== accountId) return;
-        const kept = await assetBody(statements, organizationId, assetId);
-        if (kept === undefined) learnOf(assetId, said);
-        else
-          await keep(statements, organizationId, {
-            ...JSON.parse(kept),
-            ...said,
-          });
-      });
+    learner(accountId, path) {
+      const turn = takes;
+      return async (body) => {
+        const [, organizationId, rest] = ORGANIZATION.exec(path) ?? [];
+        const [, assetId, part] = ASSET.exec(rest ?? "") ?? [];
+        const said = assetId ? saidOf(part, body) : undefined;
+        if (!said) return;
+        await write(async (statements) => {
+          if ((takenOf.get(assetId) ?? 0) > turn) return;
+          if ((await sessionIn(statements))?.account.id !== accountId) return;
+          const kept = await assetBody(statements, organizationId, assetId);
+          if (kept === undefined) learnOf(assetId, said);
+          else
+            await keep(statements, organizationId, {
+              ...JSON.parse(kept),
+              ...said,
+            });
+        });
+      };
     },
 
     answer: (accountId, path) =>

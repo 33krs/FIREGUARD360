@@ -575,7 +575,7 @@ test("what the server was sent is where the next one goes after, with no copy", 
   const copy = createCopy(async () => database());
   await copy.keepSession(answerFor("account-1"));
   const read = `${BASE}/assets/${MASK}`;
-  await copy.learn("account-1", `${read}/movements`, lastMoved(MASK, "op-2"));
+  await copy.learner("account-1", `${read}/movements`)(lastMoved(MASK, "op-2"));
   await copy.outbox.add("account-1", giveBack(MASK, "op-r"), () => {});
   await copy.outbox.confirm("op-r");
   await copy.outbox.add("account-1", assignment(MASK, "op-a"), () => {});
@@ -678,6 +678,37 @@ test("a kept refusal of what no longer exists says so", async () => {
       status: "review",
       refusal: { status: 404, reason: "Not Found" },
     }),
-    "El activo o la persona ya no existe. Quedó para revisión en la web.",
+    "El activo u otro dato del registro ya no existe. Quedó para revisión en la web.",
   );
+});
+
+test("a late answer does not undo what the server has taken since", async () => {
+  const { state, open } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  state.down = true;
+  await sessions.record(assignment(MASK, "op-a"));
+  signalBack(state, 60_000);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  // The history as it was before "op-a", answered after "op-a" was taken.
+  state.answers[moves(MASK)] = { holder: null, movements: [] };
+  let first = true;
+  state.before = async (path) => {
+    // No newer copy puts it right.
+    if (path === `${BASE}/offline/assets`) throw new TypeError("No signal");
+    // Only the read is held: the movement is posted to the same address.
+    if (path === moves(MASK) && first) {
+      first = false;
+      await held;
+    }
+  };
+  const reading = sessions.ask(moves(MASK), (body) => body);
+  await settled();
+  await sessions.sync();
+  release();
+  await reading;
+  state.down = true;
+  await sessions.record(giveBack(MASK, "op-r"));
+  assert.equal(sessions.pending()[0].after, "op-a");
 });

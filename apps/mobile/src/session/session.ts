@@ -269,13 +269,13 @@ export function createSessionController(
   /** Asks the server, and has the copy note what it says. */
   async function askNoting<Value>(path: string, read: Reader<Value>) {
     const accountId = account();
+    const learn = accountId === null ? null : copy.learner(accountId, path);
     let said: unknown;
     const value = await askServer(path, (body) => {
       said = body;
       return read(body);
     });
-    if (accountId !== null && account() === accountId)
-      await copy.learn(accountId, path, said).catch(failed);
+    if (learn && account() === accountId) await learn(said).catch(failed);
     return value;
   }
 

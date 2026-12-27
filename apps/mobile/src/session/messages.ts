@@ -191,7 +191,7 @@ export function actionProblem({
   if (status === "review")
     return `${
       refusal.status === 404
-        ? "El activo o la persona ya no existe."
+        ? "El activo u otro dato del registro ya no existe."
         : lateReasonText(reason)
     } Quedó para revisión en la web.`;
   if (reason === "too-old")
