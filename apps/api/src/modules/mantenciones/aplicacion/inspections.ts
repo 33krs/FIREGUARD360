@@ -8,6 +8,8 @@ import type {
   PrismaClient,
   UserRole,
 } from "../../../generated/prisma/client";
+import { systemClock, type Clock } from "../../../common/clock";
+import { readDoneAt } from "../../../common/queued";
 import {
   canonicalOrganizationId as canonicalUuid,
   inOrganization,
@@ -15,6 +17,13 @@ import {
   type OrganizationTransaction,
 } from "../../../common/organization-scope";
 import { recordAudits, type AuditEntry } from "../../auditoria";
+import {
+  answeredItems,
+  assertNotRefusedBefore,
+  GONE,
+  keepForReview,
+  KeptForReview,
+} from "../../discrepancias";
 import {
   assertStillRecordsInspections,
   lockOrganization,
@@ -24,6 +33,8 @@ import {
   failureReason,
   readInspection as readRequest,
   readInspectionQuery,
+  areItems,
+  readShownItems,
   storedItems,
   storedResults,
   type ItemResult,
@@ -168,11 +179,18 @@ export async function recordInspection(
     actorAccountId: string;
     fields: Readonly<Record<string, unknown>>;
   },
+  clock: Clock = systemClock,
 ): Promise<InspectionView> {
   const { organizationId, actorAccountId } = input;
   const request = readRequest(input.fields, { id: canonicalUuid });
-  if (!request) throw new InvalidMaintenance();
-  return inOrganization(
+  const now = clock();
+  const doneAt = readDoneAt(input.fields.secondsAgo, now);
+  // One done without signal also says the items it answered: by the time it
+  // arrives the asset may have another checklist, with the same version.
+  const shown = doneAt ? readShownItems(input.fields.items) : null;
+  if (!request || doneAt === undefined || (doneAt && !shown))
+    throw new InvalidMaintenance();
+  const signing = inOrganization(
     db,
     organizationId,
     async (tx) => {
@@ -195,6 +213,9 @@ export async function recordInspection(
           throw new MaintenanceRefused(REFUSALS.OPERATION_REUSED);
         return (await labelled(tx, [earlier]))[0];
       }
+      // One refused and kept for review is never applied later, however it
+      // is sent.
+      await assertNotRefusedBefore(tx, request.operationId);
       const asset = await tx.asset.findFirst({
         where: { id: request.assetId, organizationId, deletedAt: null },
         select: { id: true, categoryId: true, state: true },
@@ -207,9 +228,13 @@ export async function recordInspection(
         select: { items: true, version: true },
       });
       if (!checklist) throw new MaintenanceRefused(REFUSALS.NO_CHECKLIST);
-      if (checklist.version !== request.version)
+      const items = storedItems(checklist.items);
+      if (
+        checklist.version !== request.version ||
+        (shown && !areItems(items, shown))
+      )
         throw new MaintenanceRefused(REFUSALS.CHECKLIST_CHANGED);
-      const found = assess(storedItems(checklist.items), request.answers);
+      const found = assess(items, request.answers);
       if (!found) throw new InvalidMaintenance();
       const audits: AuditEntry[] = [];
       let order: { id: string } | null = null;
@@ -249,6 +274,8 @@ export async function recordInspection(
           outcome: found.outcome,
           results: found.results,
           correctiveOrderId: order?.id ?? null,
+          // One done without signal is dated when it was done.
+          ...(doneAt && { inspectedAt: doneAt, receivedAt: now }),
         },
         select: SELECT,
       });
@@ -268,6 +295,36 @@ export async function recordInspection(
     },
     options,
   );
+  try {
+    return await signing;
+  } catch (error) {
+    // What was done without signal and the state of things refuses is kept.
+    if (doneAt === null) throw error;
+    const reason = keptReason(error);
+    if (reason === null) throw error;
+    const kept = await keepForReview(db, {
+      organizationId,
+      actorAccountId,
+      operationId: request.operationId,
+      kind: "inspection",
+      assetId: request.assetId,
+      asked: {
+        results: answeredItems(input.fields.items, request.answers),
+      },
+      reason,
+      occurredAt: doneAt,
+    });
+    throw kept ? new KeptForReview(reason, error) : error;
+  }
+}
+
+/** Why the state of things refuses it, or null when it is something else. */
+function keptReason(error: unknown): string | null {
+  if (error instanceof MaintenanceAssetNotFound) return GONE.asset;
+  return error instanceof MaintenanceRefused &&
+    error.message !== REFUSALS.OPERATION_REUSED.message
+    ? error.message
+    : null;
 }
 
 /**

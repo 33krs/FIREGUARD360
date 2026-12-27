@@ -392,8 +392,15 @@ function service({ inspections = [], checklists, orders = [] } = {}) {
   });
   const shared = {
     ...fake.modules,
+    "../../../common/clock": load("common/clock.ts"),
+    "../../../common/queued": load("common/queued.ts"),
     "../../../common/organization-scope": scope,
     "../../organizaciones": organizaciones,
+    "../../discrepancias": {
+      ...load("modules/discrepancias/dominio/discrepancy.ts"),
+      assertNotRefusedBefore: async () => {},
+      keepForReview: async () => false,
+    },
     "./refusals": refusals,
     "./records": records,
   };

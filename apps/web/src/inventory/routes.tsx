@@ -10,6 +10,7 @@ import {
   EditCategoryPage,
   NewCategoryPage,
 } from "./categories/category-editor.tsx";
+import { DiscrepanciesPage } from "./discrepancies/discrepancies-page.tsx";
 import { ImportPage } from "./imports/import-page.tsx";
 import { ManagersOnly } from "./managers-only.tsx";
 import { EditPersonPage, NewPersonPage } from "./people/person-editor.tsx";
@@ -32,6 +33,7 @@ export const inventoryRoutes: RouteObject[] = [
   {
     Component: ManagersOnly,
     children: [
+      { path: "por-revisar", Component: DiscrepanciesPage },
       { path: "activos/nuevo", Component: NewAssetPage },
       { path: "activos/importar", Component: ImportPage },
       { path: "activos/:assetId/editar", Component: EditAssetPage },

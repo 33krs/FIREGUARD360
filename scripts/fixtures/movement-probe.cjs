@@ -197,6 +197,7 @@ const day = (offsetDays = 0) =>
       const first = await recorded(hose.id, lend, operator);
       assert.deepEqual(first, {
         id: first.id,
+        operationId: lend.operationId.toLowerCase(),
         kind: "assignment",
         assetId: hose.id,
         personId: ours.ana,
@@ -460,6 +461,7 @@ const day = (offsetDays = 0) =>
         to: { placeId: ours.bay, containerId: null },
         dueOn: null,
         note: "Sin novedad",
+        operationId: kept.operationId,
         recordedAt: kept.recordedAt,
       });
       const closed = await db.assignment.findFirstOrThrow({
@@ -560,6 +562,7 @@ const day = (offsetDays = 0) =>
       );
       assert.deepEqual(out, {
         id: out.id,
+        operationId: out.operationId,
         kind: "transfer",
         assetId: hose.id,
         personId: null,
@@ -748,6 +751,7 @@ const day = (offsetDays = 0) =>
       assert.deepEqual(await lateAnswer.json(), {
         movement: {
           id: lateRow.id,
+          operationId: lateRow.operationId,
           kind: "assignment",
           assetId: late.id,
           personId: ours.bea,

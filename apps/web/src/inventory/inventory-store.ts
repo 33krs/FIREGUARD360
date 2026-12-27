@@ -27,6 +27,7 @@ import {
   type ImportSummary,
   type SheetReview,
 } from "./imports/sheet.ts";
+import { readDiscrepancies } from "./discrepancies/discrepancy.ts";
 import { isRefused, type Collection } from "./messages.ts";
 import {
   readHistory,
@@ -51,7 +52,8 @@ export const assetEndKey = (organizationId: string, assetId: string) =>
 
 const address = (
   organizationId: string,
-  collection: Collection | "exports" | "imports" | "labels" | "members",
+  collection:
+    Collection | "discrepancies" | "exports" | "imports" | "labels" | "members",
   id?: string,
 ) => {
   const list = `/api/v1/organizations/${organizationId}/${collection}`;
@@ -393,6 +395,29 @@ export async function recordMovement(
   } finally {
     await client.invalidateQueries({ queryKey: inventoryKey(organizationId) });
   }
+}
+
+/** What was done without signal, could not be applied and is not reviewed. */
+export const discrepanciesQuery = (organizationId: string) => ({
+  queryKey: [...inventoryKey(organizationId), "discrepancies"],
+  queryFn: (asking: Asking) =>
+    get(asking, address(organizationId, "discrepancies"), readDiscrepancies),
+});
+
+/** Marks one of them as reviewed, which records nothing else. */
+export async function reviewDiscrepancy(
+  client: QueryClient,
+  organizationId: string,
+  { account, id }: { account: string; id: string },
+): Promise<void> {
+  await confirmAccount(client, account);
+  const answer = await call(
+    client,
+    `${address(organizationId, "discrepancies", id)}/closure`,
+    { method: "POST" },
+  );
+  // Anything else, such as a proxy's page, does not show that it was marked.
+  if (!isRecord(answer) || answer.reviewed !== true) throw new ApiError(200);
 }
 
 /** An asset registered by mistake, taken out of every list. */

@@ -78,6 +78,7 @@ const PROBES = [
   ["Inventory import", "import-probe.cjs", { limit: 120000 }],
   ["Session route", "session-route-probe.cjs"],
   ["App sign-in", "app-login-probe.cjs"],
+  ["Queued actions", "sync-probe.cjs"],
   ["Access log", "access-log-probe.cjs"],
   ["Access log boundaries", "access-log-boundaries-probe.cjs"],
   ["Organization context", "organization-context-probe.cjs"],
@@ -482,6 +483,11 @@ test(
         [
           "Web alerts browser",
           "web-alerts-browser-probe.cjs",
+          { limit: 180000 },
+        ],
+        [
+          "Web discrepancies browser",
+          "web-discrepancies-browser-probe.cjs",
           { limit: 180000 },
         ],
         [

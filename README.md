@@ -53,8 +53,8 @@ demás.
 
 ## Estructura del repositorio
 
-- `apps/api`: la API, dividida en los módulos `auditoria`, `identidad`,
-  `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
+- `apps/api`: la API, dividida en los módulos `auditoria`, `discrepancias`,
+  `identidad`, `importacion`, `inventario`, `mantenciones`, `movimientos`, `organizaciones` y
   `reportes`.
 - `apps/mobile`: la aplicación para iPhone y Android.
 - `apps/web`: la web.
@@ -545,7 +545,8 @@ pierde mientras tanto recibe 403. Leer necesita `read`.
 `POST assets/:assetId/movements` registra uno. El cuerpo lleva `operationId`, un
 UUID que elige el cliente, y `kind`, que es `assignment`, `return` o `transfer`.
 Responde 201 con `{ "movement": { ... } }`. La fecha es la del servidor y nunca
-se envía; tampoco se responde quién lo registró.
+se envía, salvo en lo hecho sin señal (abajo); tampoco se responde quién lo
+registró.
 
 - `assignment`: pide `personId`, y admite `dueOn`, el día comprometido para
   devolverlo (`AAAA-MM-DD`, no anterior a hoy según el día UTC del servidor, lo
@@ -578,7 +579,8 @@ con el mismo `operationId` registran un solo movimiento.
 no, y `movements` trae todos los movimientos, del más reciente al más antiguo.
 `GET people/:personId/holdings` responde `{ "holdings": [...] }`, lo que la
 persona tiene asignado ahora (`assetId`, `code`, `name`, `since` y `dueOn`). Las
-dos llevan `Cache-Control: no-store`. Un movimiento responde `id`, `kind`,
+dos llevan `Cache-Control: no-store`. Un movimiento responde `id`, `operationId`
+(el que envió quien lo registró), `kind`,
 `assetId`, `personId`, `from` y `to` (cada uno `{ placeId, containerId }` o
 `null`), `dueOn`, `note` y `recordedAt`.
 
@@ -590,6 +592,55 @@ completar la columna que la cierra. Un activo asignado a alguien tiene una sola 
 para quien escriba en la tabla sin pasar por la API. La auditoría registra
 `movement.assigned`, `movement.returned` y `movement.transferred` solo con
 identificadores: nunca la nota, que es texto libre y puede nombrar personas.
+
+Lo que la app hace sin señal llega más tarde. En esos movimientos e
+inspecciones el cuerpo lleva además `secondsAgo`, los segundos enteros que
+pasaron desde que se hizo, como los cuenta el teléfono al enviar, hasta 30 días.
+El servidor resta ese tiempo a su propio reloj, de modo que un teléfono con la
+hora mal puesta no cambia nada, y guarda también cuándo llegó. Solo el token de
+la app puede enviarlo; desde la web responde 400. Las fechas que se muestran
+(`recordedAt`, `since`, `signedAt`, la pantalla, el PDF) son las de cuando
+ocurrió, y el día de devolución se compara con el día en que se entregó.
+
+Un movimiento hecho sin señal lleva también `after`: el `operationId` del último
+movimiento del activo que el teléfono conocía, o `null` si no conocía ninguno.
+Si el activo tiene otro movimiento después, no se aplica y responde 409
+(`The asset has moved since`): se decidió sobre algo que ya no es así. No se
+comparan relojes, solo cuál fue el último.
+
+Lo que se hizo sin señal y el estado de las cosas rechaza (409, o 404 cuando lo
+que nombra ya no está) no se pierde: se guarda para quien gestiona el
+inventario, con lo pedido, quién, cuándo ocurrió y por qué no, y la respuesta lo
+dice con `"kept": true`. No cambia nada más. Reenviarlo, también sin
+`secondsAgo`, responde el mismo motivo y queda guardado una sola vez, aunque
+para entonces pudiera aplicarse. No se
+guarda lo que no se puede leer (400), lo que la cuenta no puede hacer (403) ni
+lo rechazado al registrar en línea.
+
+Una inspección hecha sin señal lleva además `items`, el texto de cada ítem que
+mostró la app, en su orden (400 sin él). Si no son los de la pauta que tiene el
+activo cuando llega, porque se reemplazó o porque el activo cambió de categoría,
+se rechaza como pauta cambiada (`checklist_changed`), aunque la versión
+coincida.
+
+Con `inventory:manage` (`Administrador` y `EncargadoMaterial`):
+
+- `GET discrepancies` responde `{ "discrepancies": [...] }`, las que no se han
+  revisado, desde la que más espera, hasta 100. Cada una lleva `id`, `kind`
+  (`assignment`, `return` o `inspection`), `asset`, `reason`, `occurredAt`,
+  `receivedAt`, `by` (`name` de la persona vinculada a la cuenta, o `null`, y su
+  `role`) y `asked` (`person`, `destination`, `dueOn`, `note` y `results`).
+- `POST discrepancies/:discrepancyId/closure` la marca como revisada (solo desde
+  la web) y responde 200, también si ya lo estaba. No registra nada más: lo que
+  haya que corregir se registra a mano.
+
+La auditoría registra `discrepancy.recorded` y `discrepancy.closed` con el
+activo y el tipo, nunca lo pedido. La migración `9q_discrepancies` crea la tabla
+con su seguridad a nivel de fila: el rol de la API no cambia ni borra lo
+guardado, solo lo marca como revisado.
+
+La migración `9p_action_time` agrega las columnas para ambas fechas; no cambia
+datos existentes. Aplique la migración y la API nueva juntas.
 
 La migración `9i_movements` crea las tablas `Movement` y `Assignment` con su
 seguridad a nivel de fila; no cambia datos existentes. Se aplica completa o no
@@ -1305,6 +1356,14 @@ lleva su nombre en la lista), en «Material asignado», con un enlace a cada act
 y los días en que se asignó y debe volver. La web y la API de los movimientos se
 publican juntas: la web anterior sigue enviando el lugar al editar un activo, que
 la API nueva rechaza.
+
+### Por revisar
+
+Quien gestiona el inventario tiene además «Por revisar»: lo que se registró sin
+señal y no se pudo aplicar (por ejemplo, una entrega de un activo que mientras
+tanto se asignó a otra persona), con quién lo hizo, cuándo, qué pidió y por qué
+no. No se corrige solo: se registra a mano lo que haga falta y se marca como
+revisada.
 
 ### Mantenciones
 

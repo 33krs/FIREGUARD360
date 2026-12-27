@@ -85,6 +85,7 @@ model Organization {
   workOrders       WorkOrder[]
   checklists       Checklist[]
   inspections      Inspection[]
+  discrepancies Discrepancy[]
   alerts           Alert[]
   alertRuns        AlertRun[]
   alertEmails      AlertEmail[]
@@ -164,6 +165,7 @@ model Asset {
   maintenancePlans   MaintenancePlan[]
   workOrders         WorkOrder[]
   inspections        Inspection[]
+  discrepancies Discrepancy[]
   alerts             Alert[]
   state              AssetState
   brand              String?
@@ -315,6 +317,9 @@ model Movement {
   actorAccountId  String       @db.Uuid
   /// The moment of the insert, to the microsecond, so that the order is exact.
   createdAt       DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  /// When it was done, for one done without signal and sent later: null when it
+  /// was recorded at once.
+  occurredAt      DateTime?    @db.Timestamptz(6)
   opens           Assignment?  @relation("AssignmentOpened")
   closes          Assignment?  @relation("AssignmentClosed")
 
@@ -439,6 +444,36 @@ enum InspectionOutcome {
   REPROBADA
 }
 
+enum DiscrepancyKind {
+  ASIGNACION
+  DEVOLUCION
+  INSPECCION
+}
+
+/// What the app did without signal and was refused, kept until reviewed.
+model Discrepancy {
+  id                String          @id @default(uuid()) @db.Uuid
+  organizationId    String          @db.Uuid
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  operationId       String          @db.Uuid
+  actorAccountId    String          @db.Uuid
+  actorRole         UserRole
+  kind              DiscrepancyKind
+  assetId           String          @db.Uuid
+  asset             Asset           @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  /// What was asked, as it was read.
+  asked             Json
+  reason            String
+  occurredAt        DateTime        @db.Timestamptz(3)
+  createdAt         DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  closedAt          DateTime?       @db.Timestamptz(3)
+  closedByAccountId String?         @db.Uuid
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, operationId])
+  @@index([organizationId, closedAt, createdAt])
+}
+
 /// An inspection of an asset, kept for good: the database rejects changes and
 /// removals, as it does with the movements. It is signed by the account that
 /// records it, with the role it had and the server's time; the name is read
@@ -460,6 +495,9 @@ model Inspection {
   correctiveOrderId  String?           @db.Uuid
   correctiveOrder    WorkOrder?        @relation(fields: [organizationId, correctiveOrderId], references: [organizationId, id], onDelete: Restrict)
   inspectedAt        DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  /// When it arrived, for one done without signal: `inspectedAt` is then when
+  /// it was done. Null when it was recorded at once.
+  receivedAt         DateTime?         @db.Timestamptz(3)
 
   @@unique([organizationId, id])
   @@unique([organizationId, operationId])

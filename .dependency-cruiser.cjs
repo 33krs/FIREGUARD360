@@ -52,6 +52,15 @@ module.exports = {
       { path: `${MODULES}mantenciones/` },
       { path: `${MODULES}(inventario|reportes|movimientos|importacion)/` },
     ),
+    // discrepancias keeps what movimientos and mantenciones refuse: they use it,
+    // and it reads and writes their tables only through the transaction.
+    rule(
+      "discrepancias-below-what-it-serves",
+      { path: `${MODULES}discrepancias/` },
+      {
+        path: `${MODULES}(inventario|mantenciones|movimientos|reportes|importacion|alertas)/`,
+      },
+    ),
     // reportes reads from the others to print; they never use it back.
     rule(
       "reportes-above-the-others",

@@ -39,6 +39,10 @@ const identidad = {
 };
 
 const httpRefusals = load(`${MODULE}/http/refusals.ts`, {
+  "../../discrepancias": {
+    ...load("modules/discrepancias/dominio/discrepancy.ts"),
+    ...load("modules/discrepancias/http/kept.ts", { "@nestjs/common": nest }),
+  },
   "@nestjs/common": nest,
   "../../identidad": identidad,
   "../../organizaciones": { NotAMaintenanceManager, NotAnInspector },

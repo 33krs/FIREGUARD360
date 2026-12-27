@@ -42,6 +42,8 @@ const PERMISSIONS = [
   "CategoryController.update: inventory:manage",
   "ChecklistController.read: read",
   "ChecklistController.replace: maintenance:manage",
+  "DiscrepancyController.close: inventory:manage",
+  "DiscrepancyController.list: inventory:manage",
   "DocumentController.assetHistory: inventory:manage",
   "DocumentController.personSheet: inventory:manage",
   "DueController.list: read",

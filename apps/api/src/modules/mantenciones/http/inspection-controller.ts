@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -83,9 +84,13 @@ export class InspectionController {
     @Headers("origin") origin: string | undefined,
     @Headers("authorization") authorization?: string,
   ) {
-    if (!isFromApp(authorization)) assertTrustedOrigin(origin);
+    const app = isFromApp(authorization);
+    if (!app) assertTrustedOrigin(origin);
     const who = changer(request);
     const fields = readJsonObject(contentType, body);
+    // Only the app records without signal, so only it says how long ago.
+    if (!app && fields.secondsAgo !== undefined)
+      throw new BadRequestException("Invalid request");
     try {
       return {
         inspection: await recordInspection(this.db, { ...who, fields }),

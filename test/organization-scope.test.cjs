@@ -93,6 +93,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     auditEvent: delegate("AuditEvent"),
     category: delegate("Category"),
     checklist: delegate("Checklist"),
+    discrepancy: delegate("Discrepancy"),
     inspection: delegate("Inspection"),
     invitation: delegate("Invitation"),
     invitationOutbox: delegate("InvitationOutbox"),
@@ -156,6 +157,7 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     "auditEvent",
     "category",
     "checklist",
+    "discrepancy",
     "inspection",
     "invitation",
     "invitationOutbox",
@@ -184,6 +186,8 @@ test("an organization scope limits every query and rejects the rest", async (t) 
     assetPhoto: ["create", "delete", "findFirst", "findMany", "update"],
     category: inventory,
     checklist: inventory,
+    // What was refused is added and marked as reviewed.
+    discrepancy: inventory,
     // Like the log of movements, the inspections only grow.
     inspection: ["create", "findFirst", "findMany"],
     // Plans and orders are added and changed, never removed.

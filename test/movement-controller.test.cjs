@@ -83,7 +83,12 @@ function movements() {
         super(name);
       }
     };
+  const discrepancies = load("modules/discrepancias/dominio/discrepancy.ts");
   const loaded = load("modules/movimientos/http/movement-controller.ts", {
+    "../../discrepancias": {
+      ...discrepancies,
+      ...load("modules/discrepancias/http/kept.ts", { "@nestjs/common": nest }),
+    },
     "@nestjs/common": nest,
     "../../identidad": identidad,
     "../../inventario": {
