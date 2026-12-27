@@ -542,8 +542,14 @@ test("slow warnings do not cost the copy when the signal is lost meanwhile", asy
   const sessions = await open();
   state.before = async (path) => {
     if (path !== `${BASE}/alerts`) return;
-    // The rest of the copy has the time to arrive before the signal is lost.
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 1));
+    // The signal is lost once the rest of the copy has been answered, the
+    // checklists last. Given up on, so that a copy that waits for the warnings
+    // before asking for them fails and does not hang.
+    const last = `${BASE}/maintenance/checklists/trucks`;
+    for (let tries = 0; tries < 500 && !state.asked.includes(last); tries += 1)
+      await pause();
+    await pause();
     state.down = true;
   };
   assert.equal(await sessions.takeCopy(ORGANIZATION), taken);
