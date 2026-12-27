@@ -102,9 +102,9 @@ export function createSender({
           ({ status }) => status === "waiting",
         );
         if (!action || account() !== accountId) return;
-        const went = await sendOne(accountId, action);
-        if (went === "stop") return;
-        if (went === "taken") organizations.add(action.organizationId);
+        if (!(await sendOne(accountId, action))) return;
+        // Taken or not, what the server has is not what the copy says.
+        organizations.add(action.organizationId);
       }
     } finally {
       for (const organizationId of organizations) taken(organizationId);
@@ -112,22 +112,23 @@ export function createSender({
     }
   }
 
+  /** Whether it waits no more; if it does, the rest waits behind it. */
   async function sendOne(accountId: string, action: Action) {
     const watch = watched.get(action.operationId);
     const late = !watch?.direct;
     if (late && now() - action.doneAt > MAX_AGE_MS) {
       const refusal = { status: 400, reason: "too-old" };
       await outbox.settle(action.operationId, "refused", refusal);
-      return "settled";
+      return true;
     }
     try {
       const value = await attempt(accountId, action, late);
       await outbox.confirm(action.operationId);
       if (watch) watch.outcome = { status: "sent", value };
-      return "taken";
+      return true;
     } catch (error) {
       // Signed out or another account: it stays for its own.
-      if (account() !== accountId || !isRefusal(error)) return "stop";
+      if (account() !== accountId || !isRefusal(error)) return false;
       const refusal: Refusal = {
         status: error.status,
         ...(error.reason !== undefined && { reason: error.reason }),
@@ -140,7 +141,7 @@ export function createSender({
         await outbox.remove(action.operationId);
         watch.refused = error;
       } else await outbox.settle(action.operationId, "refused", refusal);
-      return "settled";
+      return true;
     }
   }
 

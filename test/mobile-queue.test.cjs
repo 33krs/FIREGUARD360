@@ -8,7 +8,10 @@ const {
   ORGANIZATION,
   AXE,
   MASK,
+  CART,
   BASE,
+  field,
+  answerFor,
   database,
   copies,
   world,
@@ -502,4 +505,179 @@ test("a refusal that cannot be noted does not set off sending without end", asyn
   await sessions.sync();
   await settled();
   assert.deepEqual(posted(state), ["op-a"]);
+});
+
+/** The history of an asset as the API answers it, ending in that operation. */
+const lastMoved = (assetId, operationId) => ({
+  holder: { personId: "ana", since: "2026-03-09T15:00:00.000Z", dueOn: null },
+  movements: [
+    {
+      id: `made-${operationId}`,
+      operationId,
+      assetId,
+      kind: "assignment",
+      personId: "ana",
+      from: null,
+      to: null,
+      dueOn: null,
+      note: null,
+      recordedAt: "2026-12-27T13:00:00.000Z",
+    },
+  ],
+});
+
+test("a movement goes after the last one its sheet was shown with", async () => {
+  const { loadSheet } = await sheet();
+  // With a copy taken before that movement, and with no copy at all.
+  for (const copied of [true, false]) {
+    const { state, open } = await phone();
+    const sessions = await open();
+    if (copied) await sessions.takeCopy(ORGANIZATION);
+    // Recorded on the web since, and shown by the sheet read with signal.
+    state.answers[moves(AXE)] = lastMoved(AXE, "op-2");
+    await loadSheet(sessions.ask, ORGANIZATION, AXE, "Operador");
+    state.down = true;
+    await sessions.record(giveBack(AXE, "op-r"));
+    const [kept] = sessions.pending();
+    assert.match(kept.asset, /H-01/, `copy: ${copied}`);
+    signalBack(state, 60_000);
+    await sessions.sync();
+    assert.equal(state.posts[0].body.after, "op-2", `copy: ${copied}`);
+  }
+});
+
+test("without signal the sheet shows what it last showed with it", async () => {
+  const { loadSheet } = await sheet();
+  const { state, open } = await phone();
+  const sessions = await open();
+  await sessions.takeCopy(ORGANIZATION);
+  // Given back and moved on the web since the copy was taken.
+  state.answers[moves(AXE)] = { holder: null, movements: [] };
+  state.answers[`${BASE}/assets/${AXE}`] = {
+    asset: {
+      ...state.answers[`${BASE}/assets/${AXE}`].asset,
+      placeId: "shelf",
+      containerId: null,
+    },
+  };
+  await loadSheet(sessions.ask, ORGANIZATION, AXE, "Operador");
+  state.down = true;
+  state.time += 60_000;
+  const seen = rows(
+    await loadSheet(sessions.ask, ORGANIZATION, AXE, "Operador"),
+  );
+  assert.equal(seen["Asignación"], "No está asignado a nadie.");
+  assert.equal(seen["Lugar"], "Estante 3");
+});
+
+test("what the server was sent is where the next one goes after, with no copy", async () => {
+  const { createCopy } = await copies();
+  const copy = createCopy(async () => database());
+  await copy.keepSession(answerFor("account-1"));
+  const read = `${BASE}/assets/${MASK}`;
+  await copy.learn("account-1", `${read}/movements`, lastMoved(MASK, "op-2"));
+  await copy.outbox.add("account-1", giveBack(MASK, "op-r"), () => {});
+  await copy.outbox.confirm("op-r");
+  await copy.outbox.add("account-1", assignment(MASK, "op-a"), () => {});
+  const [next] = await copy.outbox.all("account-1");
+  assert.equal(next.after, "op-r");
+});
+
+test("a copy asked for before something was taken does not replace it", async () => {
+  const { createCopy } = await copies();
+  const copy = createCopy(async () => database());
+  await copy.keepSession(answerFor("account-1"));
+  await copy.outbox.add("account-1", assignment(MASK, "op-a"), () => {});
+  const { state } = world();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const taking = copy.take("account-1", ORGANIZATION, async (path, readIt) => {
+    await held;
+    return readIt(state.answers[path]);
+  });
+  await copy.outbox.confirm("op-a");
+  release();
+  assert.equal(await taking, null);
+});
+
+test("what is left for review takes the copy anew", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(assignment(MASK, "op-a"));
+  signalBack(state);
+  state.reply = () =>
+    refusal(409, "The asset is already assigned", { kept: true });
+  const before = state.asked.filter((path) => path.endsWith("/offline/assets"));
+  await sessions.sync();
+  await settled();
+  const after = state.asked.filter((path) => path.endsWith("/offline/assets"));
+  assert.equal(after.length, before.length + 1);
+});
+
+test("a keychain that does not answer does not refuse what waits", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(assignment(MASK, "op-a"));
+  signalBack(state);
+  state.locked = true;
+  await sessions.sync();
+  assert.deepEqual(waiting(sessions), [["op-a", "waiting"]]);
+  state.locked = false;
+  await sessions.sync();
+  assert.deepEqual(posted(state), ["op-a"]);
+  assert.deepEqual(sessions.pending(), []);
+});
+
+test("what was asked is told whole, with names where they can be read", async () => {
+  const { askedSaid } = await import("../apps/mobile/src/session/messages.ts");
+  const { loadNames } = await field();
+  const { open } = await phone();
+  const sessions = await open();
+  const actions = [
+    action("assignment", MASK, "op-a", {
+      kind: "assignment",
+      personId: "ana",
+      dueOn: "2026-12-31",
+    }),
+    giveBack(AXE, "op-r", { containerId: CART, note: "Con funda" }),
+    giveBack(MASK, "op-s", { placeId: "shelf" }),
+    giveBack(MASK, "op-t"),
+    action(
+      "inspection",
+      MASK,
+      "op-i",
+      { results: [{ answer: "CUMPLE", note: "Mango gastado" }] },
+      { items: ["Sin daños"] },
+    ),
+  ];
+  const names = await loadNames(sessions.ask, actions);
+  assert.deepEqual(
+    actions.map((asked) => askedSaid(asked, names)),
+    [
+      ["Para Ana Soto", "Devolver el 31-12-2026"],
+      ["Queda dentro de B-1 Carro 1", "Nota: Con funda"],
+      ["Queda en Estante 3"],
+      ["Queda donde estaba"],
+      ["Sin daños: Cumple. Mango gastado"],
+    ],
+  );
+  assert.deepEqual(
+    actions.slice(0, 3).map((asked) => askedSaid(asked, {})[0]),
+    [
+      "Para una persona sin nombre disponible",
+      "Queda dentro de un carro",
+      "Queda en otro lugar",
+    ],
+  );
+});
+
+test("a kept refusal of what no longer exists says so", async () => {
+  const { actionProblem } =
+    await import("../apps/mobile/src/session/messages.ts");
+  assert.equal(
+    actionProblem({
+      kind: "return",
+      status: "review",
+      refusal: { status: 404, reason: "Not Found" },
+    }),
+    "El activo o la persona ya no existe. Quedó para revisión en la web.",
+  );
 });

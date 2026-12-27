@@ -132,6 +132,46 @@ export function recordInspection(
   });
 }
 
+/** The names behind the ids of what was asked, as far as they can be read. */
+export async function loadNames(
+  ask: Ask,
+  actions: Pick<NewAction, "organizationId" | "body">[],
+): Promise<Record<string, string>> {
+  type Named = [string, string][];
+  // By address, so that each is read once.
+  const reads = new Map<string, () => Promise<Named>>();
+  for (const { organizationId, body } of actions) {
+    const organization = `/organizations/${organizationId}`;
+    if (typeof body.personId === "string") {
+      const path = `${organization}/people`;
+      reads.set(path, async () =>
+        (await ask(path, readPeople)).map(({ id, name }) => [id, name]),
+      );
+    }
+    if (typeof body.placeId === "string") {
+      const path = `${organization}/places`;
+      reads.set(path, async () =>
+        placeEntries(await ask(path, readPlaces)).map(({ id, path }) => [
+          id,
+          path,
+        ]),
+      );
+    }
+    if (typeof body.containerId === "string") {
+      const path = `${organization}/assets/${body.containerId}`;
+      reads.set(path, async () => {
+        const { id, code, name } = await ask(path, readAsset);
+        return [[id, `${code} ${name}`]];
+      });
+    }
+  }
+  // What cannot be read goes unnamed; the rest is still told.
+  const found = await Promise.all(
+    [...reads.values()].map((read) => read().catch((): Named => [])),
+  );
+  return Object.fromEntries(found.flat());
+}
+
 const TYPED_DAY = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/;
 
 /**

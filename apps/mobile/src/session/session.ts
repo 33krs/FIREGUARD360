@@ -209,8 +209,9 @@ export function createSessionController(
   ) {
     const token = await store.read().catch(() => null);
     try {
-      // No token is no session: the server would refuse.
-      if (!token) throw new ApiError(403);
+      // No token is no session: the server would refuse. What waits is not
+      // refused for that, as the keychain may answer next time.
+      if (!token) throw new ApiError(byQueue ? null : 403);
       const value = await run(token);
       answered(byQueue);
       return value;
@@ -265,6 +266,19 @@ export function createSessionController(
       }, true),
   });
 
+  /** Asks the server, and has the copy note what it says. */
+  async function askNoting<Value>(path: string, read: Reader<Value>) {
+    const accountId = account();
+    let said: unknown;
+    const value = await askServer(path, (body) => {
+      said = body;
+      return read(body);
+    });
+    if (accountId !== null && account() === accountId)
+      await copy.learn(accountId, path, said).catch(failed);
+    return value;
+  }
+
   /** Asks the server; without an answer, what the copy says. */
   async function answer<Value>(
     path: string,
@@ -290,7 +304,7 @@ export function createSessionController(
       }
     }
     try {
-      return await askServer(path, read);
+      return await askNoting(path, read);
     } catch (error) {
       // No answer at all, or only that the server could not give one.
       const status = error instanceof ApiError ? error.status : 0;

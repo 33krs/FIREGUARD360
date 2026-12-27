@@ -1,7 +1,10 @@
 import {
   INSPECTION_CONFLICTS,
   MOVEMENT_CONFLICTS,
+  answerText,
+  formatDay,
   lateReasonText,
+  type Answer,
   type Inspection,
   type Movement,
   type MovementKind,
@@ -186,7 +189,11 @@ export function actionProblem({
   if (!refusal) return "";
   const reason = refusal.reason ?? "";
   if (status === "review")
-    return `${lateReasonText(reason)} Quedó para revisión en la web.`;
+    return `${
+      refusal.status === 404
+        ? "El activo o la persona ya no existe."
+        : lateReasonText(reason)
+    } Quedó para revisión en la web.`;
   if (reason === "too-old")
     return "No se envió: pasaron más de 30 días sin poder enviarlo.";
   const why =
@@ -198,4 +205,40 @@ export function actionProblem({
           ? lateReasonText(reason)
           : "El servidor no aceptó los datos.";
   return `No se registró. ${why}`;
+}
+
+/** What a form asked, in words, to tell it or to record it again. */
+export function askedSaid(
+  { kind, body, items }: Pick<Action, "kind" | "body" | "items">,
+  names: Record<string, string>,
+): string[] {
+  const text = (field: string) =>
+    typeof body[field] === "string" ? body[field] : "";
+  const named = (field: string, otherwise: string) =>
+    names[text(field)] ?? otherwise;
+  const lines: string[] = [];
+  if (kind === "assignment") {
+    lines.push(
+      `Para ${named("personId", "una persona sin nombre disponible")}`,
+    );
+    if (text("dueOn")) lines.push(`Devolver el ${formatDay(text("dueOn"))}`);
+  }
+  if (kind === "return")
+    lines.push(
+      text("containerId")
+        ? `Queda dentro de ${named("containerId", "un carro")}`
+        : text("placeId")
+          ? `Queda en ${named("placeId", "otro lugar")}`
+          : "Queda donde estaba",
+    );
+  if (text("note")) lines.push(`Nota: ${text("note")}`);
+  const results = Array.isArray(body.results)
+    ? (body.results as { answer: Answer; note?: string }[])
+    : [];
+  results.forEach(({ answer, note }, index) =>
+    lines.push(
+      `${items?.[index] ?? `Ítem ${index + 1}`}: ${answerText(answer)}${note ? `. ${note}` : ""}`,
+    ),
+  );
+  return lines;
 }

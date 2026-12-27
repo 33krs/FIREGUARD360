@@ -9,6 +9,7 @@ import {
   listIn,
   readCategories,
   readChecklistOf,
+  readAsset,
   readHistory,
   readPeople,
   readPlaces,
@@ -64,6 +65,11 @@ export interface Copy {
   answer(accountId: string, path: string): Promise<Kept | undefined>;
   /** What waits to be sent, which the copy shows done. */
   outbox: Outbox;
+  /**
+   * Notes what the server has just said of an asset, so that what is recorded
+   * next goes by it, and not by an older copy or by none.
+   */
+  learn(accountId: string, path: string, body: unknown): Promise<void>;
 }
 
 /** For where there is nothing to keep a copy in. */
@@ -74,6 +80,7 @@ export const NO_COPY: Copy = {
   take: async () => null,
   takenAt: async () => null,
   answer: async () => undefined,
+  learn: async () => {},
   outbox: {
     add: async () => {
       throw new Error("There is nowhere to keep it");
@@ -132,6 +139,25 @@ const isCopiedAsset = (value: unknown): value is CopiedAsset =>
 const readCopiedAssets = (body: unknown) =>
   listIn(body, "assets", isCopiedAsset);
 
+/** What an answer about one asset says of what is kept of it. */
+function saidOf(
+  part: string | undefined,
+  body: unknown,
+): Partial<CopiedAsset> | undefined {
+  if (part === undefined) return readAsset(body);
+  const history = part === "/movements" ? readHistory(body) : undefined;
+  if (!history) return undefined;
+  // The newest comes first.
+  const last = history.movements[0] as { operationId?: unknown } | undefined;
+  const operationId = last ? last.operationId : null;
+  return {
+    holder: history.holder,
+    ...((operationId === null || typeof operationId === "string") && {
+      lastOperationId: operationId,
+    }),
+  };
+}
+
 /** The asset as it is answered by itself. */
 function alone(copied: CopiedAsset) {
   const asset: Partial<CopiedAsset> = { ...copied };
@@ -180,6 +206,10 @@ export function createCopy(
   // must not replace what a later one brought.
   let takes = 0;
   const writtenBy = new Map<string, number>();
+  // What the server said of an asset there is no copy of.
+  const learned = new Map<string, Partial<CopiedAsset>>();
+  const learnOf = (assetId: string, said: Partial<CopiedAsset>) =>
+    learned.set(assetId, { ...learned.get(assetId), ...said });
 
   async function sessionIn(statements: CopyStatements) {
     const row = await statements.getFirstAsync<{ body: string }>(
@@ -226,6 +256,22 @@ export function createCopy(
     );
     return row?.body;
   }
+
+  const keep = (
+    statements: CopyStatements,
+    organizationId: string,
+    asset: CopiedAsset,
+  ) =>
+    statements.runAsync(
+      "UPDATE asset SET category_id = ?, state = ?, body = ? WHERE organization_id = ? AND id = ?",
+      [
+        asset.categoryId,
+        asset.state,
+        JSON.stringify(asset),
+        organizationId,
+        asset.id,
+      ],
+    );
 
   /** The asset with what waits to be sent of it already done. */
   async function shownAsset(
@@ -309,7 +355,9 @@ export function createCopy(
           action.organizationId,
           action.assetId,
         );
-        const copied: CopiedAsset | undefined = body && JSON.parse(body);
+        const known: Partial<CopiedAsset> = body
+          ? JSON.parse(body)
+          : (learned.get(action.assetId) ?? {});
         // The one before it, or the last the copy knows of.
         const before = waiting
           .filter(
@@ -323,8 +371,8 @@ export function createCopy(
           after:
             action.kind === "inspection"
               ? null
-              : (before?.operationId ?? copied?.lastOperationId ?? null),
-          asset: copied ? `${copied.code} ${copied.name}` : "",
+              : (before?.operationId ?? known.lastOperationId ?? null),
+          asset: known.code ? `${known.code} ${known.name}` : "",
           status: "waiting",
           refusal: null,
         };
@@ -347,17 +395,18 @@ export function createCopy(
       write(async (statements) => {
         const action = await actionOf(statements, operationId);
         if (!action) return;
-        const { organizationId, assetId } = action;
+        const { organizationId, assetId, kind } = action;
         const body = await assetBody(statements, organizationId, assetId);
-        if (body !== undefined) {
-          const asset = applied<CopiedAsset>(JSON.parse(body), action);
-          await statements.runAsync(
-            "UPDATE asset SET state = ?, body = ? WHERE organization_id = ? AND id = ?",
-            [asset.state, JSON.stringify(asset), organizationId, assetId],
+        if (body !== undefined)
+          await keep(
+            statements,
+            organizationId,
+            applied<CopiedAsset>(JSON.parse(body), action),
           );
-          // A copy still being taken may have been asked for before this.
-          writtenBy.set(organizationId, ++takes);
-        }
+        else if (kind !== "inspection")
+          learnOf(assetId, { lastOperationId: operationId });
+        // A copy still being taken may have been asked for before this.
+        writtenBy.set(organizationId, ++takes);
         await drop(statements, operationId);
       }),
 
@@ -398,6 +447,7 @@ export function createCopy(
 
     erase: () =>
       write(async (statements) => {
+        learned.clear();
         for (const table of ["session", ...OF_AN_ORGANIZATION])
           await statements.runAsync(`DELETE FROM ${table}`, []);
       }),
@@ -472,6 +522,23 @@ export function createCopy(
     },
 
     takenAt,
+
+    async learn(accountId, path, body) {
+      const [, organizationId, rest] = ORGANIZATION.exec(path) ?? [];
+      const [, assetId, part] = ASSET.exec(rest ?? "") ?? [];
+      const said = assetId ? saidOf(part, body) : undefined;
+      if (!said) return;
+      await write(async (statements) => {
+        if ((await sessionIn(statements))?.account.id !== accountId) return;
+        const kept = await assetBody(statements, organizationId, assetId);
+        if (kept === undefined) learnOf(assetId, said);
+        else
+          await keep(statements, organizationId, {
+            ...JSON.parse(kept),
+            ...said,
+          });
+      });
+    },
 
     answer: (accountId, path) =>
       inTurn(async (db) => {

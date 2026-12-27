@@ -1,14 +1,9 @@
-import {
-  answerText,
-  formatDay,
-  formatMoment,
-  readPeople,
-} from "@fireguard/shared";
+import { formatMoment } from "@fireguard/shared";
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { loadNames } from "../asset/field.ts";
 import { Button, Message, Screen, colors, styles } from "../components/ui.tsx";
-import type { Action } from "../offline/queue.ts";
-import { ACTION_NAMES, actionProblem } from "../session/messages.ts";
+import { ACTION_NAMES, actionProblem, askedSaid } from "../session/messages.ts";
 import { useSession } from "../session/session-context.tsx";
 
 /** What was recorded on the phone and the server has not taken. */
@@ -16,30 +11,24 @@ export default function Pending() {
   const { pending, sync, discard, ask } = useSession();
   const [sending, setSending] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
-  // Whom each assignment is for, so that it can be told, or recorded anew.
-  const organizations = [
-    ...new Set(
-      pending
-        .filter(({ kind }) => kind === "assignment")
-        .map(({ organizationId }) => organizationId),
+  // The ids to be named, as one value that stays the same while they do.
+  const toName = JSON.stringify(
+    pending.map(
+      ({ organizationId, body: { personId, placeId, containerId } }) => ({
+        organizationId,
+        body: { personId, placeId, containerId },
+      }),
     ),
-  ].join();
+  );
   useEffect(() => {
     let current = true;
-    for (const id of organizations.split(",").filter(Boolean))
-      ask(`/organizations/${id}/people`, readPeople).then(
-        (people) => {
-          if (!current) return;
-          const found = people.map((person) => [person.id, person.name]);
-          setNames((before) => ({ ...before, ...Object.fromEntries(found) }));
-        },
-        // Without the names, the rest is still told.
-        () => {},
-      );
+    void loadNames(ask, JSON.parse(toName)).then(
+      (found) => current && setNames(found),
+    );
     return () => {
       current = false;
     };
-  }, [ask, organizations]);
+  }, [ask, toName]);
 
   if (!pending.length) return <Message>No hay registros pendientes.</Message>;
 
@@ -66,7 +55,7 @@ export default function Pending() {
           <Text style={local.moment}>
             {formatMoment(new Date(action.doneAt).toISOString())}
           </Text>
-          {asked(action, names).map((line, index) => (
+          {askedSaid(action, names).map((line, index) => (
             <Text key={index} style={styles.paragraph}>
               {line}
             </Text>
@@ -89,27 +78,6 @@ export default function Pending() {
       ))}
     </Screen>
   );
-}
-
-/** What the form asked, as far as it helps to tell or record it again. */
-function asked(
-  { body, items }: Action,
-  names: Record<string, string>,
-): string[] {
-  const lines: string[] = [];
-  const person = typeof body.personId === "string" && names[body.personId];
-  if (person) lines.push(`Para ${person}`);
-  if (typeof body.dueOn === "string")
-    lines.push(`Devolver el ${formatDay(body.dueOn)}`);
-  if (typeof body.note === "string") lines.push(body.note);
-  const results = Array.isArray(body.results) ? body.results : [];
-  results.forEach(({ answer, note }, index) => {
-    if (answer === "CUMPLE") return;
-    lines.push(
-      `${items?.[index] ?? `Ítem ${index + 1}`}: ${answerText(answer)}${note ? `. ${note}` : ""}`,
-    );
-  });
-  return lines;
 }
 
 const local = StyleSheet.create({
