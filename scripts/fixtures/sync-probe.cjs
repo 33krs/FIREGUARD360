@@ -490,6 +490,52 @@ const dayAgo = (days) =>
       });
       // None of them took it back.
       assert.equal((await read(movementsOf(pump))).movements.length, 1);
+
+      // The copy the app keeps: every asset, with what reading them one at a
+      // time would tell.
+      const copyOf = async (who) => {
+        const answer = await call("GET", `${at}/offline/assets`, who);
+        assert.equal(answer.status, 200);
+        assert.equal(answer.headers.get("cache-control"), "no-store");
+        return (await answer.json()).assets;
+      };
+      const lent = await newAsset("SYNC-9");
+      const idle = await newAsset("SYNC-10");
+      const mistake = await newAsset("SYNC-11");
+      await make("DELETE", `/assets/${mistake.id}`);
+      await make("POST", movementsOf(lent), handover({ dueOn: dayAgo(-3) }));
+      const copy = await copyOf(app);
+      const copied = (asset) => copy.find(({ id }) => id === asset.id);
+      assert.equal(copied(mistake), undefined);
+      assert.equal(
+        copy.length,
+        await db.asset.count({
+          where: { organizationId: organization.id, deletedAt: null },
+        }),
+      );
+      for (const asset of [lent, idle, hose, mask]) {
+        const alone = await read(`/assets/${asset.id}`);
+        const history = await read(movementsOf(asset));
+        assert.deepEqual(copied(asset), {
+          ...alone.asset,
+          holder: history.holder,
+          lastOperationId: history.movements[0]?.operationId ?? null,
+        });
+      }
+      assert.ok(copied(lent).holder);
+      assert.ok(copied(lent).qrToken);
+      assert.equal(copied(idle).lastOperationId, null);
+      assert.deepEqual(await copyOf(member), copy);
+      assert.equal(
+        (
+          await call(
+            "GET",
+            `/organizations/${randomUUID()}/offline/assets`,
+            app,
+          )
+        ).status,
+        404,
+      );
     });
     process.exitCode = 0;
   } finally {

@@ -63,6 +63,7 @@ const PERMISSIONS = [
   "MemberController.remove: users:manage",
   "MovementController.list: read",
   "MovementController.record: movement:record",
+  "OfflineController.list: read",
   "OrderController.cancel: maintenance:manage",
   "OrderController.complete: maintenance:manage",
   "OrderController.create: maintenance:manage",

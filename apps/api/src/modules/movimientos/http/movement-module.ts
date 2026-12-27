@@ -13,6 +13,7 @@ import {
   ErasureController,
   HoldingController,
   MovementController,
+  OfflineController,
 } from "./movement-controller";
 
 /** Loaded with login, like every route inside an organization. */
@@ -21,6 +22,7 @@ import {
   controllers: [
     MovementController,
     HoldingController,
+    OfflineController,
     ErasureController,
     DocumentController,
   ],

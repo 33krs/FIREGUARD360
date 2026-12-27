@@ -584,6 +584,13 @@ dos llevan `Cache-Control: no-store`. Un movimiento responde `id`, `operationId`
 `assetId`, `personId`, `from` y `to` (cada uno `{ placeId, containerId }` o
 `null`), `dueOn`, `note` y `recordedAt`.
 
+`GET offline/assets` responde `{ "assets": [...] }` con lo que la aplicación
+guarda para trabajar sin señal: cada activo no eliminado, como lo responde
+`GET assets/:assetId` (incluido el token de su QR), más `holder` y
+`lastOperationId`, el `operationId` de su último movimiento o `null`. Todo se
+lee en un mismo instante. Lo puede pedir quien tiene permiso de lectura, que ya
+puede leer lo mismo activo por activo, y lleva `Cache-Control: no-store`.
+
 La bitácora no se modifica ni se borra: la base de datos lo hace cumplir con un
 disparador, también en modo réplica, y el rol de la API solo puede agregar y
 leer. Una asignación se cierra una sola vez: otro disparador impide reabrirla o

@@ -631,6 +631,19 @@ const NEWEST_FIRST: { createdAt?: "desc"; id?: "desc" }[] = [
   { id: "desc" },
 ];
 
+/** Every asset that is not deleted, as each is answered when read by itself. */
+export async function readAssetsWithTokens(
+  tx: Pick<OrganizationTransaction, "asset">,
+  organizationId: string,
+) {
+  const rows = await tx.asset.findMany({
+    where: { organizationId, deletedAt: null },
+    orderBy: NEWEST_FIRST,
+    select: SELECT_WITH_TOKEN,
+  });
+  return rows.map(viewWithToken);
+}
+
 /**
  * A page of the assets of the organization, newest first, without the deleted
  * ones, nor the DE_BAJA unless that state is asked for. `nextCursor` is where
