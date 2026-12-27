@@ -90,6 +90,7 @@ export const NO_COPY: Copy = {
     all: async () => [],
     settle: async () => {},
     confirm: async () => {},
+    hold: async () => {},
     remove: async () => {},
     discard: async () => {},
   },
@@ -385,7 +386,15 @@ export function createCopy(
           "INSERT INTO queue (operation_id, account_id, body) VALUES (?, ?, ?)",
           [action.operationId, accountId, JSON.stringify(kept)],
         );
-        placed(waiting.length > 0);
+        // One the server fails on holds back only what is of its asset.
+        const held = new Set(
+          waiting.filter(({ stuck }) => stuck).map(({ assetId }) => assetId),
+        );
+        placed(
+          waiting.some(
+            ({ assetId }) => assetId === action.assetId || !held.has(assetId),
+          ),
+        );
       }),
 
     all: (accountId) => inTurn((db) => actionsOf(db, accountId)),
@@ -416,6 +425,12 @@ export function createCopy(
         await drop(statements, operationId);
       }),
 
+    hold: (operationId, stuck) =>
+      write(async (statements) => {
+        const action = await actionOf(statements, operationId);
+        if (action) await save(statements, { ...action, stuck });
+      }),
+
     remove: (operationId) =>
       write(async (statements) => {
         await drop(statements, operationId);
@@ -424,8 +439,19 @@ export function createCopy(
     discard: (operationId) =>
       write(async (statements) => {
         const action = await actionOf(statements, operationId);
-        if (action && action.status !== "waiting")
-          await drop(statements, operationId);
+        if (!action || (action.status === "waiting" && !action.stuck)) return;
+        await drop(statements, operationId);
+        // After a server error it was never recorded: what came after it goes
+        // after what it did. An answer that could not be read may be of one
+        // that was.
+        if (action.status !== "waiting" || action.stuck !== 500) return;
+        const rows = await statements.getAllAsync<{ body: string }>(
+          "SELECT body FROM queue",
+          [],
+        );
+        for (const later of rows.map(({ body }): Action => JSON.parse(body)))
+          if (later.after === operationId)
+            await save(statements, { ...later, after: action.after });
       }),
   };
 

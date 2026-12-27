@@ -378,6 +378,8 @@ export function createSessionController(
     async discard(operationId) {
       await copy.outbox.discard(operationId);
       await refresh();
+      // What waited behind it can go now.
+      void sender.send();
     },
     takeCopy,
   };

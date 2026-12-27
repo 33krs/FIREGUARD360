@@ -224,13 +224,27 @@ test("another refusal is told with its status, and not sent again", async () => 
   }
 });
 
-test("with no usable answer, the rest waits", async () => {
-  // A page of a network's own door is no answer of the server's either.
-  for (const status of [200, 408, 429, 500, 502]) {
+const stuck = (sessions) =>
+  sessions
+    .pending()
+    .filter(({ stuck }) => stuck)
+    .map(({ operationId }) => operationId);
+/** The server fails on those operations and takes the rest. */
+const failing = (state, ...operationIds) => {
+  const taking = state.reply;
+  state.reply = (path, sent) =>
+    operationIds.includes(sent.operationId) ? [500, {}] : taking(path, sent);
+  return () => (state.reply = taking);
+};
+
+test("when the server cannot be asked, the rest waits", async () => {
+  // A page of a network's own door, which is not JSON, is no answer either.
+  const answers = [[200], [408], [429], [502], [503], [504]];
+  for (const [status] of answers) {
     const { state, sessions } = await away();
     await sessions.record(assignment(MASK, "op-a"));
     await sessions.record(inspection(AXE, "op-b"));
-    state.reply = () => [status, {}];
+    state.reply = () => [status, status === 200 ? undefined : {}];
     signalBack(state);
     await sessions.sync();
     assert.deepEqual(posted(state), ["op-a"], `${status}`);
@@ -238,7 +252,99 @@ test("with no usable answer, the rest waits", async () => {
       ["op-a", "waiting"],
       ["op-b", "waiting"],
     ]);
+    assert.deepEqual(stuck(sessions), [], `${status}`);
   }
+});
+
+test("what the server fails on does not hold back the other assets", async () => {
+  // A server error, and answers of the server the app cannot read.
+  for (const status of [500, 200, 201]) {
+    const { state, sessions } = await away();
+    await sessions.record(assignment(MASK, "op-a"));
+    await sessions.record(giveBack(AXE, "op-r"));
+    await sessions.record(inspection(MASK, "op-i"));
+    const taking = state.reply;
+    state.reply = (path, sent) =>
+      sent.operationId === "op-a" ? [status, {}] : taking(path, sent);
+    signalBack(state);
+    await sessions.sync();
+    // What was done to the same asset waits behind it, in order.
+    assert.deepEqual(posted(state), ["op-a", "op-r"], `${status}`);
+    assert.deepEqual(waiting(sessions), [
+      ["op-a", "waiting"],
+      ["op-i", "waiting"],
+    ]);
+    assert.deepEqual(stuck(sessions), ["op-a"], `${status}`);
+
+    // It is tried again, and once taken what waited behind it goes too.
+    state.reply = taking;
+    await sessions.sync();
+    assert.deepEqual(posted(state).slice(2), ["op-a", "op-i"], `${status}`);
+    assert.deepEqual(waiting(sessions), []);
+  }
+});
+
+test("one the server fails on can be discarded, and the next goes after what it did", async () => {
+  const { state, sessions, read } = await away();
+  await sessions.record(giveBack(AXE, "op-r"));
+  await sessions.record(assignment(AXE, "op-a"));
+  failing(state, "op-r");
+  signalBack(state);
+  await sessions.sync();
+  assert.deepEqual(stuck(sessions), ["op-r"]);
+
+  await sessions.discard("op-r");
+  await settled();
+  assert.deepEqual(waiting(sessions), []);
+  assert.deepEqual(posted(state), ["op-r", "op-a"]);
+  // The server never recorded the return: the last one it knows is before it.
+  assert.equal(state.posts[1].body.after, "op-1");
+  assert.ok(await read(AXE));
+});
+
+test("an answer that could not be read may have been recorded: the next still goes after it", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(giveBack(AXE, "op-r"));
+  await sessions.record(assignment(AXE, "op-a"));
+  const taking = state.reply;
+  state.reply = (path, sent) =>
+    sent.operationId === "op-r" ? [201, {}] : taking(path, sent);
+  signalBack(state);
+  await sessions.sync();
+  await sessions.discard("op-r");
+  await settled();
+  assert.equal(state.posts.at(-1).body.after, "op-r");
+});
+
+test("one stuck does not make the next record of another asset a late one", async () => {
+  const { state, sessions } = await away();
+  await sessions.record(assignment(MASK, "op-a"));
+  failing(state, "op-a");
+  signalBack(state);
+  await sessions.sync();
+
+  const outcome = await sessions.record(giveBack(AXE, "op-r"));
+  assert.equal(outcome.status, "sent");
+  assert.equal("secondsAgo" in state.posts.at(-1).body, false);
+  assert.deepEqual(waiting(sessions), [["op-a", "waiting"]]);
+
+  // Of the same asset, it waits behind the stuck one.
+  const behind = await sessions.record(inspection(MASK, "op-i"));
+  assert.equal(behind.status, "waiting");
+});
+
+test("what waits is told as such, and why when the server fails on it", async () => {
+  const { waitingSaid } =
+    await import("../apps/mobile/src/session/messages.ts");
+  assert.equal(waitingSaid({}), "Sin enviar.");
+  assert.equal(
+    waitingSaid({ stuck: 500 }),
+    "Sin enviar: el servidor no pudo procesarlo. Se volverá a intentar. Si sigue igual, puede descartarlo.",
+  );
+  assert.equal(
+    waitingSaid({ stuck: 201 }),
+    "Sin enviar: no se pudo leer la respuesta del servidor. Se volverá a intentar. Si sigue igual, puede descartarlo.",
+  );
 });
 
 test("on the form with signal, a refusal is said and nothing is kept", async () => {

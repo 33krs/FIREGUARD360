@@ -3,8 +3,29 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { loadNames } from "../asset/field.ts";
 import { Button, Message, Screen, colors, styles } from "../components/ui.tsx";
-import { ACTION_NAMES, actionProblem, askedSaid } from "../session/messages.ts";
+import {
+  ACTION_NAMES,
+  actionProblem,
+  askedSaid,
+  waitingSaid,
+} from "../session/messages.ts";
 import { useSession } from "../session/session-context.tsx";
+
+/** Discarding one still to be sent is asked twice: it is lost. */
+function DiscardStuck({ onDiscard }: { onDiscard: () => void }) {
+  const [asked, setAsked] = useState(false);
+  if (!asked)
+    return <Button title="Descartar" onPress={() => setAsked(true)} quiet />;
+  return (
+    <>
+      <Text accessibilityRole="alert" style={styles.problem}>
+        Se borrará de este teléfono y no se volverá a enviar.
+      </Text>
+      <Button title="Descartar igual" onPress={onDiscard} />
+      <Button title="Cancelar" onPress={() => setAsked(false)} quiet />
+    </>
+  );
+}
 
 /** What was recorded on the phone and the server has not taken. */
 export default function Pending() {
@@ -61,7 +82,14 @@ export default function Pending() {
             </Text>
           ))}
           {action.status === "waiting" ? (
-            <Text style={local.moment}>Sin enviar.</Text>
+            <>
+              <Text style={local.moment}>{waitingSaid(action)}</Text>
+              {action.stuck && (
+                <DiscardStuck
+                  onDiscard={() => void discard(action.operationId)}
+                />
+              )}
+            </>
           ) : (
             <>
               <Text accessibilityRole="alert" style={styles.problem}>

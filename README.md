@@ -1585,11 +1585,15 @@ aviso hasta la siguiente. Si los avisos no se pueden leer, la copia se guarda si
 ellos.
 
 Lo que se registra sin respuesta del servidor (o con una respuesta 408, 429 o
-5xx) queda guardado en el teléfono, y la copia lo muestra como hecho. Se envía
+5xx, o una que la aplicación no puede leer) queda guardado en el teléfono, y la copia lo muestra como hecho. Se envía
 en el orden en que se hizo cuando el servidor vuelve a responder, al abrir la
 aplicación o al volver a ella, o con «Enviar ahora». Lo que el servidor no
 acepta, o deja para revisión en la web, queda en «Registros del teléfono», con
-el motivo, hasta que se descarta; lo que espera no se puede descartar. El
+el motivo, hasta que se descarta. Si el servidor falla con un registro (un error
+500, o una respuesta que la aplicación no puede leer), los de otros activos se
+envían igual y los del mismo activo esperan detrás; el que falla se vuelve a
+intentar, lo dice en la lista y se puede descartar, con una confirmación. El
+resto de lo que espera no se puede descartar. El
 servidor no recibe nada hecho hace más de 30 días. Lo que espera es de la cuenta
 que lo hizo: cerrar sesión avisa cuánto queda sin enviar, lo conserva y solo esa
 cuenta lo envía.

@@ -10,6 +10,8 @@ export class ApiError extends Error {
   reason: string | undefined;
   /** Refused, and kept by the API to be reviewed on the web. */
   kept: boolean;
+  /** No JSON came with it: it may not be the API's word, as a network's page. */
+  blank = false;
 
   constructor(status: number | null, reason?: string, kept = false) {
     super(status === null ? "No answer from the API" : `HTTP ${status}`);
@@ -48,11 +50,13 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 function refusal(status: number, body: unknown) {
   const { message, kept } =
     (body as { message?: unknown; kept?: unknown } | undefined) ?? {};
-  return new ApiError(
+  const error = new ApiError(
     status,
     typeof message === "string" ? message : undefined,
     kept === true,
   );
+  error.blank = body === undefined;
+  return error;
 }
 
 export function createClient(
