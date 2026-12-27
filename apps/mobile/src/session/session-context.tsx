@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import { createClient } from "../api/client.ts";
 import { serverAddress } from "../api/server-address.ts";
 import { Message } from "../components/ui.tsx";
@@ -36,7 +37,10 @@ interface SessionValue {
   signOut: SessionController["signOut"];
   ask: SessionController["ask"];
   reading: SessionController["reading"];
-  send: SessionController["send"];
+  record: SessionController["record"];
+  sync: SessionController["sync"];
+  discard: SessionController["discard"];
+  pending: ReturnType<SessionController["pending"]>;
   takeCopy: SessionController["takeCopy"];
   retry(): void;
 }
@@ -66,8 +70,19 @@ function Sessions({
     controller.subscribe,
     controller.current,
   );
+  const pending = useSyncExternalStore(
+    controller.subscribe,
+    controller.pending,
+  );
   useEffect(() => {
     void controller.open();
+  }, [controller]);
+  // Back in front, the signal may be back too.
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") void controller.sync();
+    });
+    return () => listener.remove();
   }, [controller]);
 
   const value: SessionValue = {
@@ -76,7 +91,10 @@ function Sessions({
     signOut: controller.signOut,
     ask: controller.ask,
     reading: controller.reading,
-    send: controller.send,
+    record: controller.record,
+    sync: controller.sync,
+    discard: controller.discard,
+    pending,
     takeCopy: controller.takeCopy,
     retry: () => void controller.open(),
   };

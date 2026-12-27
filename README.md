@@ -1562,8 +1562,8 @@ invitación con sus archivos, y responde `index.html` en las demás direcciones,
 `apps/mobile` es la aplicación para iPhone y Android. Por ahora permite iniciar
 sesión, elegir la organización, escanear la etiqueta QR de un activo, ver su
 ficha y, según el rol y el estado del activo, asignarlo a una persona, registrar
-su devolución e inspeccionarlo con la pauta de su categoría. Registrar necesita
-conexión. Los traslados, las fotos, el historial y el resto de las mantenciones
+su devolución e inspeccionarlo con la pauta de su categoría, también sin señal.
+Los traslados, las fotos, el historial y el resto de las mantenciones
 siguen en la web, igual que crear o editar fichas.
 
 Al abrir una organización con señal, la aplicación guarda en el teléfono una
@@ -1578,6 +1578,16 @@ suya cuando la aplicación vuelve a preguntarle al servidor. Mientras no haya se
 que a la cuenta se le quitó el acceso. En Android la aplicación queda fuera de
 las copias de seguridad; en un iPhone la copia puede entrar en el respaldo del
 teléfono.
+
+Lo que se registra sin respuesta del servidor (o con una respuesta 408, 429 o
+5xx) queda guardado en el teléfono, y la copia lo muestra como hecho. Se envía
+en el orden en que se hizo cuando el servidor vuelve a responder, al abrir la
+aplicación o al volver a ella, o con «Enviar ahora». Lo que el servidor no
+acepta, o deja para revisión en la web, queda en «Registros del teléfono», con
+el motivo, hasta que se descarta; lo que espera no se puede descartar. El
+servidor no recibe nada hecho hace más de 30 días. Lo que espera es de la cuenta
+que lo hizo: cerrar sesión avisa cuánto queda sin enviar, lo conserva y solo esa
+cuenta lo envía.
 
 La cámara se usa solo para leer etiquetas. De lo que lee, la aplicación toma
 únicamente el código del activo y lo consulta en su propio servidor: nunca abre

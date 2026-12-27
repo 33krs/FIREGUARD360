@@ -7,8 +7,6 @@ import {
   readAssetPage,
   readCategories,
   readChecklistOf,
-  readInspectionOf,
-  readMovement,
   readPeople,
   readPlaces,
   type Asset,
@@ -16,7 +14,9 @@ import {
   type Person,
   type PlaceEntry,
 } from "@fireguard/shared";
-import type { Ask, Send } from "../session/session.ts";
+import type { NewAction } from "../offline/queue.ts";
+import type { Outcome } from "../offline/sender.ts";
+import type { Ask } from "../session/session.ts";
 import { assertIds } from "./sheet.ts";
 
 /** A safeguard, not a limit anyone is meant to reach: 50 assets a page. */
@@ -90,28 +90,87 @@ export async function loadChecklist(
   );
 }
 
+/** Records what a form asks, now or when there is signal. */
+export type Keep = (action: NewAction) => Promise<Outcome>;
+
+/** What a form asks of an asset, with the operation it is asked under. */
+type Asked = Record<string, unknown>;
+
 export const recordMovement = (
-  send: Send,
+  keep: Keep,
   organizationId: string,
   assetId: string,
-  body: object,
+  body: Asked,
 ) =>
-  send(
-    `/organizations/${organizationId}/assets/${assetId}/movements`,
+  keep({
+    operationId: String(body.operationId),
+    organizationId,
+    assetId,
+    kind: body.kind === "return" ? "return" : "assignment",
     body,
-    readMovement,
-  );
+  });
 
-export const recordInspection = (
-  send: Send,
+export function recordInspection(
+  keep: Keep,
   organizationId: string,
-  body: object,
-) =>
-  send(
-    `/organizations/${organizationId}/maintenance/inspections`,
+  assetId: string,
+  body: Asked,
+  { items }: Checklist,
+) {
+  const results = body.results as { answer: string }[];
+  return keep({
+    operationId: String(body.operationId),
+    organizationId,
+    assetId,
+    kind: "inspection",
     body,
-    readInspectionOf,
+    // Kept for when it is sent late: the checklist may have changed by then.
+    items: items.map(({ text }) => text),
+    failed: results.some(
+      ({ answer }, index) => answer === "NO_CUMPLE" && items[index]?.critical,
+    ),
+  });
+}
+
+/** The names behind the ids of what was asked, as far as they can be read. */
+export async function loadNames(
+  ask: Ask,
+  actions: Pick<NewAction, "organizationId" | "body">[],
+): Promise<Record<string, string>> {
+  type Named = [string, string][];
+  // By address, so that each is read once.
+  const reads = new Map<string, () => Promise<Named>>();
+  for (const { organizationId, body } of actions) {
+    const organization = `/organizations/${organizationId}`;
+    if (typeof body.personId === "string") {
+      const path = `${organization}/people`;
+      reads.set(path, async () =>
+        (await ask(path, readPeople)).map(({ id, name }) => [id, name]),
+      );
+    }
+    if (typeof body.placeId === "string") {
+      const path = `${organization}/places`;
+      reads.set(path, async () =>
+        placeEntries(await ask(path, readPlaces)).map(({ id, path }) => [
+          id,
+          path,
+        ]),
+      );
+    }
+    if (typeof body.containerId === "string") {
+      const path = `${organization}/assets/${body.containerId}`;
+      reads.set(path, async () => {
+        const { id, code, name } = await ask(path, readAsset);
+        return [[id, `${code} ${name}`]];
+      });
+    }
+  }
+  // What cannot be read goes unnamed; the rest is still told.
+  const found = await Promise.all(
+    [...reads.values()].map((read) => read().catch((): Named => [])),
   );
+  return Object.fromEntries(found.flat());
+}
 
 const TYPED_DAY = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/;
 

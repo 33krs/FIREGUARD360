@@ -91,4 +91,5 @@ export {
   MOVEMENT_CONFLICTS,
   NOT_A_CART_REASON,
   NOT_CONTAINABLE_REASON,
+  lateReasonText,
 } from "./utils/refusals.ts";

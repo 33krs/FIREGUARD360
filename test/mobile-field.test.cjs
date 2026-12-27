@@ -27,8 +27,6 @@ const ANSWER = {
     { id: ORGANIZATION, name: "Primera Compañía", role: "Operador" },
   ],
 };
-const readName = (body) =>
-  typeof body?.name === "string" ? body.name : undefined;
 
 /** A signed-in controller whose next answers are these. */
 async function signedIn(...answers) {
@@ -51,25 +49,44 @@ async function signedIn(...answers) {
   return { sessions, sent };
 }
 
+const RETURNED = {
+  operationId: "op",
+  organizationId: ORGANIZATION,
+  assetId: ASSET,
+  kind: "return",
+  body: { operationId: "op", kind: "return" },
+};
+const movement = {
+  id: "m1",
+  assetId: ASSET,
+  kind: "return",
+  personId: "ana",
+  from: null,
+  to: null,
+  dueOn: null,
+  note: null,
+  recordedAt: "2026-12-27T13:00:00.000Z",
+};
+
 test("what is sent goes with the token, and its answer is checked", async () => {
   const { sessions, sent } = await signedIn(
-    json(201, { name: "Hacha" }),
-    json(200, { name: "Hacha" }),
+    json(201, { movement }),
+    json(200, { movement }),
     json(201, { nom: "Hacha" }),
     json(409, { message: "The asset is already assigned" }),
   );
-  const send = () => sessions.send("/thing", { kind: "return" }, readName);
-  assert.equal(await send(), "Hacha");
-  assert.equal(sent[1].url, "http://server.test/api/v1/thing");
+  const send = () => sessions.record(RETURNED);
+  assert.deepEqual(await send(), { status: "sent", value: movement });
+  assert.equal(sent[1].url, `http://server.test/api/v1${ITEM}/movements`);
   assert.equal(sent[1].init.method, "POST");
-  assert.equal(sent[1].init.body, '{"kind":"return"}');
+  assert.equal(sent[1].init.body, '{"operationId":"op","kind":"return"}');
   assert.deepEqual(sent[1].init.headers, {
     authorization: "Bearer app.t",
     "content-type": "application/json",
   });
   assert.equal(sent[1].init.credentials, "omit");
   // A retry is answered 200 with what was already recorded.
-  assert.equal(await send(), "Hacha");
+  assert.equal((await send()).status, "sent");
   await assert.rejects(send(), { status: 201 });
   await assert.rejects(send(), {
     status: 409,
@@ -79,7 +96,7 @@ test("what is sent goes with the token, and its answer is checked", async () => 
 
 test("a refused change shows that the session ended", async () => {
   const { sessions } = await signedIn(json(403, {}), json(403, {}));
-  await assert.rejects(sessions.send("/thing", {}, readName), { status: 403 });
+  await assert.rejects(sessions.record(RETURNED), { status: 403 });
   assert.deepEqual(sessions.current(), { status: "signed-out", ended: true });
 });
 
@@ -288,19 +305,44 @@ test("an address that names no asset asks nothing", async () => {
   assert.deepEqual(asked, []);
 });
 
-test("what is recorded goes to the routes the web uses", async () => {
+test("what a form records names its asset, and what failed of a checklist", async () => {
   const { recordInspection, recordMovement } = await field();
   const sent = [];
-  const send = async (address, body, read) => {
-    sent.push([address, body]);
-    return read({ movement: undefined });
-  };
-  await recordMovement(send, ORGANIZATION, ASSET, { kind: "return" });
-  await recordInspection(send, ORGANIZATION, { assetId: ASSET });
-  assert.deepEqual(sent, [
-    [`${ITEM}/movements`, { kind: "return" }],
-    [`${BASE}/maintenance/inspections`, { assetId: ASSET }],
-  ]);
+  const keep = async (action) => sent.push(action);
+  const items = [
+    { text: "Sin daños", critical: true },
+    { text: "Limpio", critical: false },
+  ];
+  const inspect = (operationId, ...answers) =>
+    recordInspection(
+      keep,
+      ORGANIZATION,
+      ASSET,
+      { operationId, results: answers.map((answer) => ({ answer })) },
+      { items },
+    );
+  await recordMovement(keep, ORGANIZATION, ASSET, {
+    operationId: "a",
+    kind: "return",
+  });
+  await inspect("b", "CUMPLE", "NO_CUMPLE");
+  await inspect("c", "NO_CUMPLE", "CUMPLE");
+  assert.deepEqual(sent[0], {
+    operationId: "a",
+    organizationId: ORGANIZATION,
+    assetId: ASSET,
+    kind: "return",
+    body: { operationId: "a", kind: "return" },
+  });
+  assert.deepEqual(
+    sent
+      .slice(1)
+      .map(({ kind, items: texts, failed }) => [kind, texts, failed]),
+    [
+      ["inspection", ["Sin daños", "Limpio"], false],
+      ["inspection", ["Sin daños", "Limpio"], true],
+    ],
+  );
 });
 
 test("a day is typed as the app writes it", async () => {

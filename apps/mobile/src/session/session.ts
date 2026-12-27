@@ -1,6 +1,8 @@
 import type { SessionAnswer } from "@fireguard/shared";
 import { ApiError, type Client, type Reader } from "../api/client.ts";
 import { NO_COPY, type Copy } from "../offline/copy.ts";
+import type { Action, NewAction } from "../offline/queue.ts";
+import { createSender, type Outcome } from "../offline/sender.ts";
 
 /** A server that did not answer is not waited for again this soon. */
 const UNANSWERED_MS = 30_000;
@@ -70,13 +72,6 @@ export async function endSession(
 /** Reads from the API as the signed-in person. */
 export type Ask = <Value>(path: string, read: Reader<Value>) => Promise<Value>;
 
-/** Records something in the API as the signed-in person. */
-export type Send = <Value>(
-  path: string,
-  body: object,
-  read: Reader<Value>,
-) => Promise<Value>;
-
 /** The reads of one screen. */
 export interface Reading {
   ask: Ask;
@@ -96,12 +91,19 @@ export interface SessionController {
   /** Asks the server, and the copy kept on the phone when it does not answer. */
   ask: Ask;
   reading(): Reading;
-  send: Send;
+  /** Records what a form asks: sent now, or kept to be sent with signal. */
+  record(action: NewAction): Promise<Outcome>;
+  /** Sends what waits, without waiting out a server that did not answer. */
+  sync(): Promise<void>;
+  /** What the account has recorded and the server has not taken. */
+  pending(): Action[];
+  /** Forgets one the server did not take. */
+  discard(operationId: string): Promise<void>;
   /**
    * Takes the copy of an organization anew, to read it without signal. Answers
    * when the one kept was taken.
    */
-  takeCopy(organizationId: string): Promise<string | null>;
+  takeCopy(organizationId: string, failed?: () => void): Promise<string | null>;
 }
 
 export interface SessionOptions {
@@ -117,9 +119,27 @@ export function createSessionController(
   let session: AppSession | null = null;
   let asked = 0;
   const listeners = new Set<() => void>();
-  const show = (next: AppSession | null) => {
-    session = next;
+  const notify = () => {
     for (const listener of listeners) listener();
+  };
+  const account = () =>
+    session?.status === "signed-in" ? session.account.id : null;
+  // What waits for the account on screen, for the screens to tell.
+  let pending: Action[] = [];
+  async function refresh() {
+    const accountId = account();
+    if (accountId === null) return;
+    const kept = await copy.outbox.all(accountId).catch(() => null);
+    if (!kept || account() !== accountId) return;
+    pending = kept;
+    notify();
+  }
+  const show = (next: AppSession | null) => {
+    const before = account();
+    session = next;
+    if (account() !== before) pending = [];
+    notify();
+    void refresh();
   };
   // When the server last gave no answer, unless it has answered since.
   let unanswered: number | null = null;
@@ -155,63 +175,120 @@ export function createSessionController(
         ));
       if (gone && turn === asked) await copy.erase().catch(failed);
     }
-    if (turn === asked) show(next);
+    if (turn !== asked) return;
+    const arriving = account() === null;
+    show(next);
+    // The server has just said who is in: what waits can go. A later check of
+    // the session does not count, as a refusal of what is sent asks for one.
+    if (arriving && next.status === "signed-in" && !fromKept)
+      void sender.send();
   }
   // Several questions may be refused at once. One check answers for all: a
   // second one would find the token already forgotten, and say nothing ended.
-  let checking: Promise<void> | null = null;
+  let checking: Promise<boolean> | null = null;
+  /** Whether the server said who is signed in. */
   const checkAgain = () =>
-    (checking ??= settle(async () => {
-      const next = await restoreSession(api, store);
-      // Not answered, it tells nothing: what is shown stays.
-      return next.status === "unreachable" ? (session ?? next) : next;
-    }).finally(() => {
+    (checking ??= (async () => {
+      let told = false;
+      await settle(async () => {
+        const next = await restoreSession(api, store);
+        told = next.status !== "unreachable";
+        // Not answered, it tells nothing: what is shown stays.
+        return told ? next : (session ?? next);
+      });
+      return told;
+    })().finally(() => {
       checking = null;
     }));
 
-  // The server answers: it is asked for the session if it has not said it yet.
-  function answered() {
+  // The server answers: it is asked for the session if it has not said it yet,
+  // and what waits is sent, unless this answers the sending itself.
+  function answered(byQueue: boolean) {
     unanswered = null;
     if (fromKept) void checkAgain();
+    if (!byQueue) void sender.send();
   }
 
-  async function withToken<Value>(run: (token: string) => Promise<Value>) {
+  async function withToken<Value>(
+    run: (token: string) => Promise<Value>,
+    byQueue = false,
+  ) {
     const token = await store.read().catch(() => null);
     try {
-      // No token is no session: the server would refuse.
-      if (!token) throw new ApiError(403);
+      // No token is no session: the server would refuse. What waits is not
+      // refused for that, as the keychain may answer next time.
+      if (!token) throw new ApiError(byQueue ? null : 403);
       const value = await run(token);
-      answered();
+      answered(byQueue);
       return value;
     } catch (error) {
       // A refusal is an answer too.
       if (token && error instanceof ApiError && error.status !== null)
-        answered();
+        answered(byQueue);
       // Refused because the session ended, or not found as one who is no longer
       // a member is answered: the session says if so, and what may be kept.
       const status = error instanceof ApiError ? error.status : null;
-      if ((status === 403 || status === 404) && session?.status === "signed-in")
-        await checkAgain();
+      if (
+        (status === 403 || status === 404) &&
+        session?.status === "signed-in"
+      ) {
+        // What waits is not refused while the session cannot be asked about.
+        if (!(await checkAgain()) && byQueue) throw new ApiError(null);
+      }
       throw error;
     }
   }
 
   const askServer = <Value>(path: string, read: Reader<Value>) =>
     withToken((token) => api.get(token, path, read));
-  const takeCopy = async (organizationId: string) => {
-    if (session?.status !== "signed-in") return null;
+  /** Notes that the server gave no answer. */
+  const heard = <Value>(asking: Promise<Value>) =>
+    asking.catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === null)
+        unanswered = now();
+      throw error;
+    });
+  const takeCopy = async (organizationId: string, failed?: () => void) => {
+    const accountId = account();
+    if (accountId === null) return null;
     return copy
-      .take(session.account.id, organizationId, async (path, read) => {
-        try {
-          return await askServer(path, read);
-        } catch (error) {
-          if (error instanceof ApiError && error.status === null)
-            unanswered = now();
-          throw error;
-        }
-      })
+      .take(
+        accountId,
+        organizationId,
+        (path, read) => heard(askServer(path, read)),
+        failed,
+      )
       .catch(() => null);
   };
+
+  const quiet = () => unanswered !== null && now() - unanswered < UNANSWERED_MS;
+  const sender = createSender({
+    outbox: copy.outbox,
+    account,
+    quiet,
+    now,
+    changed: refresh,
+    taken: (organizationId) => void takeCopy(organizationId),
+    post: (accountId, path, body, read) =>
+      withToken((token) => {
+        // Another may have signed in since it was asked to be sent.
+        if (account() !== accountId) throw new ApiError(null);
+        return heard(api.post(token, path, body, read));
+      }, true),
+  });
+
+  /** Asks the server, and has the copy note what it says. */
+  async function askNoting<Value>(path: string, read: Reader<Value>) {
+    const accountId = account();
+    const learn = accountId === null ? null : copy.learner(accountId, path);
+    let said: unknown;
+    const value = await askServer(path, (body) => {
+      said = body;
+      return read(body);
+    });
+    if (learn && account() === accountId) await learn(said).catch(failed);
+    return value;
+  }
 
   /** Asks the server; without an answer, what the copy says. */
   async function answer<Value>(
@@ -228,7 +305,7 @@ export function createSessionController(
       if (value !== undefined) copied(kept.takenAt);
       return value;
     };
-    if (unanswered !== null && now() - unanswered < UNANSWERED_MS) {
+    if (quiet()) {
       const kept = await fromCopy();
       if (kept) {
         const value = taken(kept);
@@ -238,7 +315,7 @@ export function createSessionController(
       }
     }
     try {
-      return await askServer(path, read);
+      return await askNoting(path, read);
     } catch (error) {
       // No answer at all, or only that the server could not give one.
       const status = error instanceof ApiError ? error.status : 0;
@@ -288,14 +365,19 @@ export function createSessionController(
         from: () => from,
       };
     },
-    async send<Value>(path: string, body: object, read: Reader<Value>) {
-      const value = await withToken((token) =>
-        api.post(token, path, body, read),
-      );
-      // What was just recorded changed what the copy says.
-      const [, organizationId] = /^\/organizations\/([^/]+)\//.exec(path) ?? [];
-      if (organizationId) void takeCopy(organizationId);
-      return value;
+    async record(action) {
+      const accountId = account();
+      if (accountId === null) throw new ApiError(403);
+      return sender.record(accountId, action);
+    },
+    sync() {
+      unanswered = null;
+      return sender.send();
+    },
+    pending: () => pending,
+    async discard(operationId) {
+      await copy.outbox.discard(operationId);
+      await refresh();
     },
     takeCopy,
   };

@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { loadSheet } from "../../../asset/sheet.ts";
 import { NotRead, useAssetRead } from "../../../components/asset-read.tsx";
@@ -12,8 +13,21 @@ const FORMS = [
 ] as const;
 
 export default function Asset() {
-  const { organizationId, assetId, organization, read, retry } =
-    useAssetRead(loadSheet);
+  const {
+    organizationId,
+    assetId,
+    organization,
+    read,
+    retry,
+    reload,
+    waiting,
+  } = useAssetRead(loadSheet);
+  // What has just been sent changed what the server says of the asset.
+  const [unsent, setUnsent] = useState(waiting);
+  if (waiting !== unsent) {
+    setUnsent(waiting);
+    if (waiting < unsent) reload();
+  }
   if (!read || "problem" in read)
     return <NotRead problem={read?.problem} retry={retry} />;
   const { name, rows, actions } = read.value;
@@ -26,6 +40,11 @@ export default function Asset() {
         <Text accessibilityRole="header" style={local.name}>
           {name}
         </Text>
+        {waiting > 0 && (
+          <Text accessibilityRole="alert" style={local.value}>
+            Hay registros de este activo sin enviar.
+          </Text>
+        )}
         {rows.map(({ label, value }) => (
           <View key={label}>
             <Text style={local.label}>{label}</Text>
