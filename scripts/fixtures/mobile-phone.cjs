@@ -187,6 +187,7 @@ function world() {
     /** The phone's notifications: whether they may be, and what is scheduled. */
     allows: true,
     reminders: [],
+    arrived: [],
     time: START,
     token: "app.t",
     asked: [],
@@ -277,11 +278,23 @@ async function phone() {
   const db = database();
   const now = () => state.time;
   const copy = createCopy(async () => db, now);
+  // As the phone keeps them: one waiting by identifier, until it arrives.
+  const without = (gone) => state.reminders.filter(({ id }) => id !== gone);
   const notifier = {
     allow: async () => state.allows,
     allowed: async () => state.allows,
-    replace: async (reminders) => {
-      state.reminders = reminders;
+    waiting: async () => state.reminders.map(({ id }) => id),
+    schedule: async (reminder) => {
+      if (state.unschedulable === reminder.id) throw new Error("Refused");
+      state.reminders = [...without(reminder.id), reminder];
+    },
+    cancel: async (id) => {
+      state.reminders = without(id);
+    },
+    clear: async () => {
+      if (state.stubborn) throw new Error("Refused");
+      state.reminders = [];
+      state.arrived = [];
     },
   };
   const open = async () => {

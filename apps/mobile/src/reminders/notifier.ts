@@ -19,17 +19,24 @@ export const phoneNotifier: Notifier = {
   async allowed() {
     return (await Notifications.getPermissionsAsync()).granted;
   },
-  async replace(reminders) {
+  async waiting() {
+    const requests = await Notifications.getAllScheduledNotificationsAsync();
+    return requests.map(({ identifier }) => identifier);
+  },
+  async schedule({ id, at, title, body }) {
+    await Notifications.scheduleNotificationAsync({
+      identifier: id,
+      content: { title, body },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: at,
+        channelId: CHANNEL,
+      },
+    });
+  },
+  cancel: (id) => Notifications.cancelScheduledNotificationAsync(id),
+  async clear() {
     await Notifications.cancelAllScheduledNotificationsAsync();
-    for (const { id, at, title, body } of reminders)
-      await Notifications.scheduleNotificationAsync({
-        identifier: id,
-        content: { title, body },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: at,
-          channelId: CHANNEL,
-        },
-      });
+    await Notifications.dismissAllNotificationsAsync();
   },
 };

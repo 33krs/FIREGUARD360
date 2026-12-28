@@ -1587,10 +1587,11 @@ ellos.
 En «Avisos», «Recordar en este teléfono» programa notificaciones en el propio
 teléfono, sin servidor de push ni cuenta de Apple: 30, 15 y 7 días antes del
 vencimiento de un activo y al día siguiente, y al día siguiente del plazo de un
-préstamo, a las 09:00. Salen de la copia, así que cuentan lo registrado sin
-señal pero no lo que otros hicieron después de guardarla, y no incluyen
-inspecciones ni mantenciones. Se eligen por organización y por cuenta; cerrar
-sesión las quita del teléfono. El teléfono guarda las 64 más próximas.
+préstamo, a las 09:00 (en Android pueden llegar algo más tarde). Salen de la
+copia, así que cuentan lo registrado sin señal pero no lo que otros hicieron
+después de guardarla, y no incluyen inspecciones ni mantenciones. Se eligen por
+organización y por cuenta; cerrar sesión las quita del teléfono, también las que
+ya habían llegado. El teléfono guarda las 64 más próximas.
 
 Lo que se registra sin respuesta del servidor (o con una respuesta 408, 429 o
 5xx, o una que la aplicación no puede leer) queda guardado en el teléfono, y la copia lo muestra como hecho. Se envía

@@ -28,8 +28,8 @@ const loan = (dueOn) => ({
   since: "2026-12-01T12:00:00.000Z",
   dueOn,
 });
-const told = (reminders) =>
-  reminders.map(({ at: when, title, body }) => [when, title, body]);
+const told = ({ upcoming }) =>
+  upcoming.map(({ at: when, title, body }) => [when, title, body]);
 
 test("an expiry reminds 30, 15 and 7 days before and once it has passed", async () => {
   const { remindersFor } = await plan();
@@ -48,7 +48,10 @@ test("a loan reminds the day after it was due, as it is then late", async () => 
   assert.deepEqual(told(late), [
     [at(2027, 1, 11), "H-01 — Hacha", "Debía devolverse el 10-01-2027."],
   ]);
-  assert.deepEqual(remindersFor([asset({ holder: loan(null) })], NOW), []);
+  assert.deepEqual(
+    told(remindersFor([asset({ holder: loan(null) })], NOW)),
+    [],
+  );
 });
 
 test("the days are those the server warns on", async () => {
@@ -60,21 +63,33 @@ test("the days are those the server warns on", async () => {
     return found.toLocaleDateString("sv-SE");
   };
   const due = "2027-03-31";
-  for (const { at: when } of remindersFor([asset({ expiryDate: due })], NOW))
+  const expiring = remindersFor([asset({ expiryDate: due })], NOW);
+  for (const { at: when } of expiring.upcoming)
     assert.notEqual(stageFor(due, day(when)), stageFor(due, day(when, 1)));
-  const [late] = remindersFor([asset({ holder: loan(due) })], NOW);
+  const [late] = remindersFor([asset({ holder: loan(due) })], NOW).upcoming;
   assert.equal(stageFor(due, day(late.at)), "VENCIDO");
   assert.notEqual(stageFor(due, day(late.at, 1)), "VENCIDO");
 });
 
-test("what has passed, and what is retired, reminds of nothing", async () => {
+test("what has passed is told apart, and what is retired is nothing", async () => {
   const { remindersFor } = await plan();
   const expiring = asset({ expiryDate: "2027-03-31" });
+  const { upcoming, passed } = remindersFor(
+    [expiring],
+    at(2027, 3, 20).getTime(),
+  );
   assert.deepEqual(
-    remindersFor([expiring], at(2027, 3, 20).getTime()).map((r) => r.at),
+    upcoming.map((r) => r.at),
     [at(2027, 3, 24), at(2027, 4, 1)],
   );
-  assert.deepEqual(remindersFor([{ ...expiring, state: "DE_BAJA" }], NOW), []);
+  assert.deepEqual(passed, [
+    "expiry:a1:2027-03-31:30",
+    "expiry:a1:2027-03-31:15",
+  ]);
+  assert.deepEqual(remindersFor([{ ...expiring, state: "DE_BAJA" }], NOW), {
+    upcoming: [],
+    passed: [],
+  });
 });
 
 test("only the 64 earliest are kept, as the phone keeps no more", async () => {
@@ -82,7 +97,7 @@ test("only the 64 earliest are kept, as the phone keeps no more", async () => {
   const many = Array.from({ length: 20 }, (_, index) =>
     asset({ id: `a${index}`, expiryDate: `2027-03-${31 - index}` }),
   );
-  const reminders = remindersFor(many, NOW);
+  const reminders = remindersFor(many, NOW).upcoming;
   assert.equal(reminders.length, 64);
   const moments = reminders.map((r) => r.at.getTime());
   assert.deepEqual(
@@ -96,11 +111,11 @@ test("only the 64 earliest are kept, as the phone keeps no more", async () => {
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 const ids = (state) => state.reminders.map(({ id }) => id).sort();
 const ALL = [
-  `expiry:${AXE}:-1`,
-  `expiry:${AXE}:15`,
-  `expiry:${AXE}:30`,
-  `expiry:${AXE}:7`,
-  `loan:${AXE}`,
+  `expiry:${AXE}:2027-03-31:-1`,
+  `expiry:${AXE}:2027-03-31:15`,
+  `expiry:${AXE}:2027-03-31:30`,
+  `expiry:${AXE}:2027-03-31:7`,
+  `loan:${AXE}:2027-01-10`,
 ];
 
 /** A phone with its copy, where the axe expires and is lent until a day. */
@@ -177,7 +192,7 @@ test("what is recorded without signal, and a new copy, change them", async () =>
     dueOn: "2027-02-01",
   });
   await settled();
-  assert.deepEqual(ids(state), [...ALL.slice(0, 4), `loan:${MASK}`]);
+  assert.deepEqual(ids(state), [...ALL.slice(0, 4), `loan:${MASK}:2027-02-01`]);
 
   state.down = false;
   state.answers[`${BASE}/offline/assets`] = { assets: [] };
@@ -223,4 +238,93 @@ test("opened without signal they stay; no longer a member, they go", async () =>
   await open();
   await settled();
   assert.deepEqual(state.reminders, []);
+});
+
+test("one late to arrive is left to, when the app is opened", async () => {
+  const { state, sessions } = await copied();
+  await sessions.remind(ORGANIZATION, true);
+  const [first] = [...state.reminders].sort((a, b) => a.at - b.at);
+  // Android may bring it later than its time.
+  state.time = first.at.getTime() + 60_000;
+  await sessions.sync();
+  await settled();
+  assert.deepEqual(ids(state), ALL);
+});
+
+test("signing out also removes those that had arrived", async () => {
+  const { state, sessions } = await copied();
+  await sessions.remind(ORGANIZATION, true);
+  state.arrived = ["expiry of yesterday"];
+  await sessions.signOut();
+  await settled();
+  assert.deepEqual(state.arrived, []);
+});
+
+test("a removal the phone refused is tried again on coming back", async () => {
+  const { state, sessions } = await copied();
+  await sessions.remind(ORGANIZATION, true);
+  state.stubborn = true;
+  await sessions.signOut();
+  await settled();
+  assert.deepEqual(ids(state), ALL);
+  state.stubborn = false;
+  await sessions.sync();
+  await settled();
+  assert.deepEqual(state.reminders, []);
+});
+
+test("one the phone refuses does not hold back the rest", async () => {
+  const { state, sessions } = await copied();
+  state.unschedulable = ALL[0];
+  await sessions.remind(ORGANIZATION, true);
+  assert.deepEqual(ids(state), ALL.slice(1));
+  state.unschedulable = null;
+  await sessions.sync();
+  await settled();
+  assert.deepEqual(ids(state), ALL);
+});
+
+test("what one account queued never reminds another", async () => {
+  const { state, sessions } = await copied();
+  await sessions.remind(ORGANIZATION, true);
+  state.down = true;
+  await sessions.record({
+    operationId: "op-a",
+    organizationId: ORGANIZATION,
+    assetId: MASK,
+    kind: "assignment",
+    body: {
+      operationId: "op-a",
+      kind: "assignment",
+      personId: "ana",
+      dueOn: "2027-02-01",
+    },
+  });
+  await sessions.signOut();
+  state.down = false;
+  state.account = "account-2";
+  await sessions.signIn("b@example.test", "x");
+  await sessions.takeCopy(ORGANIZATION);
+  await sessions.remind(ORGANIZATION, true);
+  await settled();
+  assert.deepEqual(ids(state), ALL);
+});
+
+test("a session the server ended removes them", async () => {
+  const { state, sessions, open } = await copied();
+  await sessions.remind(ORGANIZATION, true);
+  state.ended = true;
+  await open();
+  await settled();
+  assert.deepEqual(state.reminders, []);
+});
+
+test("a read that says it was returned drops the loan reminder", async () => {
+  const { state, sessions } = await copied();
+  await sessions.remind(ORGANIZATION, true);
+  const movements = `${BASE}/assets/${AXE}/movements`;
+  state.answers[movements] = { holder: null, movements: [] };
+  await sessions.ask(movements, (body) => body);
+  await settled();
+  assert.deepEqual(ids(state), ALL.slice(0, 4));
 });

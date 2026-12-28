@@ -1,7 +1,12 @@
 import type { SessionAnswer } from "@fireguard/shared";
 import { ApiError, type Client, type Reader } from "../api/client.ts";
 import { NO_COPY, type Copy } from "../offline/copy.ts";
-import { NO_NOTIFIER, remindersFor, type Notifier } from "../reminders/plan.ts";
+import {
+  arrange,
+  NO_NOTIFIER,
+  remindersFor,
+  type Notifier,
+} from "../reminders/plan.ts";
 import type { Action, NewAction } from "../offline/queue.ts";
 import { createSender, type Outcome } from "../offline/sender.ts";
 
@@ -144,14 +149,19 @@ export function createSessionController(
   function reschedule() {
     nextRound ??= scheduling = scheduling.then(async () => {
       nextRound = null;
+      // While it is not known who is in, what was scheduled stays.
+      if (!session || session.status === "unreachable") return;
       try {
         const accountId = account();
-        const dated = accountId === null ? [] : await copy.dated(accountId);
-        const reminders = remindersFor(dated, now());
-        const said = JSON.stringify(reminders);
+        const plan =
+          accountId === null
+            ? null
+            : remindersFor(await copy.dated(accountId), now());
+        const said = JSON.stringify(plan);
         if (said === scheduled) return;
         scheduled = null;
-        await notifier.replace(reminders);
+        // With nobody in, nothing is left of what was, arrived or not.
+        await (plan ? arrange(notifier, plan) : notifier.clear());
         scheduled = said;
       } catch {
         // They are a help: the next change tries again.
@@ -176,8 +186,7 @@ export function createSessionController(
     if (account() !== before) pending = [];
     notify();
     void refresh();
-    // While it is not known who is in, what was scheduled stays.
-    if (next && next.status !== "unreachable") void reschedule();
+    void reschedule();
   };
   // When the server last gave no answer, unless it has answered since.
   let unanswered: number | null = null;
@@ -411,6 +420,9 @@ export function createSessionController(
     },
     sync() {
       unanswered = null;
+      // Time passes with nothing else changing, and what the phone refused may
+      // go through now.
+      void reschedule();
       return sender.send();
     },
     pending: () => pending,
