@@ -28,6 +28,7 @@ import {
   type Outbox,
 } from "./queue.ts";
 import type { CopyStatements } from "./statements.ts";
+import type { Dated } from "../reminders/plan.ts";
 
 type Ask = <Value>(path: string, read: Reader<Value>) => Promise<Value>;
 
@@ -66,6 +67,14 @@ export interface Copy {
   answer(accountId: string, path: string): Promise<Kept | undefined>;
   /** What waits to be sent, which the copy shows done. */
   outbox: Outbox;
+  /** Whether the account is reminded of the organization's dates. */
+  reminding(accountId: string, organizationId: string): Promise<boolean>;
+  remind(accountId: string, organizationId: string, on: boolean): Promise<void>;
+  /**
+   * The assets of the copies the account is reminded of, with what waits to be
+   * sent already done.
+   */
+  dated(accountId: string): Promise<Dated[]>;
   /**
    * Called before asking, and what it returns with the answer: notes what the
    * server says of an asset, so that what is recorded next goes by it, and not
@@ -94,6 +103,9 @@ export const NO_COPY: Copy = {
     remove: async () => {},
     discard: async () => {},
   },
+  reminding: async () => false,
+  remind: async () => {},
+  dated: async () => [],
 };
 
 const SCHEMA = `
@@ -122,7 +134,16 @@ CREATE TABLE IF NOT EXISTS asset (
 `;
 const OF_AN_ORGANIZATION = ["copy", "answer", "asset"];
 
-const WAITING_SCHEMA = SCHEMA + QUEUE_SCHEMA;
+/** Apart, as the queue: signing out keeps what each account chose. */
+const REMINDING_SCHEMA = `
+CREATE TABLE IF NOT EXISTS reminding (
+  account_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  PRIMARY KEY (account_id, organization_id)
+);
+`;
+
+const WAITING_SCHEMA = SCHEMA + QUEUE_SCHEMA + REMINDING_SCHEMA;
 
 /** An asset as the copy route answers it. */
 interface CopiedAsset extends Asset {
@@ -457,6 +478,44 @@ export function createCopy(
 
   return {
     outbox,
+    reminding: (accountId, organizationId) =>
+      inTurn(async (db) =>
+        Boolean(
+          await db.getFirstAsync(
+            "SELECT 1 AS found FROM reminding WHERE account_id = ? AND organization_id = ?",
+            [accountId, organizationId],
+          ),
+        ),
+      ),
+    remind: (accountId, organizationId, on) =>
+      write(async (statements) => {
+        await statements.runAsync(
+          on
+            ? "INSERT OR IGNORE INTO reminding (account_id, organization_id) VALUES (?, ?)"
+            : "DELETE FROM reminding WHERE account_id = ? AND organization_id = ?",
+          [accountId, organizationId],
+        );
+      }),
+    dated: (accountId) =>
+      inTurn(async (db) => {
+        if ((await sessionIn(db))?.account.id !== accountId) return [];
+        const waiting = (await actionsOf(db, accountId)).filter(
+          ({ status }) => status === "waiting",
+        );
+        const rows = await db.getAllAsync<{ body: string }>(
+          "SELECT asset.body FROM asset JOIN reminding ON reminding.organization_id = asset.organization_id WHERE reminding.account_id = ?",
+          [accountId],
+        );
+        return rows.map(({ body }) => {
+          const asset: CopiedAsset = JSON.parse(body);
+          return waiting
+            .filter(({ assetId }) => assetId === asset.id)
+            .reduce<CopiedAsset>(
+              (shown, action) => applied(shown, action),
+              asset,
+            );
+        });
+      }),
     keptSession: () => inTurn((db) => sessionIn(db)),
 
     keepSession: ({ account, organizations }) =>

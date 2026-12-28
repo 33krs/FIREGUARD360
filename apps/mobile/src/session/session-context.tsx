@@ -12,6 +12,7 @@ import { serverAddress } from "../api/server-address.ts";
 import { Message } from "../components/ui.tsx";
 import { createCopy } from "../offline/copy.ts";
 import { openCopyDatabase } from "../offline/database.ts";
+import { phoneNotifier } from "../reminders/notifier.ts";
 import {
   createSessionController,
   type AppSession,
@@ -27,6 +28,7 @@ const address = serverAddress({
 const sessions = address
   ? createSessionController(createClient(address), tokenStore, {
       copy: createCopy(openCopyDatabase),
+      notifier: phoneNotifier,
     })
   : null;
 
@@ -42,6 +44,8 @@ interface SessionValue {
   discard: SessionController["discard"];
   pending: ReturnType<SessionController["pending"]>;
   takeCopy: SessionController["takeCopy"];
+  reminding: SessionController["reminding"];
+  remind: SessionController["remind"];
   retry(): void;
 }
 
@@ -96,6 +100,8 @@ function Sessions({
     discard: controller.discard,
     pending,
     takeCopy: controller.takeCopy,
+    reminding: controller.reminding,
+    remind: controller.remind,
     retry: () => void controller.open(),
   };
   return <SessionContext value={value}>{children}</SessionContext>;

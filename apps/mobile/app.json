@@ -13,6 +13,12 @@
       "expo-router",
       "expo-secure-store",
       [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "FIREGUARD 360 usa la cámara para leer las etiquetas QR de los activos.",

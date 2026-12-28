@@ -52,7 +52,11 @@ export const alertSections = (alerts: StandingAlert[]) =>
 export const alertCount = (shown: number) =>
   shown === 1 ? "1 aviso" : `${shown} avisos`;
 
-export function alertText({ kind, stage, referenceOn }: StandingAlert) {
+export function alertText({
+  kind,
+  stage,
+  referenceOn,
+}: Pick<StandingAlert, "kind" | "stage" | "referenceOn">) {
   const on = formatDay(referenceOn);
   if (kind === "INSPECCION") return `Falló la inspección del ${on}`;
   if (kind === "PRESTAMO") return `Debía devolverse el ${on}`;
