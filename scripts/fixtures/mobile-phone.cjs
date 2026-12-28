@@ -184,6 +184,9 @@ function world() {
     broken: false,
     ended: false,
     account: "account-1",
+    /** The phone's notifications: whether they may be, and what is scheduled. */
+    allows: true,
+    reminders: [],
     time: START,
     token: "app.t",
     asked: [],
@@ -274,11 +277,18 @@ async function phone() {
   const db = database();
   const now = () => state.time;
   const copy = createCopy(async () => db, now);
+  const notifier = {
+    allow: async () => state.allows,
+    allowed: async () => state.allows,
+    replace: async (reminders) => {
+      state.reminders = reminders;
+    },
+  };
   const open = async () => {
     const sessions = createSessionController(
       createClient("http://server.test", { fetcher }),
       store,
-      { copy, now },
+      { copy, now, notifier },
     );
     await sessions.open();
     return sessions;

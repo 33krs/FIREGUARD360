@@ -161,6 +161,12 @@ const records = (count: number) =>
 
 export const unsentSaid = (count: number) => `${records(count)} sin enviar`;
 
+/** What reminding on this phone does, on or off. */
+export const remindingSaid = (on: boolean) =>
+  `${
+    on ? "Este teléfono le avisa" : "Este teléfono puede avisarle"
+  } a las 09:00 de los vencimientos (30, 15 y 7 días antes y al vencer) y de los préstamos atrasados, según la última copia.`;
+
 /** What is said of one still to be sent. */
 export function waitingSaid({ stuck }: Pick<Action, "stuck">): string {
   if (!stuck) return "Sin enviar.";

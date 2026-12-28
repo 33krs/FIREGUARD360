@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { loadNotices } from "../../alerts/notices.ts";
 import { NotRead, useRead } from "../../components/asset-read.tsx";
 import { CopyFrom } from "../../components/copy-notice.tsx";
+import { Reminding } from "../../components/reminding.tsx";
 import { Screen, colors, styles } from "../../components/ui.tsx";
 import { serverProblem } from "../../session/messages.ts";
 import { useSession } from "../../session/session-context.tsx";
@@ -24,6 +25,7 @@ export default function Alerts() {
     <CopyFrom value={read.from}>
       <Screen>
         <Text style={local.muted}>{organization.name}</Text>
+        <Reminding organizationId={organization.id} />
         {read.value.length === 0 && (
           <Text style={styles.text}>No hay avisos vigentes.</Text>
         )}

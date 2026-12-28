@@ -1,6 +1,7 @@
 import type { SessionAnswer } from "@fireguard/shared";
 import { ApiError, type Client, type Reader } from "../api/client.ts";
 import { NO_COPY, type Copy } from "../offline/copy.ts";
+import { NO_NOTIFIER, remindersFor, type Notifier } from "../reminders/plan.ts";
 import type { Action, NewAction } from "../offline/queue.ts";
 import { createSender, type Outcome } from "../offline/sender.ts";
 
@@ -104,17 +105,29 @@ export interface SessionController {
    * when the one kept was taken.
    */
   takeCopy(organizationId: string, failed?: () => void): Promise<string | null>;
+  /**
+   * Whether this phone reminds the person of the organization's dates;
+   * "blocked" when it was turned on and the phone no longer allows it.
+   */
+  reminding(organizationId: string): Promise<"on" | "off" | "blocked">;
+  /** Turns that on or off; "denied" when the phone does not allow it. */
+  remind(organizationId: string, on: boolean): Promise<"on" | "off" | "denied">;
 }
 
 export interface SessionOptions {
   copy?: Copy;
   now?: () => number;
+  notifier?: Notifier;
 }
 
 export function createSessionController(
   api: Client,
   store: TokenStore,
-  { copy = NO_COPY, now = Date.now }: SessionOptions = {},
+  {
+    copy = NO_COPY,
+    now = Date.now,
+    notifier = NO_NOTIFIER,
+  }: SessionOptions = {},
 ): SessionController {
   let session: AppSession | null = null;
   let asked = 0;
@@ -124,6 +137,28 @@ export function createSessionController(
   };
   const account = () =>
     session?.status === "signed-in" ? session.account.id : null;
+  // The reminders are made to say what the copy says, one round at a time.
+  let scheduling: Promise<void> = Promise.resolve();
+  let nextRound: Promise<void> | null = null;
+  let scheduled: string | null = null;
+  function reschedule() {
+    nextRound ??= scheduling = scheduling.then(async () => {
+      nextRound = null;
+      try {
+        const accountId = account();
+        const dated = accountId === null ? [] : await copy.dated(accountId);
+        const reminders = remindersFor(dated, now());
+        const said = JSON.stringify(reminders);
+        if (said === scheduled) return;
+        scheduled = null;
+        await notifier.replace(reminders);
+        scheduled = said;
+      } catch {
+        // They are a help: the next change tries again.
+      }
+    });
+    return nextRound;
+  }
   // What waits for the account on screen, for the screens to tell.
   let pending: Action[] = [];
   async function refresh() {
@@ -133,6 +168,7 @@ export function createSessionController(
     if (!kept || account() !== accountId) return;
     pending = kept;
     notify();
+    void reschedule();
   }
   const show = (next: AppSession | null) => {
     const before = account();
@@ -140,6 +176,8 @@ export function createSessionController(
     if (account() !== before) pending = [];
     notify();
     void refresh();
+    // While it is not known who is in, what was scheduled stays.
+    if (next && next.status !== "unreachable") void reschedule();
   };
   // When the server last gave no answer, unless it has answered since.
   let unanswered: number | null = null;
@@ -258,7 +296,8 @@ export function createSessionController(
         (path, read) => heard(askServer(path, read)),
         failed,
       )
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => void reschedule());
   };
 
   const quiet = () => unanswered !== null && now() - unanswered < UNANSWERED_MS;
@@ -387,5 +426,19 @@ export function createSessionController(
       if (stuck) void takeCopy(stuck.organizationId);
     },
     takeCopy,
+    async reminding(organizationId) {
+      const accountId = account();
+      if (accountId === null) return "off";
+      if (!(await copy.reminding(accountId, organizationId))) return "off";
+      return (await notifier.allowed().catch(() => false)) ? "on" : "blocked";
+    },
+    async remind(organizationId, on) {
+      const accountId = account();
+      if (accountId === null) return "off";
+      if (on && !(await notifier.allow().catch(() => false))) return "denied";
+      await copy.remind(accountId, organizationId, on);
+      await reschedule();
+      return on ? "on" : "off";
+    },
   };
 }
